@@ -111,3 +111,74 @@ already specifies. Okkutsu does not host embeds on a web origin it does not own.
 They run only with `--dangerously-bypass-hook-trust`, which would also run every other unreviewed
 hook. OSC 7501 covers Codex's states. `notify` may be used for the thread id, filtering Codex's
 hidden title turn and chaining to the person's own `notify`.
+
+## D-013 One window, workspaces as projects (accepted, 13 Dec 2026)
+
+v0.1 has one window. A workspace is a project folder with its own sessions in a split tree; the
+project button switches workspaces and the tabs show the current workspace's sessions. This keeps
+one Stage, one Smart Focus and one bar, as DESIGN.md draws them. More windows can come later
+without changing the session model.
+
+## D-014 Restore brings sessions back as shells (accepted, 13 Dec 2026)
+
+At launch with `general.startup` = restore, each saved workspace comes back with its layout and a
+login shell in each session's last folder. Agents are not restarted and nothing is typed into the
+shells: the agents' own resume commands (`claude --continue`, `codex resume --last`) are offered on
+the Launchpad and in the palette instead. Terminal contents are never saved. The Stage page reloads
+held, so it never starts playing at launch.
+
+## D-015 The docked Stage's media fills the column height (accepted, 13 Dec 2026)
+
+The Stage shows the platform's own page (D-011), not a bare video, so the media area takes the
+column's height (window height − 220) instead of a fixed 16:9 box. This is the owner's "use
+landscape height better" refinement. Minimum sizes stay as in DESIGN.md (400×225 landscape,
+270×360 vertical); below them the Stage floats.
+
+## D-016 Overlays cover the docked Stage with a still picture (accepted, 13 Dec 2026)
+
+A native web view always draws above HTML in the window, so a menu, dialog, the palette or
+Settings would be cut by the docked Stage. While an overlay is open the host hides the docked
+Stage and the interface shows a snapshot of it in its place. Sound keeps playing. The host also
+remembers the overlay, so a Stage that docks while one is open goes under it too (found by the
+self-test on 13 Dec 2026, fixed and checked). The floating Stage is a separate panel and stays
+above, like any picture-in-picture window; it can be moved.
+
+## D-017 No agent hooks or config changes in v0.1 (accepted, 13 Dec 2026)
+
+Claude Code and Codex already report their state with OSC 7501, which Okkutsu reads natively
+(D-007). Installing hooks would mean editing the person's agent configuration, which needs a
+consent flow, for no gain in v0.1. Okkutsu therefore never writes agent configuration in v0.1.
+Hooks stay an option for richer previews later, behind consent.
+
+## D-018 Stage controls only where tested (accepted, 13 Dec 2026)
+
+Pause and mute from Okkutsu, and Smart Focus's pause and mute, are offered for a platform only when
+`config/platforms.json` marks them tested; otherwise the Stage says to use the site's own controls
+and Smart Focus can only notify. YouTube pause and mute were verified on 13 Dec 2026 (TESTING.md).
+YouTube's player puts back its own volume state after a pause, so Okkutsu's mute is re-applied
+when the page unmutes itself, unless the person clicked or typed in the page within the last
+second (their own unmute wins).
+
+## D-019 Interface as plain ES modules (accepted, 13 Dec 2026)
+
+ARCHITECTURE.md planned TypeScript with one bundler step. The interface ended up small enough
+that WebKit loading ES modules straight from the bundle is simpler: no build step, no source maps,
+and the files in the app are the files in the repository. Pure modules (layout, keys, fuzzy) have
+Node tests. TypeScript can come back if the interface grows.
+
+## D-020 Interface rendering on a timer, not an animation frame (accepted, 13 Dec 2026)
+
+WebKit holds `requestAnimationFrame` while the window is fully covered, so a render queued that
+way did not happen until the window was seen again (the self-test caught a stale screen after the
+last workspace closed). Renders are queued with `setTimeout(0)`, which still batches several
+changes into one render.
+
+## D-021 The sleeping cat replaces the ring mark (owner decision, 13 Dec 2026)
+
+The owner supplied the final logo package (`design/brand/Okkutsu-Final`: logo, horizontal
+lockup, standalone cat, toolbar cat, light and dark variants, macOS icon). The app icon is the
+package's `.icns`, and the one `mark()` component draws the cat wherever the mark appeared: the
+Launchpad brand line, the project button, "Show the Launchpad" in menus and the palette, and the
+Smart Focus pill (grey and dimmed when off). The interface's colour tokens (`signal` and the
+rest) are unchanged: the package defines the logo's colours, not the interface's, and Zero Gravity
+stays as approved. The Launchpad orbit art stays as drawn.

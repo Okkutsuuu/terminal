@@ -852,9 +852,10 @@ typed into a screen:
 The remote this work was pushed to is `Okkutsuuu/terminal`, which is one more reason the
 repository name is read from configuration.
 
-The mark is a ring with a gap where its satellite sits, drawn from the tokens: the ring in
-`text`, the satellite in `signal`. It is one component, so a change of name or mark touches one
-file. In the prototype source the name and tagline are literals in the Launchpad function. In
+The mark is the sleeping cat from the owner's brand package, `design/brand/Okkutsu-Final`
+(replaced the ring and satellite on 13 December 2026, DECISIONS.md D-021). Its toolbar drawing is
+used up to 32 px wide and the full drawing above that, with the package's dark variant in the dark
+appearance. It is one component, so a change of name or mark touches one file. In the prototype source the name and tagline are literals in the Launchpad function. In
 the application they come from the branding configuration.
 
 ## 17. Release boundaries

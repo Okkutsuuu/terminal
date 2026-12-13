@@ -10,8 +10,100 @@ renders of the interface are useful for layout, not for terminal, media or windo
 
 | Machine | What ran | When |
 |---|---|---|
-| Development Mac: M5 Max, 48 GB, macOS 27.2 | P-1, P-2 (six self-test runs), P-5 | 13 Dec 2026 |
+| Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. App: A-1, A-2 (nine runs; every check passed in the last six), A-3 | 13 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
+
+## The v0.1 app
+
+### A-1 Build
+
+```bash
+cd app && scripts/build.sh
+```
+
+Produces `app/build/Okkutsu.app` (ad-hoc signed, about 2.8 MB; the disk image about 1.5 MB); `--dmg` also writes
+`app/build/Okkutsu-<version>.dmg`; `--debug` enables the web inspector. The first build installs the npm
+packages (xterm.js, Geist, JetBrains Mono).
+
+**First launch (ad-hoc signed, not notarized).** macOS refuses to open a downloaded copy the first
+time. Control-click `Okkutsu.app`, choose Open, then Open in the dialog; or allow it in System
+Settings, Privacy & Security. A copy built on the same Mac opens normally.
+
+### A-2 Self-test
+
+```bash
+cd app && rm -rf results/run && mkdir -p results/run && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/run" --test-media "$PWD/build/test.mp4" --size 1440x900
+```
+
+About a minute. The window stays above other windows while it runs (its drawing is what is
+checked). It goes through v0.1 with the app's own controls: Launchpad, a workspace with a login
+shell, typing and output, presence from OSC 7501 written by the test into its own shell, the
+docked Stage with a synthetic clip (never a website), the 80-column rule, splits, Smart Focus
+quieting and releasing the clip, close confirmation, palette, find, every Settings section, dark
+appearance, float and dock, the now-playing chip, and closing the last workspace. It types only
+into shells it opened and never runs an agent. Optional: `--test-sites` loads one YouTube video,
+muted, and records pause, mute and suspension (needs a normal network); `--test-agents` starts
+the detected agents and records their status reports.
+
+Restore at launch is checked across two launches with a folder of your choice (outside any
+project; the app keeps its saved workspaces there instead of in Application Support):
+
+```bash
+cd app && mkdir -p /tmp/okk-restore results/r1 results/r2 && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/r1" --test-restore /tmp/okk-restore && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/r2" --test-restore /tmp/okk-restore
+```
+
+The first launch opens that folder as a workspace, splits it, moves the second shell into a new
+`okk-sub` folder and quits; the second checks the workspace, both sessions, the split, that the
+second shell is back in `okk-sub`, and that no agent was started (`restore_*` in `r2`). Verified
+on the development Mac, 13 Dec 2026. Delete the folder before running it again.
+
+Output: `results.json` and PNG snapshots (git-ignored: they contain paths and machine details).
+
+| Field | Meaning | Pass |
+|---|---|---|
+| `interface` | Every named check, `true` or `{ok, detail}` | all ok, no `*_exception` |
+| `interface_errors`, `rejected_messages` | Script errors in the interface; bridge messages refused | empty, 0 |
+| `snapshots_window_visible` | Whether the window was on screen at each snapshot | all `true` |
+| `interface.keystroke_echo_ms` | Key sent to its echo parsed by xterm.js, through the PTY | p95 < 5 |
+| `interface.throughput` | 9.4 MB of output through the PTY and the terminal engine | record MB/s |
+| `interface.stage_page_*` | From the Stage page's own world: no bridge, no controls, no app files | ok |
+| `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action | as described |
+
+**Results, development Mac, 13 Dec 2026.** Every check passed in the last six runs (58, 58, 61,
+61, 64 and 64 checks, as checks were added), with no interface errors and no rejected messages.
+The runs found real bugs, all fixed since: a false docking warning, the Stage drawn over a
+dialog, YouTube undoing a mute, and the Launchpad not redrawn behind other windows. Interface boot 209–305 ms. Keystroke echo median
+1 ms, p95 3–5 ms, max 4–5 ms. Throughput 8.7–15.5 MB/s. Grid 172×36 at 1440×900, 8×22 px cells,
+WebGL renderer. YouTube (signed out, two runs on a normal network): pause held the time still,
+play resumed, WebKit suspension stopped it and release restarted it; with the mute fix (D-018),
+mute held through a 3 s pause and the next play. Later runs on a slow network (15 s to load apple.com) never got YouTube's player
+started; no conclusion drawn from those.
+
+### A-3 Unit tests
+
+```bash
+cd app && node --test web/test/
+```
+
+```bash
+cd app && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+```
+
+21 Node tests (split layout, the 80-column rule, tab folding, shortcuts, palette matching) and 27
+XCTest cases (signal scanner with split sequences and both terminators, presence, settings
+validation and storage, shortcuts, recents and resumable sessions). All pass on the development
+Mac.
+
+### A-4 By hand, still to do
+
+- On the target M3 / 16 GB: A-2 three times, then an hour of real work with Claude Code or Codex
+  and a video playing; note any typing lag, dropped frames or fan noise. Memory in Activity
+  Monitor.
+- VoiceOver: Launchpad, tabs, a notice being announced, palette, Settings.
+- P-4 below (YouTube signed in, Instagram, consent walls), now in the app instead of the spike.
+- Floating Stage over a full-screen app.
+
+## Phase 0 spike
 
 ## P-1 Build the host spike
 
