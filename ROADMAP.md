@@ -7,54 +7,39 @@ Each phase ends with a verified milestone: a build that runs on a Mac, checks re
 
 ## v0.1 Foundation
 
-### Phase 0: Technical feasibility (current)
+### Phase 0: Technical feasibility (done)
 
-Prove the risky parts on a real Mac before production code exists. Output: [FEASIBILITY.md](FEASIBILITY.md)
-and the stack decision in [DECISIONS.md](DECISIONS.md).
+Proved the risky parts on a real Mac before production code existed. Output: [FEASIBILITY.md](FEASIBILITY.md)
+and the stack decision in [DECISIONS.md](DECISIONS.md) (D-003 to D-012).
 
-- Host and terminal engine: native app, real PTY, login shell, emulator compatibility with Claude Code and Codex
-- Media: Stage playback, media control, floating, what each platform allows
-- Sign-in: what is refused inside an embedded view, and the browser fallback
-- Agent events: hooks and terminal signals for Claude Code, Codex, OpenCode
-- Smart Focus: event to pause, end to end
-- Security boundary: remote content cannot reach the privileged side
+### Phases 1–4: the v0.1 app (built, 13 Dec 2026)
 
-### Phase 1: Skeleton
+Built together in `app/` on `feat/v0.1-app`. Checked by the automated self-test on the
+development Mac (TESTING.md, A-2); not yet on the target M3.
 
-- `app/` package: host, interface bundle, build script producing `Okkutsu.app` and a `.dmg`
-- One terminal session with the Zero Gravity sheet, Paper and Graphite themes, bundled fonts
-- Settings store (local JSON), appearance follows the system or a choice
-- Branding read from one configuration file
+- Phase 1, skeleton: `app/` package, `scripts/build.sh` producing `Okkutsu.app` and, with
+  `--dmg`, a `.dmg`; Zero Gravity sheet; Paper and Graphite themes; bundled Geist and JetBrains
+  Mono; settings store; appearance follows the system or a choice; branding from one file.
+- Phase 2, sessions and workspaces: tabs, new-session menu (shell or detected agent), close
+  confirmation, `⌘1`–`⌘9`, splits with focused and resting sheets, Launchpad (resume card,
+  recent projects, interactive agent pills, startup preference), workspace restore (D-014),
+  command palette.
+- Phase 3, Stage: docked with drag to resize, 80-column rule with a setting (0 turns it off),
+  landscape and vertical shapes, media using the column's height (D-015), floating panel with
+  drag, resize and corner snapping, now-playing chip, pause-when-hidden, per-platform tested
+  controls (D-018), open in browser.
+- Phase 4, Smart Focus and agents: detection on the login `PATH`, presence from terminal signals,
+  notice on the tab, pause / mute / notify / off, optional resume, system notification.
+  Agent hooks and their consent sheet are not in v0.1 (D-017).
 
-### Phase 2: Sessions and workspaces
+### Phase 5: Release candidate (in progress)
 
-- Tabs, new-session menu (shell or detected agent), close confirmation, `⌘1`–`⌘9`
-- Splits with focused and resting sheets
-- Launchpad: resume card, recent projects, interactive agent orbit, startup preference
-- Workspace restore
-- Command palette
-
-### Phase 3: Stage
-
-- Docked Stage with drag to resize, 80-column rule with user exceptions
-- Landscape and vertical shapes, better use of height in landscape
-- Floating panel: draggable, resizable, corner snapping, stays above full-screen spaces
-- Now-playing chip while hidden; pause-when-hidden preference
-- Platform list with what has been tested on each; browser fallback for sign-in
-
-### Phase 4: Smart Focus and agents
-
-- Agent detection on the login `PATH`
-- Consent sheet for agent hooks, showing exact file and lines; removal
-- Presence glyphs from hooks, then terminal signals
-- Notice on the tab, media pause / mute / notify / off, optional resume, system notification
-
-### Phase 5: Release candidate
-
-- Settings sections complete, shortcut rebinding
-- Accessibility pass (VoiceOver, contrast, reduced motion, increased contrast)
-- Performance pass on the target M3 / 16 GB
-- Signed and, if a Developer ID is available, notarized `.dmg`; otherwise documented Gatekeeper steps
+- Done: Settings sections complete, shortcut rebinding, reduced motion, increased contrast and
+  reduced transparency followed from the system, spoken notices through a live region.
+- To do: VoiceOver pass by a person; performance pass on the target M3 / 16 GB; manual Stage
+  checks with the owner's accounts (TESTING.md, P-4); floating Stage over a full-screen app.
+- Signing: ad hoc. Developer ID signing and notarization need an Apple Developer account; until
+  then, first launch needs the Gatekeeper steps in TESTING.md.
 
 ## Orbital Motion (track, not a phase)
 

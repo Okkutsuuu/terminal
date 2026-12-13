@@ -1,0 +1,17 @@
+{
+  "name": "okkutsu-terminal",
+  "private": true,
+  "description": "Okkutsu Terminal: bundled interface dependencies (terminal engine and fonts). The app itself is Swift.",
+  "scripts": {
+    "test": "node --test web/test/"
+  },
+  "dependencies": {
+    "@xterm/xterm": "6.0.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/addon-web-links": "0.12.0",
+    "geist": "1.10.0",
+    "@fontsource/jetbrains-mono": "5.3.1"
+  }
+}

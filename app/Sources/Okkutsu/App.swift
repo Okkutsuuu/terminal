@@ -1,0 +1,701 @@
+import AppKit
+import WebKit
+import OkkutsuCore
+
+/// Command-line options. Only the self-test uses them.
+struct LaunchOptions {
+    var selfTest = false
+    var results: URL?
+    var testMedia: URL?
+    var testAgents = false
+    var testSites = false
+    /// Self-test only: keep the workspaces in this folder, so a second run can check restore.
+    var testRestore: URL?
+    var size: NSSize?
+
+    init(_ args: [String]) {
+        var i = 1
+        while i < args.count {
+            switch args[i] {
+            case "--selftest": selfTest = true
+            case "--results": i += 1; if i < args.count { results = URL(fileURLWithPath: args[i]) }
+            case "--test-media": i += 1; if i < args.count { testMedia = URL(fileURLWithPath: args[i]) }
+            case "--test-agents": testAgents = true
+            case "--test-sites": testSites = true
+            case "--test-restore": i += 1; if i < args.count { testRestore = URL(fileURLWithPath: args[i]) }
+            case "--size":
+                i += 1
+                if i < args.count {
+                    let p = args[i].split(separator: "x").compactMap { Double($0) }
+                    if p.count == 2 { size = NSSize(width: p[0], height: p[1]) }
+                }
+            default: break
+            }
+            i += 1
+        }
+    }
+}
+
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    let options = LaunchOptions(CommandLine.arguments)
+    private(set) var config: Config!
+    private(set) var settings: SettingsStore!
+    private(set) var appState: AppStateStore!
+    private(set) var sessions: SessionHost!
+    private(set) var smartFocus: SmartFocus!
+    private var menus: Menus!
+    private(set) var window: NSWindow!
+    private(set) var web: InterfaceWebView!
+    private(set) var stageController: StageController?
+    private(set) var stageHost: StageHost?
+    let floatPanel = FloatingStagePanel()
+    private var agents: [String: String] = [:]
+    private var pending: [Int: Data] = [:]
+    private var carry: [Int: Data] = [:]
+    private var flushScheduled = false
+    private var booted = false
+    private var workspacesJSON: String?
+    private var recovering = false
+    private var agentsDetected = false
+    private var activity: NSObjectProtocol?
+    var selfTest: SelfTest?
+    private(set) var rejectedMessages = 0
+    private(set) var launchedAt = ProcessInfo.processInfo.systemUptime
+    private var interfaceState: [String: Any] = [:]
+    private var appearanceObservation: NSKeyValueObservation?
+
+    // MARK: Launch
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        config = Config(resources: Bundle.main.resourceURL ?? URL(fileURLWithPath: "."))
+        registerFonts()
+        let test = options.selfTest
+        settings = SettingsStore(url: test ? nil : Storage.settings)
+        appState = AppStateStore(url: test ? options.testRestore?.appendingPathComponent("state.json") : Storage.state)
+        appState.pruneMissing { FileManager.default.fileExists(atPath: $0) }
+        workspacesJSON = appState.workspaces
+        sessions = SessionHost(settings: settings, appState: appState)
+        smartFocus = SmartFocus(settings: settings) { [weak self] in self?.stageController }
+        smartFocus.nameOf = { [weak self] id in self?.sessionName(id) ?? "A session" }
+        smartFocus.onChange = { [weak self] in self?.pushStage() }
+        smartFocus.onOpenSession = { [weak self] id in self?.js("okk.command(id, args)", ["id": "session.focus", "args": ["id": id]]) }
+        smartFocus.setUp()
+        wireSessions()
+
+        menus = Menus(config: config, settings: settings)
+        menus.run = { [weak self] id in self?.command(id) }
+        menus.edit = { [weak self] op in self?.edit(op) }
+        menus.titleFor = { [weak self] id in self?.menuTitle(id) }
+        menus.enabled = { [weak self] id in self?.menuEnabled(id) ?? true }
+        menus.install()
+
+        settings.onChange = { [weak self] key in self?.settingChanged(key) }
+        buildWindow()
+        applyAppearanceSetting()
+        if test {
+            // The self-test drives the app without anyone at the keyboard: keep it from being napped.
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "self-test")
+            selfTest = SelfTest(app: self)
+        }
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.appearanceChanged() }
+        }
+        detectAgents()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(a11yChanged),
+                                                          name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func registerFonts() {
+        let dir = config.webRoot.appendingPathComponent("fonts")
+        for name in ["Geist-Regular.ttf", "Geist-Medium.ttf"] {
+            CTFontManagerRegisterFontsForURL(dir.appendingPathComponent(name) as CFURL, .process, nil)
+        }
+    }
+
+    private func buildWindow() {
+        let size = options.size ?? NSSize(width: 1280, height: 800)
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.title = config.appName
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        // An empty unified toolbar gives the 52 point title bar the design's top bar sits in.
+        let tb = NSToolbar(identifier: "okkutsu.bar")
+        tb.showsBaselineSeparator = false
+        w.toolbar = tb
+        w.toolbarStyle = .unified
+        w.minSize = NSSize(width: 900, height: 560)
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.tabbingMode = .disallowed
+        if !options.selfTest { w.setFrameAutosaveName("OkkutsuMain") }
+        if options.size != nil || !w.setFrameUsingName("OkkutsuMain") { w.center() }
+
+        let wc = WKWebViewConfiguration()
+        wc.setURLSchemeHandler(InterfaceSchemeHandler(root: config.webRoot), forURLScheme: InterfaceSchemeHandler.scheme)
+        wc.websiteDataStore = .nonPersistent()
+        let ucc = WKUserContentController()
+        ucc.addScriptMessageHandler(self, contentWorld: .page, name: "okkutsu")
+        if options.selfTest {
+            // The self-test reports interface errors, including ones that stop the page loading.
+            ucc.addUserScript(WKUserScript(source: SelfTest.errorScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        wc.userContentController = ucc
+        // Keep the interface running when the window is hidden or covered. With WebKit's default
+        // throttling, 2.2 MB of output took 47 s to reach the screen (DECISIONS.md, D-008).
+        wc.preferences.inactiveSchedulingPolicy = .none
+        wc.preferences.isTextInteractionEnabled = true
+        let v = InterfaceWebView(frame: w.contentView!.bounds, configuration: wc)
+        v.autoresizingMask = [.width, .height]
+        v.navigationDelegate = self
+        v.underPageBackgroundColor = .clear
+        if options.selfTest { v.isInspectable = true }
+        #if DEBUG
+        v.isInspectable = true
+        #endif
+        w.contentView!.addSubview(v)
+        web = v
+        window = w
+        v.load(URLRequest(url: URL(string: "okkutsu://app/index.html")!))
+        w.makeKeyAndOrderFront(nil)
+        w.makeFirstResponder(v)
+    }
+
+    // The interface never navigates away from its own bundle.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let u = action.request.url
+        decisionHandler(u?.scheme == InterfaceSchemeHandler.scheme && u?.host == InterfaceSchemeHandler.host ? .allow : .cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // The interface's process died and its terminals with it. The sessions are ended and the
+        // interface reloads, restoring each one as a shell in the folder it was in.
+        booted = false
+        workspacesJSON = enrichedWorkspaces()
+        recovering = true
+        sessions.hangUpAll()
+        webView.reload()
+    }
+
+    private func detectAgents() {
+        let shell = ShellEnvironment.loginShell()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let path = AgentCatalog.loginPath(shell: shell) ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
+            let found = AgentCatalog.detect(path: path)
+            DispatchQueue.main.async {
+                self.agents = found
+                self.agentsDetected = true
+                self.sessions.agentPaths = found
+                self.js("okk.agents(list)", ["list": self.agentList()])
+            }
+        }
+    }
+
+    private func agentList() -> [[String: Any]] {
+        AgentCatalog.all.compactMap { spec in
+            guard let path = agents[spec.id] else { return nil }
+            return ["id": spec.id, "name": spec.name, "path": path, "canResume": spec.resumeArgs != nil]
+        }
+    }
+
+    // MARK: Sessions → interface
+
+    private func wireSessions() {
+        sessions.onOutput = { [weak self] id, data in self?.enqueue(id, data) }
+        sessions.onExit = { [weak self] id, code in
+            guard let self else { return }
+            self.flush()
+            self.carry[id] = nil
+            self.smartFocus.sessionClosed(id)
+            self.js("okk.exit(id, code)", ["id": id, "code": Int(code)])
+        }
+        sessions.onPresence = { [weak self] id, before, after in
+            guard let self else { return }
+            self.js("okk.presence(id, p)", ["id": id, "p": Self.encode(after, agentName: self.agentName(after.agent))])
+            self.smartFocus.presenceChanged(id: id, before: before, after: after)
+        }
+        sessions.onProgram = { [weak self] id, name in self?.js("okk.program(id, name)", ["id": id, "name": name.map { $0 as Any } ?? NSNull()]) }
+        sessions.onBell = { [weak self] _ in if self?.settings.string("terminal.bell") == "sound" { NSSound.beep() } }
+    }
+
+    static func encode(_ p: Presence, agentName: String?) -> [String: Any] {
+        ["state": p.state.rawValue, "notice": p.notice, "reason": p.reason ?? "", "cause": p.cause?.rawValue ?? "",
+         "agent": agentName ?? "", "reporting": p.reporting]
+    }
+
+    private func agentName(_ statusApp: String?) -> String? {
+        guard let a = statusApp else { return nil }
+        return AgentCatalog.spec(statusApp: a)?.name ?? a
+    }
+
+    /// What the tab says, for notices and notifications.
+    func sessionName(_ id: Int) -> String {
+        if let names = interfaceState["names"] as? [String: String], let n = names[String(id)] { return n }
+        if let e = sessions.entries[id], let a = e.reportingAgent ?? e.launchedAgent, let spec = AgentCatalog.spec(a) { return spec.name }
+        return "A session"
+    }
+
+    private func enqueue(_ id: Int, _ data: Data) {
+        pending[id, default: Data()].append(data)
+        if !flushScheduled {
+            flushScheduled = true
+            // Next turn of the run loop: whatever arrived meanwhile goes in the same call. No fixed
+            // delay (D-009).
+            DispatchQueue.main.async { [weak self] in self?.flush() }
+        }
+    }
+
+    private func flush() {
+        flushScheduled = false
+        guard booted else { return }
+        let batch = pending
+        pending.removeAll()
+        var texts = [String: String](), binary = [String: String]()
+        for (id, chunk) in batch where !chunk.isEmpty {
+            var data = (carry[id] ?? Data()) + chunk
+            carry[id] = nil
+            // Hand text over as text: no base64 on either side. A character split across reads
+            // waits for its remaining bytes.
+            let cut = Self.utf8Boundary(data)
+            if cut < data.count { carry[id] = data.subdata(in: cut..<data.count); data = data.subdata(in: 0..<cut) }
+            if data.isEmpty { continue }
+            if let s = String(data: data, encoding: .utf8) { texts[String(id)] = s } else { binary[String(id)] = data.base64EncodedString() }
+        }
+        if !texts.isEmpty || !binary.isEmpty { js("okk.output(t, b)", ["t": texts, "b": binary]) }
+    }
+
+    /// Length of the longest prefix that does not end inside a UTF-8 sequence.
+    static func utf8Boundary(_ d: Data) -> Int {
+        let n = d.count
+        var i = n - 1, back = 0
+        while i >= 0 && back < 4 {
+            let b = d[d.startIndex + i]
+            if b & 0xC0 != 0x80 {  // a lead byte or ASCII
+                let need = b < 0x80 ? 1 : b >> 5 == 0b110 ? 2 : b >> 4 == 0b1110 ? 3 : b >> 3 == 0b11110 ? 4 : 1
+                return back + 1 >= need ? n : i
+            }
+            i -= 1; back += 1
+        }
+        return n
+    }
+
+    func js(_ code: String, _ args: [String: Any] = [:]) {
+        guard booted else { return }
+        web.callAsyncJavaScript(code, arguments: args, in: nil, in: .page) { _ in }
+    }
+
+    // MARK: Messages from the interface
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        // Only the interface's own top-level document may talk to the host.
+        guard message.frameInfo.isMainFrame, message.webView === web,
+              message.frameInfo.securityOrigin.protocol == InterfaceSchemeHandler.scheme,
+              message.frameInfo.securityOrigin.host == InterfaceSchemeHandler.host,
+              let body = message.body as? [String: Any], let type = body["type"] as? String else {
+            rejectedMessages += 1
+            replyHandler(nil, "rejected"); return
+        }
+        handle(type, body, replyHandler)
+    }
+
+    private func handle(_ type: String, _ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        let id = b["id"] as? Int ?? -1
+        switch type {
+        case "boot":
+            booted = true
+            reply(bootInfo(), nil)
+            selfTest?.interfaceBooted()
+        case "spawn":
+            do {
+                let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,
+                                           agent: b["agent"] as? String, resume: b["resume"] as? Bool ?? false)
+                if let cwd = b["cwd"] as? String, b["project"] as? Bool == true { appState.opened(cwd) }
+                reply(["id": r.id, "shell": r.shell], nil)
+            } catch SessionHost.SpawnError.noAgent {
+                reply(nil, "That agent was not found on this Mac.")
+            } catch {
+                reply(nil, "The session could not start.")
+            }
+        case "input":
+            if let s = b["data"] as? String {
+                // Binary input (old mouse reports) arrives one byte per character.
+                let bytes = b["binary"] as? Bool == true ? Data(s.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) }) : Data(s.utf8)
+                sessions.write(id, bytes, typed: false)
+            }
+            reply(nil, nil)
+        case "touch":
+            sessions.touch(id)
+            reply(nil, nil)
+        case "resize":
+            sessions.resize(id, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24)
+            reply(nil, nil)
+        case "info":
+            reply(sessions.info(id), nil)
+        case "close":
+            sessions.close(id)
+            reply(nil, nil)
+        case "focus":
+            sessions.setFocus(window.isKeyWindow ? b["id"] as? Int : nil)
+            reply(nil, nil)
+        case "ui-state":
+            // Names on the tabs and what the window holds, for notices and the menus.
+            interfaceState = b
+            reply(nil, nil)
+        case "settings.set":
+            guard let key = b["key"] as? String, let value = b["value"] else { reply(nil, "bad"); return }
+            reply(["ok": settings.set(key, value), "settings": settings.all], nil)
+        case "settings.reset":
+            if let key = b["key"] as? String { settings.reset(key) }
+            reply(["settings": settings.all], nil)
+        case "workspaces":
+            workspacesJSON = b["json"] as? String
+            reply(nil, nil)
+        case "project.choose":
+            chooseFolder { path in reply(["path": path.map { $0 as Any } ?? NSNull()], nil) }
+        case "project.opened":
+            if let p = b["path"] as? String { appState.opened(p) }
+            reply(["recents": recents()], nil)
+        case "history":
+            reply(["recents": recents(), "resumables": resumables()], nil)
+        case "history.forget":
+            appState.forgetHistory()
+            reply(["recents": [], "resumables": []], nil)
+        case "resumable.forget":
+            if let a = b["agent"] as? String, let p = b["path"] as? String { appState.forgetResumable(agent: a, path: p) }
+            reply(nil, nil)
+        case "stage.layout":
+            stageLayout(b)
+            reply(nil, nil)
+        case "stage.load":
+            stageLoad(b)
+            reply(nil, nil)
+        case "stage.cmd":
+            stageCommand(b["cmd"] as? String ?? "")
+            reply(nil, nil)
+        case "stage.cover":
+            Task { @MainActor in
+                let shot = await self.stageHost?.cover(b["on"] as? Bool ?? false)
+                reply(["snapshot": shot.map { $0 as Any } ?? NSNull()], nil)
+            }
+        case "bar":
+            if let rects = b["rects"] as? [[Double]] {
+                web.barControls = rects.filter { $0.count == 4 }.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+            }
+            reply(nil, nil)
+        case "openURL":
+            if let s = b["url"] as? String, let u = URL(string: s), ["https", "http", "mailto"].contains(u.scheme?.lowercased() ?? "") {
+                NSWorkspace.shared.open(u)
+            }
+            reply(nil, nil)
+        case "reveal":
+            if let p = b["path"] as? String { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: p) }
+            reply(nil, nil)
+        case "notifications.authorize":
+            smartFocus.requestAuthorization { granted in reply(["granted": granted], nil) }
+        case "stage.clearData":
+            // Signs the Stage out of every site: all cookies and storage in its own data store.
+            let store = stageController?.webView.configuration.websiteDataStore
+                ?? (options.selfTest ? WKWebsiteDataStore.nonPersistent() : WKWebsiteDataStore(forIdentifier: StageController.storeID))
+            store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
+                if let s = self?.stageController, s.currentURL != nil { s.webView.reload() }
+                reply(nil, nil)
+            }
+        case "agents.refresh":
+            detectAgents()
+            reply(nil, nil)
+        case "confirm-quit":
+            NSApp.terminate(nil)
+            reply(nil, nil)
+        case "beep":
+            NSSound.beep()
+            reply(nil, nil)
+        default:
+            if type.hasPrefix("test.") { selfTest?.message(type, b, reply) } else { reply(nil, "unknown") }
+        }
+    }
+
+    private func bootInfo() -> [String: Any] {
+        let launch: String
+        switch settings.string("general.startup") {
+        case "launchpad": launch = "launchpad"
+        case "fresh": launch = "fresh"
+        default: launch = (workspacesJSON?.isEmpty == false) ? "restore" : "launchpad"
+        }
+        let restoring = recovering && workspacesJSON?.isEmpty == false
+        recovering = false
+        let persists = !options.selfTest || options.testRestore != nil
+        return [
+            "branding": config.branding, "platforms": config.platforms, "commands": config.commands,
+            "settings": settings.all, "recents": recents(), "resumables": resumables(), "agents": agentList(),
+            "agentsKnown": AgentCatalog.all.map { ["id": $0.id, "name": $0.name] },
+            "workspaces": persists ? (workspacesJSON.map { $0 as Any } ?? NSNull()) : NSNull(),
+            "launch": !persists ? "launchpad" : (restoring ? "restore" : launch), "agentsDetected": agentsDetected,
+            "persist": persists,
+            "home": NSHomeDirectory(), "loginShell": ShellEnvironment.loginShell(), "a11y": a11y(), "active": NSApp.isActive,
+            "fullscreen": window.styleMask.contains(.fullScreen), "selfTest": options.selfTest,
+            "stage": stageController?.state ?? [:],
+        ]
+    }
+
+    private func recents() -> [[String: Any]] {
+        appState.recents.map { ["path": $0.path, "name": ($0.path as NSString).lastPathComponent, "openedAt": $0.openedAt.timeIntervalSince1970 * 1000] }
+    }
+
+    private func resumables() -> [[String: Any]] {
+        appState.resumables.compactMap { r in
+            guard let spec = AgentCatalog.spec(r.agent), FileManager.default.fileExists(atPath: r.path) else { return nil }
+            return ["agent": r.agent, "name": spec.name, "path": r.path, "project": (r.path as NSString).lastPathComponent,
+                    "title": r.title, "stoppedAt": r.stoppedAt.timeIntervalSince1970 * 1000]
+        }
+    }
+
+    private func a11y() -> [String: Any] {
+        let ws = NSWorkspace.shared
+        return ["reduceMotion": ws.accessibilityDisplayShouldReduceMotion, "increaseContrast": ws.accessibilityDisplayShouldIncreaseContrast,
+                "reduceTransparency": ws.accessibilityDisplayShouldReduceTransparency]
+    }
+
+    @objc private func a11yChanged() { js("okk.a11y(f)", ["f": a11y()]) }
+
+    private func chooseFolder(_ done: @escaping (String?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Open"
+        panel.message = "Choose a folder to open as a workspace."
+        if let first = appState.recents.first { panel.directoryURL = URL(fileURLWithPath: first.path).deletingLastPathComponent() }
+        panel.beginSheetModal(for: window) { resp in done(resp == .OK ? panel.url?.path : nil) }
+    }
+
+    // MARK: Commands from the menu bar
+
+    func command(_ id: String) {
+        js("okk.command(id, null)", ["id": id])
+    }
+
+    private func menuTitle(_ id: String) -> String? {
+        let stageVisible = interfaceState["stageVisible"] as? Bool ?? false
+        let floating = interfaceState["stageMode"] as? String == "floating"
+        switch id {
+        case "stage.toggle": return stageVisible ? "Hide the Stage" : "Show the Stage"
+        case "stage.float": return floating ? "Dock the Stage Beside the Terminal" : "Float the Stage Above Other Windows"
+        case "stage.playPause": return stageController?.isPlaying == true ? "Pause" : "Play"
+        case "stage.mute": return stageController?.state["muted"] as? Bool == true ? "Unmute" : "Mute"
+        case "appearance.toggle":
+            let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return dark ? "Switch to the Light Appearance" : "Switch to the Dark Appearance"
+        default: return nil
+        }
+    }
+
+    private func menuEnabled(_ id: String) -> Bool {
+        let inWorkspace = interfaceState["screen"] as? String == "workspace"
+        let overlay = interfaceState["overlay"] as? Bool ?? false
+        if id.hasPrefix("session.goto") {
+            let n = Int(id.dropFirst("session.goto".count)) ?? 0
+            return inWorkspace && n <= (interfaceState["sessionCount"] as? Int ?? 0)
+        }
+        switch id {
+        case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown",
+             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close",
+             "terminal.find", "terminal.clear":
+            return inWorkspace && !overlay
+        case "session.needsYou": return interfaceState["needsYou"] as? Bool ?? false
+        case "stage.playPause": return stageController?.state["canPause"] as? Bool == true
+        case "stage.mute": return stageController?.state["canMute"] as? Bool == true
+        case "stage.openInBrowser": return stageController?.currentURL != nil
+        default: return true
+        }
+    }
+
+    /// Cut, copy, paste and select all. The terminal's selection is not a page selection, so the
+    /// interface answers first and the pasteboard is handled here.
+    private func edit(_ op: String) {
+        let pb = NSPasteboard.general
+        switch op {
+        case "paste":
+            let text = pb.string(forType: .string) ?? ""
+            web.callAsyncJavaScript("return okk.edit(op, text)", arguments: ["op": op, "text": text], in: nil, in: .page) { _ in }
+        default:
+            web.callAsyncJavaScript("return okk.edit(op, null)", arguments: ["op": op], in: nil, in: .page) { result in
+                if case .success(let v) = result, let s = v as? String, !s.isEmpty {
+                    pb.clearContents()
+                    pb.setString(s, forType: .string)
+                }
+            }
+        }
+    }
+
+    // MARK: Settings
+
+    private func settingChanged(_ key: String) {
+        if key == "shortcuts" { menus.applyShortcuts() }
+        if key.hasPrefix("smartFocus.") || key == "terminal.bell" { sessions.settingsChanged() }
+        if key == "appearance.interface" { applyAppearanceSetting() }
+        js("okk.settings(s)", ["s": settings.all])
+    }
+
+    private func applyAppearanceSetting() {
+        switch settings.string("appearance.interface") {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+        appearanceChanged()
+    }
+
+    private func appearanceChanged() {
+        let dark = window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        stageHost?.applyAppearance(dark: dark)
+        floatPanel.applyAppearance(dark: dark)
+        window?.backgroundColor = dark ? NSColor(hex: 0x18191B) : NSColor(hex: 0xF7F7F5)
+    }
+
+    // MARK: Stage
+
+    func ensureStage() -> StageController {
+        if let s = stageController { return s }
+        let s = StageController(config: config, persistent: !options.selfTest)
+        s.onChange = { [weak self] in self?.pushStage() }
+        stageController = s
+        let host = StageHost(controller: s, window: window, panel: floatPanel)
+        stageHost = host
+        floatPanel.onPlayPause = { [weak self] in self?.stageCommand(self?.stageController?.isPlaying == true ? "pause" : "play") }
+        floatPanel.onDock = { [weak self] in self?.command("stage.float") }
+        floatPanel.onHide = { [weak self] in self?.command("stage.toggle") }
+        floatPanel.onFrameChange = { [weak self] f in self?.settings.set("stage.floatFrame", f) }
+        floatPanel.restore(frame: settings.string("stage.floatFrame"), near: window)
+        appearanceChanged()
+        return s
+    }
+
+    private func stageLayout(_ b: [String: Any]) {
+        let mode = StageHost.Mode(rawValue: b["mode"] as? String ?? "hidden") ?? .hidden
+        if mode == .hidden && stageHost == nil { return }
+        let s = ensureStage()
+        let wasVisible = stageHost?.mode != .hidden
+        var rect: CGRect?
+        if let r = b["rect"] as? [Double], r.count == 4 { rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]) }
+        stageHost?.set(mode: mode, rect: rect, above: web)
+        if mode == .hidden && wasVisible && settings.bool("stage.pauseWhenHidden") { Task { await s.pause() } }
+        pushStage()
+    }
+
+    private func stageLoad(_ b: [String: Any]) {
+        let s = ensureStage()
+        if let id = b["platform"] as? String, let home = config.platform(id: id)?["home"] as? String, let u = URL(string: home) {
+            s.load(u)
+        } else if let text = b["url"] as? String, let u = Self.stageURL(text) {
+            s.load(u, holdPlayback: b["hold"] as? Bool ?? false)
+        }
+    }
+
+    /// A pasted address, made into a web address. Only http and https load in the Stage.
+    static func stageURL(_ text: String) -> URL? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(" ") else { return nil }
+        if !t.contains("://") { t = "https://" + t }
+        guard let u = URL(string: t), ["https", "http"].contains(u.scheme?.lowercased() ?? ""), let h = u.host, h.contains(".") else { return nil }
+        return u
+    }
+
+    func stageCommand(_ cmd: String) {
+        guard let s = stageController else { return }
+        switch cmd {
+        case "play":
+            smartFocus.personResumed()
+            Task { await s.play() }
+        case "pause":
+            Task { await s.pause() }
+        case "mute":
+            Task { await s.mute(true) }
+        case "unmute":
+            if smartFocus.quiet == .muted { smartFocus.personResumed() } else { Task { await s.mute(false) } }
+        case "browser":
+            if let u = s.currentURL, ["https", "http"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
+        case "signedOut":
+            s.keepWatchingSignedOut()
+        default: break
+        }
+    }
+
+    func pushStage() {
+        guard let s = stageController else { return }
+        var st = s.state
+        st["quiet"] = smartFocus.quiet?.rawValue ?? ""
+        st["pausedFor"] = smartFocus.pausedForText ?? ""
+        floatPanel.update(title: st["title"] as? String ?? "", playing: s.isPlaying, canPause: st["canPause"] as? Bool ?? false)
+        stageHost?.setQuieted(smartFocus.quiet != nil)
+        js("okk.stage(s)", ["s": st])
+    }
+
+    // MARK: Window and quitting
+
+    func windowDidBecomeKey(_ n: Notification) { js("okk.window(w)", ["w": windowState()]) }
+    func windowDidResignKey(_ n: Notification) { sessions.setFocus(nil); js("okk.window(w)", ["w": windowState()]) }
+    func windowDidEnterFullScreen(_ n: Notification) { web.dragEnabled = false; js("okk.window(w)", ["w": windowState()]) }
+    func windowDidExitFullScreen(_ n: Notification) { web.dragEnabled = true; js("okk.window(w)", ["w": windowState()]) }
+    func applicationDidBecomeActive(_ n: Notification) { js("okk.window(w)", ["w": windowState()]) }
+    func applicationDidResignActive(_ n: Notification) { js("okk.window(w)", ["w": windowState()]) }
+
+    private func windowState() -> [String: Any] {
+        ["active": NSApp.isActive && window.isKeyWindow, "fullscreen": window.styleMask.contains(.fullScreen),
+         "visible": window.occlusionState.contains(.visible)]
+    }
+
+    func windowDidChangeOcclusionState(_ n: Notification) {
+        js("okk.window(w)", ["w": windowState()])
+        appearanceChanged()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let running = sessions.runningCount
+        if running > 0 && settings.bool("general.confirmClose") && !options.selfTest {
+            let a = NSAlert()
+            a.messageText = "Quit \(config.appName)?"
+            a.informativeText = running == 1 ? "A session is still running something. Quitting ends it."
+                : "\(running) sessions are still running something. Quitting ends them."
+            a.addButton(withTitle: "Quit")
+            a.addButton(withTitle: "Cancel")
+            if a.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        }
+        return .terminateNow
+    }
+
+    func applicationWillTerminate(_ n: Notification) {
+        if !options.selfTest || options.testRestore != nil { appState.setWorkspaces(enrichedWorkspaces()) }
+        sessions.hangUpAll()
+    }
+
+    /// The interface's description of the open workspaces, with each session's current folder,
+    /// read from the kernel at the moment of saving.
+    private func enrichedWorkspaces() -> String? {
+        guard let json = workspacesJSON, let data = json.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var list = root["workspaces"] as? [[String: Any]] else { return workspacesJSON }
+        for i in list.indices {
+            guard var ss = list[i]["sessions"] as? [[String: Any]] else { continue }
+            for j in ss.indices { if let id = ss[j]["id"] as? Int, let cwd = sessions.cwd(id) { ss[j]["cwd"] = cwd } }
+            list[i]["sessions"] = ss
+        }
+        root["workspaces"] = list
+        guard let out = try? JSONSerialization.data(withJSONObject: root) else { return workspacesJSON }
+        return String(data: out, encoding: .utf8)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+}

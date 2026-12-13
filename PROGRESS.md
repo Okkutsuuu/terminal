@@ -4,37 +4,37 @@ Read this first when picking up the work. Last updated 13 December 2026.
 
 ## Where things stand
 
-**Phase 0 (feasibility): core checks done on the development Mac.** Stack accepted: native Swift
-host + WKWebView interface with xterm.js 6 + forkpty PTYs + separate isolated Stage web view
-(DECISIONS.md D-003 to D-012). Evidence in FEASIBILITY.md.
+**v0.1 is built** in `app/` on `feat/v0.1-app` (ROADMAP.md, Phases 1–4), and checked by the
+automated self-test and unit tests on the development Mac (TESTING.md, A-1 to A-3). Phase 5
+(release candidate) is in progress: what is left needs a person, the target Mac or an Apple
+Developer account.
 
 | Area | State |
 |---|---|
-| Repository | `main` created from the approved design commit and pushed; design branch kept; Phase 0 on `phase0/feasibility` |
-| Terminal engine | Verified: PTY, login shell, resize, Claude Code and Codex, ~1 ms keystroke round trip, 3–4 MB/s |
-| Agent events | Verified: OSC 7501 from Claude Code and Codex, detected natively; hooks researched |
-| Smart Focus | Verified end to end: blocked → media suspended in 1–2 ms → released on clear |
-| Stage | Verified: isolation, WebKit media control, float/dock, YouTube signed-out playback. Not verified: Google sign-in, Instagram playback, floating over full-screen apps |
-| Security boundary | Verified in the spike; written up in SECURITY.md |
-| Production app | Not started (`app/` does not exist yet) |
+| Repository | `main` from the design commit; Phase 0 in PR Okkutsuuu/terminal#1; v0.1 on `feat/v0.1-app` |
+| Terminal | Verified on the dev Mac: login shell, typing, output, resize, find, splits, close confirmation; echo p95 ≤ 5 ms, 9–15 MB/s |
+| Workspaces | Verified: Launchpad, opening a workspace, tabs, palette, closing the last workspace, restore across two launches (D-014). Built, not checked automatically: `⌘1`–`⌘9` |
+| Presence and Smart Focus | Verified with OSC 7501 from the test's own shell: notice, announcement, media quieted and released. Real agents verified in Phase 0 |
+| Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world. YouTube pause, mute, suspension verified signed out. Not verified: signed-in YouTube, Instagram, floating over full-screen apps |
+| Settings | Verified: all eight sections open and the dark appearance applies. Built, not checked automatically: shortcut rebinding, privacy actions |
+| Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
+| Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image. Ad-hoc signed; not notarized |
 
 ## Next
 
-1. Owner: confirm switching GitHub's default branch to `main` (DECISIONS.md D-002).
-2. Owner: P-4 manual Stage checks (YouTube sign-in, Instagram) and, when possible, P-3 on the
-   target M3 (TESTING.md).
-3. Phase 1 skeleton (ROADMAP.md): `app/` package, interface bundle built from the Zero Gravity
-   tokens, one session, settings store, bundled fonts (calibrate xterm.js `lineHeight` for 22 px
-   rows), `.dmg` packaging. Port from the spike: CPTY, PTYSession, SignalScanner (with unit tests),
-   UIBridge, StageController, SmartFocus.
-4. Run gstack planning/review (plan-eng-review) on the Phase 1 plan before building it.
+1. Owner: review and merge the v0.1 pull request; confirm `main` as GitHub's default branch (D-002).
+2. Owner: TESTING.md A-4 on the target M3 / 16 GB, VoiceOver, and the manual Stage checks
+   (YouTube signed in, Instagram) with your accounts.
+3. Owner: say whether the interface's accent colour should move to the brand blue. Right now the
+   logo carries the brand colours and Zero Gravity's tokens are unchanged (D-021).
+4. Developer ID signing and notarization once an Apple Developer account exists.
+5. Then v0.2 planning (ROADMAP.md).
 
 ## Notes for whoever continues
 
-- The spike is throwaway code that proved the approach; port deliberately, with tests, rather than
-  copying it wholesale.
-- Agent TUIs write their own config (Codex added a tip counter to its config on first launch).
-  Okkutsu must never rely on agent config staying untouched, and must never edit it without consent.
-- When the self-test runs behind other windows, it sets `window_visible: false`; latency numbers
-  from such runs still describe the pipeline because the test exempts itself from App Nap.
-- Results under `spikes/host/results/` contain personal paths and prompts; they are git-ignored.
+- Run the self-test after any change near layout, the Stage or Smart Focus; it catches what unit
+  tests cannot (TESTING.md, A-2). Keep its window visible: covered windows stop drawing (D-020).
+- `--test-sites` needs a normal network; a slow one leaves YouTube's player unstarted.
+- Agent TUIs write their own config. Okkutsu never edits agent configuration in v0.1 (D-017).
+- Results under `app/results/` and `spikes/host/results/` contain personal paths; they are
+  git-ignored.

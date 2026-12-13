@@ -53,6 +53,9 @@ the agent continues working. Okkutsu never resumes something the person paused b
 workspace where technically possible. Startup preference: Restore previous workspace, Always show
 Launchpad, or Open a fresh terminal.
 
+**Logo (13 December 2026).** The sleeping cat in `design/brand/Okkutsu-Final` is the final logo:
+the app icon and the mark inside the app (DECISIONS.md D-021).
+
 ## Design refinements approved with Zero Gravity
 
 Targeted improvements, not a redesign:

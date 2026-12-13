@@ -6,7 +6,8 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 ## What this is
 
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
-Smart Focus. Current version: v0.1 Foundation, Phase 0 (technical feasibility).
+Smart Focus. Current version: v0.1 Foundation. The app is built in `app/` (Phases 1–4); release
+candidate work (Phase 5) is in progress. See PROGRESS.md.
 
 ## Documents
 
@@ -27,25 +28,40 @@ Smart Focus. Current version: v0.1 Foundation, Phase 0 (technical feasibility).
 ```
 DESIGN.md, *.md        project documents (root)
 design/                approved Zero Gravity prototypes and previews (do not edit casually)
+design/brand/          the owner's logo package and app icon (D-021)
 spikes/host/           Phase 0 spike: Swift host + WKWebView + xterm.js + PTY + Stage self-test
 spikes/agent-events/   Phase 0 spike: agent hook and notification research
-app/                   production app (from Phase 1)
+app/                   the v0.1 app; its layout is in ARCHITECTURE.md
 ```
 
-## Build and verify (Phase 0)
+## Build and verify the app
 
-Needs macOS 14+, Apple Silicon, Command Line Tools (Swift 6), Node, and `ffmpeg` for the test clip.
+Needs macOS 14+, Apple Silicon, Command Line Tools (Swift 6), Node (the build installs the xterm.js
+and font packages with npm on first run; the interface tests use it too), and `ffmpeg` for the
+self-test clip.
 
 ```bash
-spikes/host/build.sh
+cd app && scripts/build.sh
+```
+
+`--debug` enables the web inspector; `--dmg` also writes `build/Okkutsu-<version>.dmg`. Tests:
+
+```bash
+cd app && node --test web/test/
 ```
 
 ```bash
-cd spikes/host && mkdir -p results/run/scratch && open -W -n build/OkkutsuSpike.app --args --selftest --results "$PWD/results/run" --scratch "$PWD/results/run/scratch"
+cd app && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-Results land in `spikes/host/results/run/results.json` with snapshots beside it. See TESTING.md for
-what each field means.
+The self-test drives the real app (about a minute; `--test-sites` adds a YouTube check, muted):
+
+```bash
+cd app && rm -rf results/run && mkdir -p results/run && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/run" --test-media "$PWD/build/test.mp4" --size 1440x900
+```
+
+Results land in `app/results/run/results.json` with snapshots beside it (git-ignored). TESTING.md
+says what each part means. The Phase 0 spike's own commands are in TESTING.md, P-1 and P-2.
 
 ## Rules
 

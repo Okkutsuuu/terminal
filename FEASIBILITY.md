@@ -1,6 +1,6 @@
-# Phase 0 feasibility
+# Feasibility
 
-Last updated 13 December 2026. Branch `phase0/feasibility`.
+Last updated 13 December 2026. Phase 0 on branch `phase0/feasibility`; app findings on `feat/v0.1-app`.
 
 Everything marked **verified** ran on a real Mac through the spikes in `spikes/`. Everything else
 is marked **not verified**, with the reason. Raw results stay local (`spikes/host/results/`,
@@ -98,6 +98,19 @@ Full agent research: [spikes/agent-events/REPORT.md](spikes/agent-events/REPORT.
 | Browser fallback: open in the person's browser | `NSWorkspace.open` is standard; not exercised in the spike | Not verified |
 | "Playing in Chrome" control (extension + native messaging) | Not attempted; requires installing a Chrome extension | Not verified |
 | Persistent Stage sign-ins (`WKWebsiteDataStore(forIdentifier:)`) | Spike used a non-persistent store | Not verified |
+
+## Found while building the v0.1 app (13 Dec 2026)
+
+Checked with the app's self-test on the development Mac (TESTING.md, A-2).
+
+| Finding | Effect | Status |
+|---|---|---|
+| YouTube pause and play from Okkutsu's isolated world hold; the time stops while paused | Pause offered for YouTube (D-018) | Verified (dev Mac, signed out) |
+| YouTube's player puts back its own volume state after a pause, undoing an element-level mute | Okkutsu re-applies its mute unless the person just used the page; mute then held through pause and play | Verified (dev Mac, signed out) |
+| WebKit's media suspension stops YouTube and releasing it restarts it | Smart Focus "Pause" works on YouTube | Verified (dev Mac, signed out) |
+| From the Stage's page world: no `okkutsu` or `stage` message handler, no `__okk`, and `okkutsu://app/` cannot be fetched | Security boundary holds in the app, not only the spike | Verified (dev Mac) |
+| WebKit holds `requestAnimationFrame`, and so xterm.js drawing, while the window is covered | Interface renders on a timer (D-020); the self-test keeps its window visible and records it | Verified (dev Mac) |
+| A native view draws over HTML in the same window | Overlays cover the docked Stage with a still picture (D-016) | Verified (dev Mac) |
 
 ## What this changes in DESIGN.md
 

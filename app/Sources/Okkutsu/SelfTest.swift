@@ -1,0 +1,242 @@
+import AppKit
+import WebKit
+
+/// The app's own end-to-end check (TESTING.md). The interface drives itself through the real
+/// controls (web/js/selftest.js) and asks the host for what only the host can do: snapshots of
+/// the window, the neutral test clip, media state. Results go to results.json with the snapshots.
+@MainActor
+final class SelfTest {
+    static let neutralHost = "neutral.okkutsu.invalid"
+    /// Records interface errors, including ones that stop the page from loading at all.
+    static let errorScript = """
+    window.addEventListener('error', (e) => { try { webkit.messageHandlers.okkutsu.postMessage({ type: 'test.error', message: String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0) }); } catch (x) {} });
+    window.addEventListener('unhandledrejection', (e) => { try { webkit.messageHandlers.okkutsu.postMessage({ type: 'test.error', message: 'unhandled: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason) }); } catch (x) {} });
+    """
+
+    private unowned let app: AppController
+    private let dir: URL
+    private var results: [String: Any] = [:]
+    private var errors: [String] = []
+    private var booted = false
+    private var finished = false
+
+    init(app: AppController) {
+        self.app = app
+        dir = app.options.results ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        results["started"] = ISO8601DateFormatter().string(from: Date())
+        results["system"] = Self.system()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+            guard let self, !self.booted else { return }
+            self.results["fatal"] = "The interface did not boot."
+            self.finish()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in
+            guard let self, !self.finished else { return }
+            self.results["fatal"] = "Timed out."
+            self.finish()
+        }
+    }
+
+    func interfaceBooted() {
+        guard !booted else { return }
+        booted = true
+        results["ms_to_interface_boot"] = Int((ProcessInfo.processInfo.systemUptime - app.launchedAt) * 1000)
+    }
+
+    func message(_ type: String, _ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        switch type {
+        case "test.error":
+            if errors.count < 50 { errors.append(b["message"] as? String ?? "?") }
+            reply(nil, nil)
+        case "test.options":
+            reply(["testAgents": app.options.testAgents, "testSites": app.options.testSites, "testMedia": app.options.testMedia != nil,
+                   "testRestore": app.options.testRestore?.path ?? NSNull(),
+                   "scratch": dir.appendingPathComponent("scratch").path], nil)
+        case "test.result":
+            if let k = b["key"] as? String { results[k] = b["value"] ?? NSNull() }
+            reply(nil, nil)
+        case "test.snap":
+            let name = (b["name"] as? String ?? "snap").filter { $0.isLetter || $0.isNumber || $0 == "-" }
+            Task { reply(await self.snapshot(name), nil) }
+        case "test.activate":
+            // Kept above other windows for the run, so what it draws is what it checks.
+            app.window.level = .floating
+            NSApp.activate(ignoringOtherApps: true)
+            app.window.makeKeyAndOrderFront(nil)
+            reply(["key": app.window.isKeyWindow], nil)
+        case "test.stageClip":
+            reply(["ok": loadNeutralClip()], nil)
+        case "test.isolation":
+            // Run in the Stage's page world, where a remote site's own scripts run.
+            Task {
+                guard let w = self.app.stageController?.webView else { reply(["error": "no Stage"], nil); return }
+                let js = """
+                const mh = window.webkit && window.webkit.messageHandlers;
+                let f;
+                try { await fetch('okkutsu://app/index.html'); f = 'reached'; } catch (e) { f = 'blocked: ' + e.message; }
+                return { okkutsu: mh && mh.okkutsu ? 'visible' : 'absent', stage: mh && mh.stage ? 'visible' : 'absent',
+                         controls: typeof window.__okk, fetchApp: f };
+                """
+                let r = try? await w.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
+                reply(r ?? NSNull(), nil)
+            }
+        case "test.stage":
+            Task {
+                guard let s = self.app.stageController else { reply(["state": "none"], nil); return }
+                let probe = await s.isolated("const v = document.querySelector('video'); return v ? {paused: v.paused, t: v.currentTime, muted: v.muted} : null")
+                reply(["state": await s.playbackState(), "probe": probe ?? NSNull(), "panelVisible": self.app.floatPanel.isVisible,
+                       "docked": self.app.stageHost?.dockedFrame.map { [$0.minX, $0.minY, $0.width, $0.height] } ?? NSNull()], nil)
+            }
+        case "test.sites":
+            Task { reply(await self.sites(), nil) }
+        case "test.done":
+            finish()
+            reply(nil, nil)
+        default:
+            reply(nil, "unknown test message")
+        }
+    }
+
+    // MARK: Snapshots
+
+    /// The interface with the docked Stage drawn where it sits, as the person sees the window.
+    private func snapshot(_ name: String) async -> [String: Any] {
+        let web = app.web!
+        // WebKit holds animation frames, and so the terminal's drawing, while the window is
+        // covered: a picture taken then can be stale. Recorded so such a run is not taken as clean.
+        var shots = results["snapshots_window_visible"] as? [String: Bool] ?? [:]
+        shots[name] = app.window.occlusionState.contains(.visible)
+        results["snapshots_window_visible"] = shots
+        guard let ui = try? await web.takeSnapshot(configuration: nil) else { return ["error": "snapshot failed"] }
+        var stage: NSImage?
+        let frame = app.stageHost?.dockedFrame
+        if frame != nil, let s = app.stageController { stage = try? await s.webView.takeSnapshot(configuration: nil) }
+        let size = web.bounds.size
+        let image = NSImage(size: size, flipped: false) { rect in
+            ui.draw(in: rect)
+            if let stage, let f = frame {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                stage.draw(in: f)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            return true
+        }
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return ["error": "encode failed"] }
+        let url = dir.appendingPathComponent("\(name).png")
+        do { try png.write(to: url) } catch { return ["error": "write failed"] }
+        return ["file": url.lastPathComponent]
+    }
+
+    // MARK: Media
+
+    /// A six-second synthetic clip in a local page, so Smart Focus is checked without any website.
+    private func loadNeutralClip() -> Bool {
+        guard let path = app.options.testMedia, let mp4 = try? Data(contentsOf: path) else { return false }
+        let s = app.ensureStage()
+        s.testPlatform = ["id": "neutral", "name": "Test clip", "shape": "landscape",
+                          "tested": ["playback": true, "pause": true, "mute": true, "signedIn": false]]
+        let b64 = mp4.base64EncodedString()
+        let html = """
+        <!doctype html><title>Neutral test clip</title><body style="margin:0;background:#000;display:flex;align-items:center;height:100vh">
+        <video id=v autoplay muted loop playsinline style="width:100%"></video>
+        <script>const b=Uint8Array.from(atob("\(b64)"),c=>c.charCodeAt(0));
+        document.getElementById('v').src=URL.createObjectURL(new Blob([b],{type:'video/mp4'}));</script>
+        """
+        s.webView.loadHTMLString(html, baseURL: URL(string: "https://\(Self.neutralHost)/"))
+        return true
+    }
+
+    /// Optional (--test-sites): does pause, mute and suspension work on a real YouTube watch page?
+    /// Records what happens; it never signs in or clicks anything on the page.
+    private func sites() async -> [String: Any] {
+        guard app.options.testSites else { return ["skipped": true] }
+        let s = app.ensureStage()
+        s.testPlatform = nil
+        func wait(_ sec: Double) async { try? await Task.sleep(nanoseconds: UInt64(sec * 1e9)) }
+        func limit(_ op: @escaping @MainActor () async -> Any?) async -> Any { await Self.within(8, op) ?? NSNull() }
+        let probe = "const v = [...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]; return v ? {paused: v.paused, t: Math.round(v.currentTime*10)/10, muted: v.muted, w: v.videoWidth} : null"
+        var r: [String: Any] = [:]
+        // Loaded held and muted, so the check never makes a sound on the Mac it runs on.
+        s.load(URL(string: "https://www.youtube.com/watch?v=aqz-KE-bpKQ")!, holdPlayback: true)
+        // The page's player can take a while on a slow network: wait for its video, up to 30 s.
+        let loadStart = Date()
+        while Date().timeIntervalSince(loadStart) < 30 {
+            // Asked of the document itself: the web view's URL changes before the old page goes.
+            let ready = await limit { await s.isolated("return location.hostname.endsWith('youtube.com') && !!document.querySelector('video')") }
+            if ready as? Bool == true { break }
+            await wait(1)
+        }
+        r["seconds_to_video"] = Int(Date().timeIntervalSince(loadStart))
+        await wait(2)
+        _ = await limit { await s.mute(true); return true }
+        _ = await limit { await s.play(); return true }; await wait(4)
+        r["title"] = s.state["title"] ?? ""
+        r["after_load"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        // Mute: the element's own muted flag, set from Okkutsu's isolated world, holds while playing.
+        _ = await limit { await s.mute(true); return true }; await wait(2)
+        r["mute_holds_while_playing"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        _ = await limit { await s.pause(); return true }; await wait(1)
+        let p1 = await limit { await s.isolated(probe) }; await wait(3); let p2 = await limit { await s.isolated(probe) }
+        r["after_pause"] = ["state": await limit { await s.playbackState() }, "t0": p1, "t3s": p2]
+        _ = await limit { await s.play(); return true }; await wait(2)
+        r["after_play"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        _ = await limit { await s.suspend(true); return true }; await wait(1)
+        let q1 = await limit { await s.isolated(probe) }; await wait(1.5); let q2 = await limit { await s.isolated(probe) }
+        r["while_suspended"] = ["state": await limit { await s.playbackState() }, "t0": q1, "t1_5s": q2]
+        _ = await limit { await s.suspend(false); return true }; await wait(2)
+        r["after_release"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        _ = await limit { await self.snapshot("site-youtube") }
+        _ = await limit { await s.pause(); return true }; await wait(0.5)
+        _ = await limit { await s.mute(false); return true }; await wait(0.5)
+        r["unmute_while_paused"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        _ = await limit { await s.mute(true); return true }
+        return r
+    }
+
+    /// The result of `op`, or nil if it has not finished within `sec` seconds. A page that never
+    /// answers cannot stall the run.
+    static func within(_ sec: Double, _ op: @escaping @MainActor () async -> Any?) async -> Any? {
+        final class Once { var done = false }
+        let once = Once()
+        return await withCheckedContinuation { (c: CheckedContinuation<Any?, Never>) in
+            Task { @MainActor in let v = await op(); if !once.done { once.done = true; c.resume(returning: v) } }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(sec * 1e9))
+                if !once.done { once.done = true; c.resume(returning: "timed out") }
+            }
+        }
+    }
+
+    // MARK: Finishing
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        results["interface_errors"] = errors
+        results["rejected_messages"] = app.rejectedMessages
+        results["finished"] = ISO8601DateFormatter().string(from: Date())
+        if let data = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("results.json"))
+        }
+        NSApp.terminate(nil)
+    }
+
+    /// The kind of Mac, without anything that identifies this one.
+    private static func system() -> [String: Any] {
+        func sysctl(_ name: String) -> String {
+            var size = 0
+            sysctlbyname(name, nil, &size, nil, 0)
+            var buf = [CChar](repeating: 0, count: max(size, 1))
+            sysctlbyname(name, &buf, &size, nil, 0)
+            return String(cString: buf)
+        }
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return ["model": sysctl("hw.model"), "chip": sysctl("machdep.cpu.brand_string"),
+                "memory_gb": Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824),
+                "macos": "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
+                "scale": NSScreen.main?.backingScaleFactor ?? 0]
+    }
+}

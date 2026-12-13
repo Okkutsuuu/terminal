@@ -1,0 +1,908 @@
+// Okkutsu interface. Runs in the privileged web view and talks to the native host through one
+// message handler. It never loads anything from the network (see SECURITY.md).
+import { LIGHT, DARK, TERMINAL_THEMES, cssVars } from './tokens.js';
+import { ico, kbd, presence, mark, esc, PRESENCE_LABEL } from './icons.js';
+import { h, frag, px, Overlays, menu } from './dom.js';
+import * as L from './layout.js';
+import { capKeys } from './keys.js';
+import { TerminalView } from './terminal.js';
+import { renderLaunchpad, stopLaunchpad } from './launchpad.js';
+import { renderStage, stageChip } from './stageui.js';
+import { openPalette } from './palette.js';
+import { openSettings } from './settings.js';
+
+export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
+
+// ---------- state ----------
+export const S = {
+  settings: {}, branding: {}, platforms: [], commands: [], agents: [], agentsKnown: [], recents: [], resumables: [],
+  home: '', a11y: {}, active: true, fullscreen: false, selfTest: false,
+  screen: 'launchpad',
+  workspaces: [], current: -1,
+  stage: { visible: false, state: {}, live: null, dragWidth: null, covered: null, lastSent: '' },
+  dark: false, find: null,
+};
+export const sessions = new Map();
+const early = new Map();
+let nextWs = 1;
+
+export const ws = () => S.workspaces[S.current] || null;
+export const focused = () => { const w = ws(); return w ? sessions.get(w.focused) || null : null; };
+export const agentName = (id) => (S.agentsKnown.find((a) => a.id === id) || {}).name || id;
+
+export function label(s) {
+  if (s.presence.reporting && s.presence.agent) return s.presence.agent;
+  if (s.program) return s.program;
+  if (s.exited === null && s.agent && !s.agentDone) return agentName(s.agent);
+  return s.shell;
+}
+
+// ---------- DOM roots ----------
+const root = document.getElementById('app');
+const barEl = h('div.bar', { role: 'toolbar', 'aria-label': 'Window' });
+const areaEl = h('div.area');
+const overlayRoot = h('div.overlays');
+root.append(areaEl, barEl, overlayRoot);
+const live = document.getElementById('live');
+
+export const overlays = new Overlays(overlayRoot, {
+  onOpen: () => { coverStage(true); uiState(); },
+  onClose: () => { coverStage(false); uiState(); refocus(); },
+});
+
+// ---------- appearance ----------
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+darkQuery.addEventListener('change', () => applyAppearance());
+
+export function applyAppearance() {
+  const pref = S.settings['appearance.interface'];
+  S.dark = pref === 'dark' || (pref === 'system' && darkQuery.matches);
+  const t = S.dark ? DARK : LIGHT;
+  const term = TERMINAL_THEMES[S.settings[S.dark ? 'appearance.themeDark' : 'appearance.themeLight']] || TERMINAL_THEMES.paper;
+  S.termTheme = term;
+  const de = document.documentElement;
+  de.dataset.theme = t.name;
+  for (const [k, v] of Object.entries(cssVars(t, term))) de.style.setProperty(k, v);
+  de.dataset.textSize = S.settings['appearance.textSize'];
+  const m = S.settings['appearance.motion'];
+  de.dataset.motion = m === 'reduced' || (m === 'system' && S.a11y.reduceMotion) ? 'reduced' : 'full';
+  de.dataset.contrast = S.a11y.increaseContrast ? 'more' : 'normal';
+  de.dataset.transparency = S.a11y.reduceTransparency ? 'reduced' : 'normal';
+  de.dataset.fullscreen = String(S.fullscreen);
+  de.dataset.active = String(S.active);
+  for (const s of sessions.values()) s.view.setTheme(term);
+}
+export const reducedMotion = () => document.documentElement.dataset.motion === 'reduced';
+
+// ---------- settings ----------
+export async function setSetting(key, value) {
+  const r = await native('settings.set', { key, value });
+  if (r && r.settings) applySettings(r.settings);
+  return r && r.ok;
+}
+
+function applySettings(all) {
+  const before = S.settings;
+  S.settings = all;
+  applyAppearance();
+  let remeasure = false;
+  for (const s of sessions.values()) remeasure = s.view.apply(all) || remeasure;
+  if (remeasure || before['stage.side'] !== all['stage.side'] || before['stage.minColumns'] !== all['stage.minColumns']) layout();
+  render();
+}
+
+// ---------- rendering ----------
+let renderQueued = false;
+export function render() {
+  if (renderQueued) return;
+  renderQueued = true;
+  // A timer, not an animation frame: WebKit holds animation frames while the window is covered.
+  setTimeout(() => { renderQueued = false; renderNow(); }, 0);
+}
+
+function renderNow() {
+  if (S.screen === 'launchpad' || !ws()) {
+    S.screen = 'launchpad';
+    for (const s of sessions.values()) s.sheet.style.display = 'none';
+    areaEl.querySelectorAll('.divider, .stage, .stage-grip').forEach((e) => e.remove());
+    renderLaunchpad(areaEl, barEl);
+    // With no workspace to dock beside, a visible Stage floats.
+    sendStageLayout({ mode: S.stage.visible ? 'floating' : 'hidden' });
+  } else {
+    stopLaunchpad(areaEl);
+    renderBar();
+    layout();
+  }
+  uiState();
+}
+
+// ---------- top bar ----------
+function renderBar() {
+  const w = ws();
+  const W = innerWidth;
+  barEl.className = 'bar' + (W < 1100 ? ' compact' : '') + (W < 980 ? ' narrow' : '');
+  barEl.innerHTML = '';
+  const proj = h('button.project', { 'aria-label': `Project: ${w.name}. Switch project`, 'aria-haspopup': 'menu', onclick: (e) => projectMenu(e.currentTarget) });
+  proj.append(frag(mark(18)), h('span.name', {}, w.name), frag(ico('chevron', 14)));
+  const tabs = h('div.tabs', { role: 'tablist', 'aria-label': 'Sessions' });
+  const visible = new Set(L.leaves(w.tree));
+  const els = w.ids.map((id, i) => tabEl(sessions.get(id), i, visible));
+  els.forEach((e) => tabs.append(e));
+  const plus = h('button.ibtn', { 'aria-label': 'New session', 'aria-haspopup': 'menu', title: 'New session', onclick: (e) => newSessionMenu(e.currentTarget) });
+  plus.append(frag(ico('plus')));
+  const right = h('div.right');
+  const chip = stageChip();
+  if (chip) right.append(chip);
+  const toggle = h('button.toggle', { 'aria-pressed': String(S.stage.visible), 'aria-label': S.stage.visible ? 'Hide the Stage' : 'Show the Stage', onclick: () => command('stage.toggle') });
+  toggle.append(frag(ico('stage')), h('span.label', {}, 'Stage'));
+  const pal = h('button.palette-btn', { 'aria-label': 'Open the command palette', onclick: () => command('palette') });
+  pal.append(frag(ico('search')), frag(kbd(capKeys(keyFor('palette')))));
+  right.append(toggle, pal);
+  barEl.append(proj, tabs, plus, h('div.grow'), right);
+
+  // Tabs fold from the right into "N more" when they do not fit. The focused tab and any
+  // notice never fold.
+  const avail = barEl.clientWidth - parseFloat(getComputedStyle(barEl).paddingLeft) - 12 - proj.offsetWidth - 10 - plus.offsetWidth - 4 - right.offsetWidth - 16;
+  const widths = els.map((e) => e.offsetWidth);
+  const keep = new Set(w.ids.map((id, i) => (id === w.focused || sessions.get(id).presence.notice ? i : -1)).filter((i) => i >= 0));
+  const folded = L.foldTabs(widths, avail, keep);
+  if (folded.length) {
+    folded.forEach((i) => els[i].remove());
+    const ids = folded.map((i) => w.ids[i]);
+    const state = L.mostUrgent(ids.map((id) => sessions.get(id).presence.state));
+    const more = h('button.more', { 'aria-label': `${ids.length} more sessions`, 'aria-haspopup': 'menu', onclick: (e) => moreMenu(e.currentTarget, ids) });
+    more.append(frag(presence(state)), h('span', {}, `${ids.length} more`), frag(ico('chevron', 14)));
+    tabs.append(more);
+  }
+  sendBarRegions();
+}
+
+function tabEl(s, i, visible) {
+  const w = ws();
+  const p = s.presence;
+  const name = label(s);
+  const keys = i < 9 ? capKeys(keyFor('session.goto' + (i + 1))) : [];
+  if (p.notice) {
+    const el = h('button.tab.notice', { role: 'tab', 'aria-selected': String(s.id === w.focused), 'aria-label': `${name} needs you. ${p.reason}`, onclick: () => focusSession(s.id, true) });
+    el.append(frag(presence('needs', { color: 'var(--inv-text)' })), h('span', {}, `${name} needs you`), h('span.reason', {}, p.reason), frag(kbd(keys, true)));
+    return el;
+  }
+  const mode = s.id === w.focused ? 'focused' : visible.has(s.id) ? 'visible' : 'hidden';
+  const state = s.exited !== null ? 'idle' : p.state;
+  const el = h(`button.tab.${mode}${s.exited !== null ? '.exited' : ''}`, {
+    role: 'tab', 'aria-selected': String(mode === 'focused'),
+    'aria-label': `${name}, ${s.exited !== null ? 'ended' : PRESENCE_LABEL[state]}`,
+    title: keys.length ? `${name}` : null,
+    onclick: () => focusSession(s.id),
+  });
+  el.append(frag(presence(state)), h('span', {}, name));
+  return el;
+}
+
+export function sendBarRegions() {
+  const rects = [...barEl.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
+  native('bar', { rects });
+}
+
+export function keyFor(id) {
+  const custom = S.settings.shortcuts || {};
+  if (id in custom) return custom[id];
+  return (S.commands.find((c) => c.id === id) || {}).key || '';
+}
+
+// ---------- workspace layout ----------
+export function stageMode() {
+  if (!S.stage.visible) return 'hidden';
+  return S.settings['stage.preferredMode'] === 'floating' ? 'floating' : 'docked';
+}
+
+export function stageShape() {
+  return S.stage.state.shape || ((S.platforms.find((p) => p.id === S.stage.state.platform) || {}).shape) || 'landscape';
+}
+
+function cellEstimate() {
+  const v = focused() && focused().view;
+  if (v && v.cell) return v.cell;
+  const fs = S.settings['terminal.fontSize'] || 14;
+  return { w: fs * 0.6, h: Math.round(fs * (S.settings['terminal.lineHeight'] || 1.57)) };
+}
+
+/// Where everything goes in the workspace, for the current window size.
+export function computeLayout(tree) {
+  const W = innerWidth, H = innerHeight;
+  const w = ws();
+  const t = tree || (w && w.tree);
+  let sheetsRect = L.fullSheets(W, H), dock = null, mode = stageMode();
+  if (mode === 'docked') {
+    const shape = stageShape();
+    const width = S.stage.dragWidth || S.settings[shape === 'vertical' ? 'stage.widthVertical' : 'stage.widthLandscape'];
+    dock = L.stageLayout({ W, H, side: S.settings['stage.side'], width, shape, minCols: S.settings['stage.minColumns'], tree: t, cell: cellEstimate() });
+    if (dock.docked) sheetsRect = dock.sheets; else mode = 'floating';
+  }
+  return { mode, dock, sheetsRect, tiles: L.layoutTree(t, sheetsRect) };
+}
+
+export function layout() {
+  const w = ws();
+  if (!w || S.screen !== 'workspace') return;
+  const { mode, dock, tiles } = computeLayout();
+  S.stage.live = { mode, dock };
+  const shown = new Set();
+  const single = tiles.sheets.length === 1;
+  for (const t of tiles.sheets) {
+    const s = sessions.get(t.id);
+    if (!s) continue;
+    shown.add(t.id);
+    if (!s.sheet.parentNode) areaEl.append(s.sheet);
+    s.sheet.style.display = '';
+    s.sheet.classList.toggle('rest', !single && t.id !== w.focused);
+    px(s.sheet, t);
+    if (!s.view.opened) s.view.open();
+    s.view.fit(t.w, t.h);
+  }
+  for (const s of sessions.values()) if (!shown.has(s.id)) s.sheet.style.display = 'none';
+  S.tiles = tiles.sheets;
+  areaEl.querySelectorAll('.divider').forEach((e) => e.remove());
+  for (const d of tiles.dividers) areaEl.append(dividerEl(d));
+  renderStage(areaEl, mode, dock);
+  // A Stage that docks while an overlay is already open goes under it as a still picture too.
+  if (S.stage.cover && !S.stage.cover.asked && mode === 'docked') coverStage(true);
+}
+
+function dividerEl(d) {
+  const el = h(`div.divider.${d.dir}`, { 'aria-hidden': 'true' });
+  px(el, d);
+  el.addEventListener('dblclick', () => { const w = ws(); w.tree = L.evenAt(w.tree, d.path); layout(); save(); });
+  el.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const w = ws();
+    const move = (ev) => {
+      const r = d.parent;
+      const ratio = d.dir === 'row' ? (ev.clientX - r.x) / r.w : (ev.clientY - r.y) / r.h;
+      w.tree = L.setRatioAt(w.tree, d.path, ratio);
+      layout();
+    };
+    const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); save(); };
+    addEventListener('mousemove', move);
+    addEventListener('mouseup', up);
+  });
+  return el;
+}
+
+addEventListener('resize', () => {
+  if (S.screen === 'workspace') { renderBar(); layout(); } else render();
+});
+
+// ---------- the Stage's native view ----------
+export function sendStageLayout(msg) {
+  const key = JSON.stringify(msg);
+  if (key === S.stage.lastSent) return;
+  S.stage.lastSent = key;
+  native('stage.layout', msg);
+}
+
+// The host is always told, so a floating Stage that docks while an overlay is open stays under it.
+async function coverStage(on) {
+  S.stage.cover = on ? { asked: !!S.stage.live && S.stage.live.mode === 'docked' } : null;
+  const r = await native('stage.cover', { on });
+  S.stage.covered = on && S.stage.cover && r && r.snapshot ? r.snapshot : null;
+  layout();
+}
+
+// ---------- sessions ----------
+function makeSession(id, wsId, { agent = null, shell = 'zsh' } = {}) {
+  const s = {
+    id, ws: wsId, agent, shell, program: null, exited: null, agentDone: false,
+    presence: { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false },
+    sheet: h('div.sheet', { role: 'group', 'aria-label': 'Terminal' }),
+  };
+  s.view = new TerminalView({
+    id, settings: S.settings, theme: S.termTheme,
+    onInput: (d, binary) => native('input', { id, data: d, binary }),
+    onResize: (cols, rows) => native('resize', { id, cols, rows }),
+    onTouch: (click) => touched(s, click),
+    onLink: (url) => native('openURL', { url }),
+  });
+  s.view.apply(S.settings);
+  s.sheet.append(s.view.el);
+  sessions.set(id, s);
+  const buffered = early.get(id);
+  if (buffered) { buffered.forEach((d) => s.view.write(d)); early.delete(id); }
+  return s;
+}
+
+/// The person clicked in a session or typed into it.
+function touched(s, click) {
+  const w = ws();
+  if (click && w && w.focused !== s.id && w.ids.includes(s.id)) focusSession(s.id);
+  const p = s.presence;
+  if (p.notice || p.state === 'done' || p.cause === 'bell' || p.cause === 'notification') native('touch', { id: s.id });
+}
+
+/// A grid size for a session about to start in a tree, so it starts at the right size.
+function estimateGrid(tree, id) {
+  const { tiles } = computeLayout(tree);
+  const t = tiles.sheets.find((x) => x.id === id) || tiles.sheets[0] || { w: 800, h: 600 };
+  const g = L.sheetGrid(t.w, t.h, cellEstimate());
+  return { cols: g.cols, rows: g.rows };
+}
+
+async function spawn(w, { cwd, agent = null, resume = false, project = false, place }) {
+  const tmp = -(Date.now());
+  const tree = place(w.tree, tmp);
+  const grid = estimateGrid(tree, tmp);
+  let r;
+  try {
+    r = await native('spawn', { cwd, cols: grid.cols, rows: grid.rows, agent, resume, project });
+  } catch (e) {
+    notice(String(e && e.message ? e.message : e));
+    return null;
+  }
+  const s = makeSession(r.id, w.id, { agent, shell: r.shell });
+  w.ids.push(r.id);
+  w.tree = place(w.tree, r.id);
+  w.focused = r.id;
+  return s;
+}
+
+const placeReplace = (w) => (tree, id) => (!tree ? L.leaf(id) : L.replaceLeaf(tree, w.focused, id));
+
+export async function openWorkspace(path, { agent = null, resume = false, project = true } = {}) {
+  const existing = S.workspaces.findIndex((x) => x.root === path);
+  if (existing >= 0) {
+    switchWorkspace(existing);
+    if (agent) await newSession({ agent, resume, dir: path });
+    return;
+  }
+  const name = path === S.home ? 'Home' : path.split('/').filter(Boolean).pop() || path;
+  const w = { id: nextWs++, root: path, name, ids: [], tree: null, focused: null };
+  S.workspaces.push(w);
+  S.current = S.workspaces.length - 1;
+  S.screen = 'workspace';
+  const s = await spawn(w, { cwd: path, agent, resume, project, place: (t, id) => L.leaf(id) });
+  if (!s) { S.workspaces.splice(S.workspaces.indexOf(w), 1); S.current = S.workspaces.length - 1; render(); return; }
+  if (project) refreshHistory();
+  renderNow();
+  focusSession(s.id);
+  save();
+}
+
+export function switchWorkspace(i) {
+  if (!S.workspaces[i]) return;
+  S.current = i;
+  S.screen = 'workspace';
+  renderNow();
+  const w = ws();
+  if (w.focused) focusSession(w.focused);
+  save();
+}
+
+async function newSession({ agent = null, resume = false, dir } = {}) {
+  const w = ws();
+  if (!w) return;
+  const cwd = dir || (w.focused && (await native('info', { id: w.focused })).cwd) || w.root;
+  const s = await spawn(w, { cwd, agent, resume, place: placeReplace(w) });
+  if (!s) return;
+  renderNow();
+  focusSession(s.id);
+  save();
+}
+
+async function splitFocused(dir) {
+  const w = ws();
+  if (!w || !w.focused) return;
+  const cwd = (await native('info', { id: w.focused })).cwd || w.root;
+  const target = w.focused;
+  const s = await spawn(w, { cwd, place: (t, id) => L.splitLeaf(t, target, id, dir) });
+  if (!s) return;
+  renderNow();
+  focusSession(s.id);
+  save();
+}
+
+export function focusSession(id, viaNotice = false) {
+  const wi = S.workspaces.findIndex((x) => x.ids.includes(id));
+  if (wi < 0) return;
+  if (wi !== S.current || S.screen !== 'workspace') { S.current = wi; S.screen = 'workspace'; renderNow(); }
+  const w = ws();
+  if (!L.leaves(w.tree).includes(id)) w.tree = L.replaceLeaf(w.tree, w.focused, id);
+  w.focused = id;
+  renderBar();
+  layout();
+  const s = sessions.get(id);
+  if (!overlays.open) s.view.focus();
+  native('focus', { id });
+  if (viaNotice) live.textContent = '';
+  uiState();
+  save();
+}
+
+function refocus() {
+  const s = focused();
+  if (s && S.screen === 'workspace' && !S.find) s.view.focus();
+}
+
+async function requestClose(id) {
+  const s = sessions.get(id);
+  if (!s) return;
+  if (s.exited !== null) { removeSession(id); return; }
+  const info = await native('info', { id });
+  if (info.running && S.settings['general.confirmClose']) {
+    const what = info.program || label(s);
+    confirmDialog({
+      title: `Close ${what}?`,
+      text: `${what} is still running in this session. Closing the session ends it.`,
+      ok: 'Close', run: () => { s.closing = true; native('close', { id }); },
+    });
+  } else { s.closing = true; native('close', { id }); }
+}
+
+function removeSession(id) {
+  const s = sessions.get(id);
+  if (!s) return;
+  sessions.delete(id);
+  s.view.dispose();
+  s.sheet.remove();
+  const w = S.workspaces.find((x) => x.id === s.ws);
+  if (!w) { render(); return; }
+  const idx = w.ids.indexOf(id);
+  w.ids = w.ids.filter((x) => x !== id);
+  const wasVisible = L.leaves(w.tree).includes(id);
+  if (wasVisible) {
+    const hidden = w.ids.filter((x) => !L.leaves(w.tree).includes(x));
+    w.tree = L.leaves(w.tree).length > 1 ? L.removeLeaf(w.tree, id) : (hidden.length ? L.replaceLeaf(w.tree, id, hidden[0]) : null);
+  }
+  if (!w.ids.length) { removeWorkspace(w); return; }
+  if (w.focused === id) w.focused = L.leaves(w.tree)[0] ?? w.ids[Math.max(0, idx - 1)];
+  if (w === ws()) { renderNow(); focusSession(w.focused); }
+  save();
+}
+
+function removeWorkspace(w) {
+  const i = S.workspaces.indexOf(w);
+  if (i < 0) return;
+  S.workspaces.splice(i, 1);
+  if (!S.workspaces.length) { S.current = -1; S.screen = 'launchpad'; refreshHistory(); }
+  else if (S.current >= S.workspaces.length || i === S.current) S.current = Math.max(0, Math.min(i, S.workspaces.length - 1));
+  else if (i < S.current) S.current--;
+  native('focus', { id: null });
+  render();
+  if (S.screen === 'workspace' && ws().focused) setTimeout(() => focusSession(ws().focused), 0);
+  save();
+}
+
+async function closeWorkspace() {
+  const w = ws();
+  if (!w) return;
+  const infos = await Promise.all(w.ids.map((id) => native('info', { id })));
+  const running = infos.filter((x) => x.running).length;
+  const go = () => {
+    for (const id of w.ids) { const s = sessions.get(id); if (s) { s.closing = true; native('close', { id }); } }
+    for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); s.view.dispose(); s.sheet.remove(); } }
+    w.ids = [];
+    removeWorkspace(w);
+  };
+  if (running && S.settings['general.confirmClose']) {
+    confirmDialog({
+      title: `Close ${w.name}?`,
+      text: running === 1 ? 'A session is still running something. Closing the workspace ends it.' : `${running} sessions are still running something. Closing the workspace ends them.`,
+      ok: 'Close', run: go,
+    });
+  } else go();
+}
+
+function cycle(step) {
+  const w = ws();
+  if (!w || w.ids.length < 2) return;
+  const i = w.ids.indexOf(w.focused);
+  focusSession(w.ids[(i + step + w.ids.length) % w.ids.length]);
+}
+
+function moveFocus(dir) {
+  const w = ws();
+  if (!w || !S.tiles) return;
+  const n = L.neighbor(S.tiles, w.focused, dir);
+  if (n !== null) focusSession(n);
+}
+
+export function needsYou() {
+  for (const w of S.workspaces) for (const id of w.ids) { const s = sessions.get(id); if (s && s.presence.notice) return s; }
+  for (const w of S.workspaces) for (const id of w.ids) { const s = sessions.get(id); if (s && s.presence.state === 'needs') return s; }
+  return null;
+}
+
+// ---------- menus and dialogs ----------
+function anchor(el, align = 'left') {
+  const r = el.getBoundingClientRect();
+  return { x: align === 'right' ? r.right : r.left, y: r.bottom + 6, above: r.top, align };
+}
+
+export function newSessionItems(dirFn) {
+  const items = [{ head: 'Start a new session' }, {
+    label: 'Shell', detail: S.shellName || 'zsh', lead: ico('prompt'), keys: kbd(capKeys(keyFor('session.new'))),
+    run: () => newSession({ dir: dirFn && dirFn() }),
+  }];
+  for (const a of S.agents) items.push({ label: a.name, lead: presence('idle'), run: () => newSession({ agent: a.id, dir: dirFn && dirFn() }) });
+  if (!S.agents.length) items.push({ label: 'No coding agents found on this Mac', disabled: true });
+  return items;
+}
+
+function newSessionMenu(el) {
+  const at = el ? anchor(el) : { x: innerWidth / 2 - 140, y: 64 };
+  overlays.show('menu', (close) => menu(newSessionItems(), close), { at, menu: true });
+}
+
+function projectMenu(el) {
+  const items = [];
+  if (S.workspaces.length) items.push({ head: 'Open workspaces' });
+  S.workspaces.forEach((w, i) => items.push({ label: w.name, detail: shortPath(w.root), lead: i === S.current ? ico('check') : '', run: () => switchWorkspace(i) }));
+  const others = S.recents.filter((r) => !S.workspaces.some((w) => w.root === r.path)).slice(0, 6);
+  if (others.length) { items.push({ sep: true }, { head: 'Recent projects' }); }
+  others.forEach((r) => items.push({ label: r.name, detail: shortPath(r.path), lead: ico('folder'), run: () => openWorkspace(r.path) }));
+  items.push({ sep: true },
+    { label: 'Open folder', lead: ico('folder'), keys: kbd(capKeys(keyFor('workspace.open'))), run: () => command('workspace.open') },
+    { label: 'New workspace', lead: ico('plus'), keys: kbd(capKeys(keyFor('workspace.new'))), run: () => command('workspace.new') },
+    { label: 'Close workspace', lead: ico('close'), keys: kbd(capKeys(keyFor('workspace.close'))), run: () => command('workspace.close') },
+    { label: 'Show the Launchpad', lead: mark(12), run: () => command('workspace.launchpad') });
+  overlays.show('menu', (close) => menu(items, close), { at: anchor(el), menu: true });
+}
+
+function moreMenu(el, ids) {
+  const items = ids.map((id) => {
+    const s = sessions.get(id);
+    return { label: s.presence.notice ? `${label(s)} needs you` : label(s), detail: s.presence.notice ? s.presence.reason : '', lead: presence(s.presence.state), run: () => focusSession(id) };
+  });
+  overlays.show('menu', (close) => menu(items, close), { at: anchor(el), menu: true });
+}
+
+export function confirmDialog({ title, text, ok, run, cancel = 'Cancel' }) {
+  overlays.show('dialog', (close) => {
+    const p = h('div.panel.dialog', { role: 'alertdialog', 'aria-label': title, tabindex: '-1' });
+    const okBtn = h('button.pill.primary', { autofocus: true, onclick: () => { close(); run(); } }, ok);
+    p.append(h('h2', {}, title), h('p', {}, text), h('div.buttons', {}, h('button.pill', { onclick: close }, cancel), okBtn));
+    center(p, 460);
+    return p;
+  });
+}
+
+export function promptDialog({ title, text, placeholder, ok, run }) {
+  overlays.show('dialog', (close) => {
+    const p = h('div.panel.dialog', { role: 'dialog', 'aria-label': title, tabindex: '-1' });
+    const err = h('div.error', { role: 'status' });
+    const input = h('input', { type: 'text', placeholder, autofocus: true, spellcheck: 'false', 'aria-label': title });
+    const submit = () => { const msg = run(input.value); if (msg) err.textContent = msg; else close(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    p.append(h('h2', {}, title), h('p', {}, text), input, err, h('div.buttons', {}, h('button.pill', { onclick: close }, 'Cancel'), h('button.pill.primary', { onclick: submit }, ok)));
+    center(p, 460);
+    return p;
+  });
+}
+
+export function center(p, w, top = 124) {
+  p.style.width = w + 'px';
+  p.style.left = Math.max(8, Math.round((innerWidth - w) / 2)) + 'px';
+  p.style.top = Math.min(top, Math.max(60, innerHeight * 0.14)) + 'px';
+}
+
+function notice(text) {
+  overlays.show('dialog', (close) => {
+    const p = h('div.panel.dialog', { role: 'alertdialog', tabindex: '-1' });
+    p.append(h('p', { style: { color: 'var(--text)' } }, text), h('div.buttons', {}, h('button.pill.primary', { autofocus: true, onclick: close }, 'OK')));
+    center(p, 420);
+    return p;
+  });
+}
+
+export const shortPath = (p) => (p && S.home && p.startsWith(S.home) ? '~' + p.slice(S.home.length) : p);
+
+// ---------- find in the terminal ----------
+function openFind() {
+  const s = focused();
+  if (!s) return;
+  if (S.find) { S.find.input.focus(); S.find.input.select(); return; }
+  const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false', 'aria-label': 'Find in the terminal' });
+  const count = h('span.count', { 'aria-live': 'polite' });
+  const opts = { decorations: { matchOverviewRuler: '#A7B7DF', activeMatchColorOverviewRuler: '#3F5BAA', matchBackground: '#DCE2F0', activeMatchBackground: '#A7B7DF' } };
+  const go = (back) => { if (!input.value) return; back ? s.view.search.findPrevious(input.value, opts) : s.view.search.findNext(input.value, opts); };
+  const close = () => { s.view.search.clearDecorations(); bar.remove(); S.find = null; sub.dispose(); s.view.focus(); };
+  const sub = s.view.search.onDidChangeResults((r) => { count.textContent = r.resultCount ? `${r.resultIndex + 1} of ${r.resultCount}` : (input.value ? 'No matches' : ''); });
+  input.addEventListener('input', () => { s.view.search.findNext(input.value, { ...opts, incremental: true }); if (!input.value) { s.view.search.clearDecorations(); count.textContent = ''; } });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  const prev = h('button.ibtn', { 'aria-label': 'Previous match', onclick: () => go(true) }); prev.append(frag(ico('up')));
+  const next = h('button.ibtn', { 'aria-label': 'Next match', onclick: () => go(false) }); next.append(frag(ico('down')));
+  const x = h('button.ibtn', { 'aria-label': 'Close find', onclick: close }); x.append(frag(ico('close')));
+  const bar = h('div.find', { role: 'search' }, frag(ico('search')), input, count, prev, next, x);
+  s.sheet.append(bar);
+  S.find = { input, close };
+  input.focus();
+}
+
+// ---------- the Stage ----------
+export function toggleStage(show = !S.stage.visible) {
+  S.stage.visible = show;
+  if (show && !S.stage.state.loaded && !S.stage.loadedOnce) {
+    const first = (S.settings['stage.platforms'] || [])[0];
+    if (first) { native('stage.load', { platform: first }); S.stage.loadedOnce = true; }
+  }
+  render();
+  save();
+}
+
+export function floatStage() {
+  const floating = (S.stage.live && S.stage.live.mode === 'floating') || stageMode() === 'floating';
+  S.stage.visible = true;
+  setSetting('stage.preferredMode', floating ? 'docked' : 'floating').then(() => {
+    if (!floating) return;
+    // Measured now, with the new setting: the last layout still has the Stage floating.
+    const { dock } = computeLayout();
+    if (dock && !dock.docked) {
+      // Docking was asked for, but the terminal would fall under its minimum width.
+      const min = S.settings['stage.minColumns'];
+      if (min > 0) notice(`The Stage stays floating: docked, it would leave the terminal with fewer than ${min} columns. Make the window wider, or change the minimum in Settings, Stage.`);
+    }
+  });
+}
+
+export function loadPlatform(id) {
+  S.stage.visible = true;
+  S.stage.loadedOnce = true;
+  native('stage.load', { platform: id });
+  render();
+  save();
+}
+
+export function openLink() {
+  promptDialog({
+    title: 'Open a link in the Stage', text: `Paste the address of a page to watch. It plays inside ${S.branding.appName || 'Okkutsu'}, apart from the terminal.`,
+    placeholder: 'https://', ok: 'Open',
+    run: (v) => {
+      const t = v.trim();
+      if (!/^(https?:\/\/)?[^\s/]+\.[^\s]+$/i.test(t)) return 'That is not a web address. Paste one that starts with https://';
+      S.stage.visible = true; S.stage.loadedOnce = true;
+      native('stage.load', { url: t });
+      render(); save();
+      return null;
+    },
+  });
+}
+
+// ---------- commands ----------
+export function command(id, args) {
+  const w = ws();
+  const inWs = S.screen === 'workspace' && w;
+  if (id.startsWith('session.goto')) { if (inWs) { const n = Number(id.slice(12)) - 1; if (w.ids[n] !== undefined) focusSession(w.ids[n]); } return; }
+  switch (id) {
+    case 'palette': if (overlays.kind === 'palette') overlays.close(); else openPalette(); break;
+    case 'settings': openSettings(args && args.section); break;
+    case 'session.new': if (inWs) newSessionMenu(barEl.querySelector('.ibtn[aria-label="New session"]')); else command('workspace.new'); break;
+    case 'session.newShell': if (inWs) newSession(); break;
+    case 'session.newAgent': if (inWs) newSession({ agent: args.agent }); break;
+    case 'session.close': if (inWs && w.focused !== null) requestClose(w.focused); break;
+    case 'session.next': cycle(1); break;
+    case 'session.prev': cycle(-1); break;
+    case 'session.needsYou': { const s = needsYou(); if (s) focusSession(s.id, true); break; }
+    case 'session.splitRight': splitFocused('row'); break;
+    case 'session.splitDown': splitFocused('col'); break;
+    case 'session.focusLeft': moveFocus('left'); break;
+    case 'session.focusRight': moveFocus('right'); break;
+    case 'session.focusUp': moveFocus('up'); break;
+    case 'session.focusDown': moveFocus('down'); break;
+    case 'session.focus': focusSession(args.id); break;
+    case 'terminal.find': if (inWs) openFind(); break;
+    case 'terminal.clear': if (focused()) focused().view.clear(); break;
+    case 'terminal.bigger': setSetting('terminal.fontSize', Math.min(32, S.settings['terminal.fontSize'] + 1)); break;
+    case 'terminal.smaller': setSetting('terminal.fontSize', Math.max(9, S.settings['terminal.fontSize'] - 1)); break;
+    case 'terminal.actualSize': setSetting('terminal.fontSize', 14); break;
+    case 'stage.toggle': toggleStage(); break;
+    case 'stage.float': floatStage(); break;
+    case 'stage.playPause': native('stage.cmd', { cmd: S.stage.state.playing ? 'pause' : 'play' }); break;
+    case 'stage.mute': native('stage.cmd', { cmd: S.stage.state.muted ? 'unmute' : 'mute' }); break;
+    case 'stage.openLink': openLink(); break;
+    case 'stage.openInBrowser': native('stage.cmd', { cmd: 'browser' }); break;
+    case 'stage.platform': loadPlatform(args.id); break;
+    case 'workspace.new': openWorkspace(S.home, { project: false }); break;
+    case 'workspace.open': native('project.choose').then((r) => { if (r && r.path) openWorkspace(r.path); }); break;
+    case 'workspace.openPath': openWorkspace(args.path); break;
+    case 'workspace.switch': switchWorkspace(args.index); break;
+    case 'workspace.close': if (inWs) closeWorkspace(); break;
+    case 'workspace.launchpad': S.screen = 'launchpad'; native('focus', { id: null }); refreshHistory(); render(); break;
+    case 'workspace.resume': resume(args); break;
+    case 'agent.start': openWorkspace(args.path, { agent: args.agent }); break;
+    case 'appearance.toggle': setSetting('appearance.interface', S.dark ? 'light' : 'dark'); break;
+    default: break;
+  }
+}
+
+export function resume(r) {
+  if (!S.agents.some((a) => a.id === r.agent)) { notice(`${r.name} is no longer found on this Mac.`); return; }
+  openWorkspace(r.path, { agent: r.agent, resume: true });
+}
+
+export async function refreshHistory() {
+  const r = await native('history');
+  if (r) { S.recents = r.recents; S.resumables = r.resumables; }
+  if (S.screen === 'launchpad') render();
+}
+
+// ---------- keeping the native side informed ----------
+let uiTimer = null;
+function uiState() {
+  clearTimeout(uiTimer);
+  uiTimer = setTimeout(() => {
+    const w = ws();
+    const names = {};
+    for (const s of sessions.values()) names[s.id] = label(s);
+    native('ui-state', {
+      screen: S.screen, overlay: overlays.open, sessionCount: w && S.screen === 'workspace' ? w.ids.length : 0,
+      needsYou: !!needsYou(), stageVisible: S.stage.visible, stageMode: S.stage.live ? S.stage.live.mode : stageMode(),
+      names, title: S.screen === 'workspace' && w ? w.name : (S.branding.appName || 'Okkutsu'),
+    });
+  }, 30);
+}
+
+let saveTimer = null;
+export function save() {
+  if (!S.persist) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const data = {
+      current: S.current,
+      workspaces: S.workspaces.map((w) => ({
+        root: w.root, name: w.name, tree: w.tree, focused: w.focused,
+        sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent }; }),
+      })),
+      stage: { visible: S.stage.visible, url: S.stage.state.url || '' },
+    };
+    native('workspaces', { json: JSON.stringify(data) });
+  }, 400);
+}
+
+/// Bring back the last workspaces: each session as a shell in the folder it was in. Agents are
+/// not restarted on their own; the Launchpad and the palette offer to resume them.
+async function restore(json) {
+  let data;
+  try { data = JSON.parse(json); } catch (e) { return false; }
+  if (!data || !Array.isArray(data.workspaces) || !data.workspaces.length) return false;
+  for (const saved of data.workspaces) {
+    const w = { id: nextWs++, root: saved.root, name: saved.name, ids: [], tree: null, focused: null };
+    S.workspaces.push(w);
+    S.current = S.workspaces.length - 1;
+    S.screen = 'workspace';
+    const map = new Map();
+    let tree = saved.tree;
+    for (const ss of saved.sessions || []) {
+      const s = await spawn(w, { cwd: ss.cwd || saved.root, place: (t, id) => t || L.leaf(id) });
+      if (!s) continue;
+      map.set(ss.id, s.id);
+    }
+    const remap = (n) => (!n ? null : n.t === 'leaf' ? (map.has(n.id) ? L.leaf(map.get(n.id)) : null) : (() => {
+      const a = remap(n.a), b = remap(n.b);
+      return a && b ? { ...n, a, b } : a || b;
+    })());
+    w.tree = remap(tree) || (w.ids.length ? L.leaf(w.ids[0]) : null);
+    w.focused = map.get(saved.focused) ?? L.leaves(w.tree)[0] ?? null;
+    if (!w.ids.length) S.workspaces.pop();
+  }
+  if (!S.workspaces.length) { S.screen = 'launchpad'; S.current = -1; return false; }
+  S.current = Math.min(Math.max(0, data.current || 0), S.workspaces.length - 1);
+  if (data.stage && data.stage.url) {
+    S.stage.loadedOnce = true;
+    native('stage.load', { url: data.stage.url, hold: true });
+    S.stage.visible = !!data.stage.visible;
+  }
+  renderNow();
+  focusSession(ws().focused);
+  return true;
+}
+
+// ---------- callbacks from the native host ----------
+const decode = (b64) => Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+window.okk = {
+  output(texts, binaries) {
+    for (const [k, v] of Object.entries(texts)) write(Number(k), v);
+    for (const [k, v] of Object.entries(binaries)) write(Number(k), decode(v));
+  },
+  exit(id, code) {
+    const s = sessions.get(id);
+    if (!s) return;
+    s.exited = code;
+    if (code === 0 || s.closing) { removeSession(id); return; }
+    s.view.write(`\r\n\x1b[2mThe session ended with code ${code}. Close it to remove it.\x1b[0m\r\n`);
+    if (ws() && ws().ids.includes(id)) renderBar();
+  },
+  presence(id, p) {
+    const s = sessions.get(id);
+    if (!s) return;
+    const was = s.presence;
+    s.presence = p;
+    if (s.agent && !p.reporting && was.reporting) s.agentDone = true;
+    if (p.notice && !was.notice) {
+      // Announced once, politely.
+      live.textContent = `${label(s)} needs you. ${p.reason}.`;
+    }
+    if (S.screen === 'workspace' && ws() && ws().ids.includes(id)) renderBar(); else if (S.screen === 'launchpad') render();
+    uiState();
+  },
+  program(id, name) {
+    const s = sessions.get(id);
+    if (!s) return;
+    if (s.agent && s.program && !name) s.agentDone = true;
+    s.program = name;
+    if (S.screen === 'workspace' && ws() && ws().ids.includes(id)) renderBar();
+    uiState();
+  },
+  command(id, args) { command(id, args || {}); },
+  stage(st) {
+    const before = S.stage.state;
+    S.stage.state = st;
+    if (before.shape !== st.shape || before.loaded !== st.loaded || before.signinBlocked !== st.signinBlocked) layout();
+    if (S.screen === 'workspace') { renderBar(); renderStage(areaEl, S.stage.live ? S.stage.live.mode : 'hidden', S.stage.live && S.stage.live.dock); }
+    if (before.url !== st.url) save();
+    uiState();
+  },
+  agents(list) { S.agents = list; S.agentsChecked = true; if (S.screen === 'launchpad') render(); },
+  settings(all) { applySettings(all); },
+  a11y(f) { S.a11y = f; applyAppearance(); },
+  window(w) {
+    S.active = w.active; S.fullscreen = w.fullscreen;
+    applyAppearance();
+    if (w.active && S.screen === 'workspace' && ws()) native('focus', { id: ws().focused });
+    if (S.screen === 'workspace') sendBarRegions(); else render();
+  },
+  edit(op, text) {
+    const a = document.activeElement;
+    const field = a && ((a.tagName === 'INPUT' && a.type === 'text') || a.tagName === 'TEXTAREA') && !a.classList.contains('xterm-helper-textarea');
+    if (field) {
+      const sel = a.value.slice(a.selectionStart, a.selectionEnd);
+      if (op === 'copy') return sel;
+      if (op === 'cut') { a.setRangeText('', a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', { bubbles: true })); return sel; }
+      if (op === 'paste') { a.setRangeText(text || '', a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', { bubbles: true })); return null; }
+      if (op === 'selectAll') { a.select(); return null; }
+    }
+    const s = S.screen === 'workspace' ? focused() : null;
+    if (!s) return null;
+    if (op === 'copy' || op === 'cut') return s.view.hasSelection() ? s.view.selection() : null;
+    if (op === 'paste' && text) { s.view.paste(text); touched(s); }
+    if (op === 'selectAll') s.view.selectAll();
+    return null;
+  },
+};
+
+function write(id, data) {
+  const s = sessions.get(id);
+  if (s) s.view.write(data);
+  else { if (!early.has(id)) early.set(id, []); early.get(id).push(data); }
+}
+
+// Plain keys on the Launchpad: return resumes, 1 to 4 open a recent project.
+document.addEventListener('keydown', (e) => {
+  if (S.screen !== 'launchpad' || overlays.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'BUTTON' || a.tagName === 'INPUT')) return;
+  if (e.key === 'Enter' && S.lpResume) { e.preventDefault(); resume(S.lpResume); }
+  const n = Number(e.key);
+  if (n >= 1 && n <= 4 && S.lpRecents && S.lpRecents[n - 1]) { e.preventDefault(); openWorkspace(S.lpRecents[n - 1].path); }
+});
+
+// ---------- boot ----------
+(async function boot() {
+  const b = await native('boot');
+  Object.assign(S, {
+    settings: b.settings, branding: b.branding, platforms: b.platforms, commands: b.commands, agents: b.agents,
+    agentsKnown: b.agentsKnown, recents: b.recents, resumables: b.resumables, home: b.home, loginShell: b.loginShell, a11y: b.a11y,
+    active: b.active, fullscreen: b.fullscreen, selfTest: b.selfTest, persist: b.persist, agentsChecked: b.agentsDetected,
+  });
+  S.stage.state = b.stage || {};
+  applyAppearance();
+  // The terminal font is measured once it is loaded, so the grid is right the first time.
+  await Promise.all(['400 14px "JetBrains Mono"', '700 14px "JetBrains Mono"', '400 14px Geist', '500 14px Geist'].map((f) => document.fonts.load(f).catch(() => null)));
+  let restored = false;
+  if (b.launch === 'restore' && b.workspaces) restored = await restore(b.workspaces);
+  if (!restored && b.launch === 'fresh') { await openWorkspace(S.home, { project: false }); restored = true; }
+  if (!restored) { S.screen = 'launchpad'; renderNow(); }
+  if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou }));
+})();

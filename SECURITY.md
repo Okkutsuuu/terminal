@@ -80,8 +80,15 @@ between them is the most important boundary in the product.
 | Terminal output containing OSC 8 hyperlinks or `file://` URLs | Open only `http(s)` links, in the person's browser, after a click |
 | Clipboard escape sequences (OSC 52) writing the clipboard from a remote shell | Off by default; ask before allowing |
 | A WebKit vulnerability in the Stage process | Separate process and data store; keep macOS updated; the Stage holds no secrets of Okkutsu's |
-| Hook scripts are code that runs on agent events | Okkutsu's hook is a tiny, read-only sender; the consent sheet shows it; it never executes data it receives |
+| Hook scripts are code that runs on agent events | None in v0.1: Okkutsu writes no agent configuration (D-017). If added later: a tiny, read-only sender, shown in a consent sheet, never executing data it receives |
 | Unsigned / ad-hoc signed builds trigger Gatekeeper | Document the steps; notarize when a Developer ID exists |
+
+## Checked on every self-test run
+
+From the Stage page's own world, where a site's scripts run: no `okkutsu` or `stage` message
+handler is visible, Okkutsu's `__okk` controls are not defined, and `okkutsu://app/` cannot be
+fetched (TESTING.md, A-2). Bridge messages from anywhere but the interface's main frame are
+refused and counted (`rejected_messages`).
 
 ## Reporting
 
