@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Okkutsu, Zero Gravity prototypes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root { --canvas: #F7F7F5; --text: #222326; --text2: #62636A; --line: rgba(34,35,38,0.16); --signal: #3F5BAA; }
+@media (prefers-color-scheme: dark) { :root { --canvas: #18191B; --text: #ECECE9; --text2: #A6A7AE; --line: rgba(255,255,255,0.15); --signal: #A7B7DF; } }
+body { margin: 0; background: var(--canvas); color: var(--text); font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif; font-size: 15px; line-height: 22px; -webkit-font-smoothing: antialiased; }
+main { max-width: 1180px; margin: 0 auto; padding: 72px 32px 96px; }
+h1 { margin: 0; font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.03em; }
+p { margin: 14px 0 0; max-width: 62ch; color: var(--text2); }
+section { margin-top: 56px; }
+h2 { margin: 0 0 14px; font-size: 17px; line-height: 24px; font-weight: 500; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+a { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 8px; border-radius: 12px; }
+a:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; }
+img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+span { font-size: 13.5px; line-height: 20px; color: var(--text2); }
+@media (max-width: 720px) { .pair { grid-template-columns: 1fr; } main { padding: 48px 20px 72px; } h1 { font-size: 32px; line-height: 36px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Zero Gravity prototypes</h1>
+<p>Every screen opens as a live page, where the orbit turns, working sessions spin and the caret blinks. The pictures here are stills of the same pages.</p>
+<section><h2>Launchpad</h2><div class="pair"><a href="./Launchpad-Light.html"><img src="../../previews/Launchpad-Light.png" alt="Launchpad, light" loading="lazy"><span>Launchpad, light</span></a><a href="./Launchpad-Dark.html"><img src="../../previews/Launchpad-Dark.png" alt="Launchpad, dark" loading="lazy"><span>Launchpad, dark</span></a></div></section>
+<section><h2>Terminal only</h2><div class="pair"><a href="./Terminal-Light.html"><img src="../../previews/Terminal-Light.png" alt="Terminal only, light" loading="lazy"><span>Terminal only, light</span></a><a href="./Terminal-Dark.html"><img src="../../previews/Terminal-Dark.png" alt="Terminal only, dark" loading="lazy"><span>Terminal only, dark</span></a></div></section>
+<section><h2>Stage, landscape video</h2><div class="pair"><a href="./Stage-Landscape-Light.html"><img src="../../previews/Stage-Landscape-Light.png" alt="Stage, landscape video, light" loading="lazy"><span>Stage, landscape video, light</span></a><a href="./Stage-Landscape-Dark.html"><img src="../../previews/Stage-Landscape-Dark.png" alt="Stage, landscape video, dark" loading="lazy"><span>Stage, landscape video, dark</span></a></div></section>
+<section><h2>Stage, vertical video</h2><div class="pair"><a href="./Stage-Vertical-Light.html"><img src="../../previews/Stage-Vertical-Light.png" alt="Stage, vertical video, light" loading="lazy"><span>Stage, vertical video, light</span></a><a href="./Stage-Vertical-Dark.html"><img src="../../previews/Stage-Vertical-Dark.png" alt="Stage, vertical video, dark" loading="lazy"><span>Stage, vertical video, dark</span></a></div></section>
+<section><h2>Two sessions side by side</h2><div class="pair"><a href="./Sessions-Light.html"><img src="../../previews/Sessions-Light.png" alt="Two sessions side by side, light" loading="lazy"><span>Two sessions side by side, light</span></a><a href="./Sessions-Dark.html"><img src="../../previews/Sessions-Dark.png" alt="Two sessions side by side, dark" loading="lazy"><span>Two sessions side by side, dark</span></a></div></section>
+<section><h2>Smart Focus notice</h2><div class="pair"><a href="./Smart-Focus-Light.html"><img src="../../previews/Smart-Focus-Light.png" alt="Smart Focus notice, light" loading="lazy"><span>Smart Focus notice, light</span></a><a href="./Smart-Focus-Dark.html"><img src="../../previews/Smart-Focus-Dark.png" alt="Smart Focus notice, dark" loading="lazy"><span>Smart Focus notice, dark</span></a></div></section>
+<section><h2>Settings, appearance</h2><div class="pair"><a href="./Settings-Light.html"><img src="../../previews/Settings-Light.png" alt="Settings, appearance, light" loading="lazy"><span>Settings, appearance, light</span></a><a href="./Settings-Dark.html"><img src="../../previews/Settings-Dark.png" alt="Settings, appearance, dark" loading="lazy"><span>Settings, appearance, dark</span></a></div></section>
+<section><h2>Command palette</h2><div class="pair"><a href="./Palette-Light.html"><img src="../../previews/Palette-Light.png" alt="Command palette, light" loading="lazy"><span>Command palette, light</span></a><a href="./Palette-Dark.html"><img src="../../previews/Palette-Dark.png" alt="Command palette, dark" loading="lazy"><span>Command palette, dark</span></a></div></section>
+<section><h2>Stage, floating</h2><div class="pair"><a href="./Stage-Floating-Light.html"><img src="../../previews/Stage-Floating-Light.png" alt="Stage, floating, light" loading="lazy"><span>Stage, floating, light</span></a><a href="./Stage-Floating-Dark.html"><img src="../../previews/Stage-Floating-Dark.png" alt="Stage, floating, dark" loading="lazy"><span>Stage, floating, dark</span></a></div></section>
+<section><h2>Compact window</h2><div class="pair"><a href="./Compact-Light.html"><img src="../../previews/Compact-Light.png" alt="Compact window, light" loading="lazy"><span>Compact window, light</span></a><a href="./Compact-Dark.html"><img src="../../previews/Compact-Dark.png" alt="Compact window, dark" loading="lazy"><span>Compact window, dark</span></a></div></section>
+<section><h2>Foundations</h2><div class="pair"><a href="./Foundations.html"><img src="../../previews/Foundations.png" alt="Colour, type, presence, controls and radii in both appearances" loading="lazy"><span>Colour, type, presence, controls and radii in both appearances</span></a></div></section>
+</main>
+</body>
+</html>
