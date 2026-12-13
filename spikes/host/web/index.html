@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Okkutsu spike</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; background: #F7F7F5; font: 14px/20px -apple-system, sans-serif; }
+  #bar { height: 52px; display: flex; align-items: center; padding-left: 84px; color: #62636A; -webkit-user-select: none; }
+  #sheet { position: absolute; top: 52px; left: 8px; right: 520px; bottom: 8px; background: #fff;
+           border-radius: 14px; box-shadow: 0 0 0 1px rgb(34 35 38 / 9%); padding: 12px 12px 12px 24px; }
+  #term { width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="bar">Phase Zero spike: xterm.js in WKWebView, native PTY. The Stage is a separate native web view on the right.</div>
+<div id="sheet"><div id="term"></div></div>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-webgl.js"></script>
+<script src="vendor/addon-unicode11.js"></script>
+<script src="app.js"></script>
+<script src="selftest.js"></script>
+</body>
+</html>
