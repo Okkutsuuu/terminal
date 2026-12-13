@@ -1,0 +1,113 @@
+# Decisions
+
+Numbered records. Each says what was decided, why, what else was considered, and how sure we are.
+Status values: **proposed** (waiting on evidence or the owner), **accepted**, **superseded**.
+
+## D-001 Zero Gravity is the approved design (accepted, 13 Dec 2026)
+
+The product owner approved Zero Gravity as the v0.1 design direction. DESIGN.md is the visual
+specification. No further redesign; changes only for verified technical limits, recorded here.
+
+## D-002 Branching (accepted, 13 Dec 2026)
+
+`main` is the stable branch, created from the approved design commit. Work happens on short-lived
+branches (`phase0/…`, `feat/…`, `fix/…`) merged by pull request. The original design branch
+`claude/peaceful-curie-actsyn` is kept unchanged. No force-pushes, no history rewrites.
+
+Open: GitHub's default branch is still `claude/peaceful-curie-actsyn`. Switching it to `main` is a
+repository setting for the owner to confirm.
+
+## D-003 Host: native Swift app with WebKit (accepted, 13 Dec 2026)
+
+**Decision.** Build the host in Swift (AppKit + WebKit), compiled with Swift Package Manager. The
+interface is HTML/CSS/TypeScript in a privileged WKWebView loaded from the app bundle; remote media
+runs in a separate, unprivileged WKWebView.
+
+**Why.** Lowest memory and fastest start of the options (no bundled browser engine); direct use of
+macOS features the Stage and Smart Focus need (floating panels over full-screen spaces, WebKit media
+API, isolated script worlds, separate website data stores, system notifications); builds with tools
+already on the development Mac; the approved HTML/CSS design carries over.
+
+**Considered.**
+
+| Option | For | Against |
+|---|---|---|
+| Swift + WKWebView + xterm.js (chosen) | Small, fast, native windowing and media control, strongest isolation tools | We write the bridge (~200 lines); WebKit rather than Chromium rendering |
+| Tauri 2 + xterm.js | Same web UI, framework handles bundling and IPC | Adds a Rust toolchain; multiple web views per window is still an unstable feature; IPC scripts are injected into every web view including remote ones, guarded by capability checks; floating over full-screen needs native code anyway |
+| Electron + xterm.js + node-pty | Most proven stack for terminals; Chromium | Bundles Chromium: roughly 200–300 MB on disk and several hundred MB of memory before any work; conflicts with the low-resource priority on a 16 GB machine |
+| Swift + SwiftTerm (fully native terminal) | Smallest possible app | Less exercised with agent TUIs than xterm.js; the approved web design and future Orbital Motion would have to be rebuilt in AppKit/SwiftUI |
+| Ghostty's libghostty | Excellent emulator | Embedding API not stable for third parties; needs the Zig toolchain |
+
+**Confidence.** High for the terminal engine, process control and isolation; medium for media,
+which varies by platform. Evidence: FEASIBILITY.md. Revisit only if the target M3 shows drawing
+latency or memory problems the development Mac did not.
+
+## D-004 Terminal emulator: xterm.js 6 (accepted, 13 Dec 2026)
+
+MIT licensed, maintained, used by VS Code's integrated terminal. 6.0.0 implements synchronized
+output (DECSET 2026). Addons used: fit, WebGL renderer, Unicode 11 widths. Verified in WKWebView:
+WebGL renderer, synchronized output and bracketed paste recognized, Claude Code and Codex TUIs run.
+
+## D-005 PTY: forkpty in a small C helper (accepted, 13 Dec 2026)
+
+Only async-signal-safe calls run between fork and exec, so the child side is C rather than Swift.
+Sessions start the person's login shell as a login shell (`-zsh`), like Terminal.app, so `PATH`
+comes from their own profile. Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`,
+`TERM_PROGRAM=Okkutsu`, `OKKUTSU_SESSION_ID`.
+
+## D-006 Stage isolation (accepted, 13 Dec 2026)
+
+Separate WKWebView and WKWebsiteDataStore; no script message handlers in the page world; control
+script in an isolated WKContentWorld; media control through WebKit's own API
+(`pauseAllMediaPlayback`, `setAllMediaPlaybackSuspended`, `requestMediaPlaybackState`); navigation
+limited to web schemes; pop-ups never open windows. Verified: the page's world has no `window.webkit`,
+fetching and navigating to `okkutsu://` fail. Production uses `WKWebsiteDataStore(forIdentifier:)`
+so Stage sign-ins persist apart from everything else.
+
+## D-007 Agent state comes from the terminal, detected in the host (accepted, 13 Dec 2026)
+
+**Decision.** Presence and Smart Focus read OSC 7501 (Program Status Protocol) from session output,
+scanned natively in the PTY read path. The host answers the `OSC 7501;?` capability query itself.
+BEL, OSC 9 and OSC 777 are fallbacks. Agent hooks are optional enrichment (session id for resume,
+last message), installed only with consent.
+
+**Why.** Claude Code and Codex both report working / blocked / done over OSC 7501 with no
+configuration (verified). It needs no edits to the person's agent setup and cannot answer anything.
+Scanning in the host keeps detection working when the interface web view is hidden or throttled,
+and lets the query reply reach the agent before xterm.js answers the DA1 that follows it.
+
+**Considered.** Hooks as the main path (needs config changes; Codex per-invocation hooks need a
+trust bypass Okkutsu will not use). Parsing in xterm.js only (depends on web view scheduling).
+
+## D-008 Interface web view keeps running when hidden (accepted, 13 Dec 2026)
+
+`inactiveSchedulingPolicy = .none` on the interface web view. A terminal has to consume output in
+the background. With WebKit's default, an occluded window took 47 s for 2.2 MB and 1.7 s to show
+the first prompt; with `.none`, under a second and about 0.1 s. The Stage keeps WebKit's default.
+
+## D-009 No fixed output-coalescing timer (accepted, 13 Dec 2026)
+
+Output is flushed to the interface on the next main run-loop turn, so whatever arrived meanwhile is
+batched without a fixed delay. A 4 ms timer, stretched by App Nap when the window was in the
+background, added 50–100 ms to keystroke echo. Throughput (3–4 MB/s) is tuned in Phase 1 with
+adaptive batching and binary transfer, measured against latency.
+
+## D-010 Smart Focus quiets media by suspending it (accepted, 13 Dec 2026)
+
+"Pause" in Smart Focus uses `setAllMediaPlaybackSuspended`. Releasing the suspension restarts only
+media that was playing; media the person paused stays paused (verified). This implements "never
+resume something the person paused" without per-site code. The page sees its media as paused,
+so its own controls stay truthful. "Mute" sets `muted` from the isolated world. The settings
+choices (Pause, Mute, Notification only, Disabled; optional resume) are unchanged.
+
+## D-011 Stage plays sites' own pages, not embed players (accepted, 13 Dec 2026)
+
+A YouTube embed URL opened on its own renders nothing in the Stage; the watch page plays
+(verified). The Stage loads platforms' own pages and lets their navigation work, as DESIGN.md
+already specifies. Okkutsu does not host embeds on a web origin it does not own.
+
+## D-012 Codex per-invocation hooks are not used (accepted, 13 Dec 2026)
+
+They run only with `--dangerously-bypass-hook-trust`, which would also run every other unreviewed
+hook. OSC 7501 covers Codex's states. `notify` may be used for the thread id, filtering Codex's
+hidden title turn and chaining to the person's own `notify`.
