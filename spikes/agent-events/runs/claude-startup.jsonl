@@ -1,0 +1,25 @@
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.57}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.57}
+{"kind": "osc", "num": 0, "body": "Claude Code", "term": "BEL", "t": 0.57}
+{"kind": "mode", "mode": 1049, "set": true, "t": 0.58}
+{"kind": "osc", "num": 0, "body": "\u2733 Claude Code", "term": "BEL", "t": 0.6}
+{"kind": "osc", "num": 7501, "body": "?", "term": "BEL", "t": 0.61}
+{"kind": "reply", "to": "OSC 7501 query", "data": "\u001b]7501;?\u0007", "t": 0.61}
+{"kind": "query", "name": "DA1", "t": 0.61}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.61}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=claude-code", "term": "BEL", "t": 0.62}
+{"kind": "osc", "num": 0, "body": "Claude Code", "term": "BEL", "t": 0.63}
+{"kind": "step", "after": 8, "note": "idle at prompt; send focus-out", "t": 8.0}
+{"kind": "sent", "data": "\u001b[O", "t": 8.0}
+{"kind": "mode", "mode": 2004, "set": true, "t": 8.0}
+{"kind": "step", "after": 3, "note": null, "t": 11.41}
+{"kind": "sent", "data": "\u0003", "t": 11.41}
+{"kind": "step", "after": 1.5, "note": null, "t": 13.32}
+{"kind": "sent", "data": "\u0003", "t": 13.32}
+{"kind": "step", "after": 3, "note": null, "t": 16.73}
+{"kind": "osc", "num": 7501, "body": "state=clear", "term": "BEL", "t": 19.73}
+{"kind": "mode", "mode": 1004, "set": false, "t": 19.73}
+{"kind": "mode", "mode": 1049, "set": false, "t": 19.73}
+{"kind": "mode", "mode": 2004, "set": false, "t": 19.73}
+{"kind": "osc", "num": 0, "body": "", "term": "BEL", "t": 19.73}
+{"kind": "end", "alive_at_end": true, "wait_status": 0, "t": 20.09}

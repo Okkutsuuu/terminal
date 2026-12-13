@@ -1,0 +1,190 @@
+{"kind": "osc", "num": 10, "body": "?", "term": "ST", "t": 0.08}
+{"kind": "reply", "to": "OSC 10 color query", "data": "\u001b]10;rgb:ffff/ffff/ffff\u001b\\", "t": 0.08}
+{"kind": "osc", "num": 11, "body": "?", "term": "ST", "t": 0.08}
+{"kind": "reply", "to": "OSC 11 color query", "data": "\u001b]11;rgb:1e1e/1e1e/1e1e\u001b\\", "t": 0.08}
+{"kind": "query", "name": "DA1", "t": 0.08}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.08}
+{"kind": "query", "name": "DSR-cursor", "t": 0.08}
+{"kind": "reply", "to": "DSR-cursor", "data": "\u001b[1;1R", "t": 0.08}
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.11}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.11}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.96}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.97}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.03}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.03}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.04}
+{"kind": "osc", "num": 0, "body": "Terminal", "term": "BEL", "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.04}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=codex", "term": "ST", "t": 1.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.05}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.05}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.17}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.17}
+{"kind": "osc", "num": 0, "body": "\u2819 Terminal", "term": "BEL", "t": 1.18}
+{"kind": "osc", "num": 0, "body": "\u2839 Terminal", "term": "BEL", "t": 1.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.26}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.26}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.26}
+{"kind": "osc", "num": 0, "body": "\u2838 Terminal", "term": "BEL", "t": 1.36}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.42}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.42}
+{"kind": "osc", "num": 0, "body": "\u283c Terminal", "term": "BEL", "t": 1.52}
+{"kind": "osc", "num": 0, "body": "\u2834 Terminal", "term": "BEL", "t": 1.54}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.54}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.54}
+{"kind": "osc", "num": 0, "body": "\u2826 Terminal", "term": "BEL", "t": 1.66}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.66}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.66}
+{"kind": "osc", "num": 0, "body": "\u2827 Terminal", "term": "BEL", "t": 1.76}
+{"kind": "osc", "num": 0, "body": "\u2807 Terminal", "term": "BEL", "t": 1.86}
+{"kind": "osc", "num": 0, "body": "\u280f Terminal", "term": "BEL", "t": 1.97}
+{"kind": "osc", "num": 0, "body": "\u280b Terminal", "term": "BEL", "t": 2.07}
+{"kind": "osc", "num": 0, "body": "Terminal", "term": "BEL", "t": 2.11}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.11}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.11}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.12}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.12}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.28}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.28}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.43}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.58}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.58}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.73}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.73}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.89}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.89}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.04}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.19}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.19}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.34}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.49}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.49}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.65}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.65}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.8}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.8}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.95}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.11}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.11}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.26}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.41}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.41}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.56}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.56}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.71}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.71}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.87}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.87}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.02}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.17}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.17}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.32}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.32}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.47}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.47}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.63}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.63}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.93}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.93}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.24}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.24}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.39}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.39}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.54}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.54}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.69}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.69}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.84}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.84}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.0}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.0}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.15}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.15}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.3}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.3}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.45}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.45}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.61}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.61}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.76}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.76}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.91}
+{"kind": "step", "after": 8, "note": "idle at startup, no prompt", "t": 8.01}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.06}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.06}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.22}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.22}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.37}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.37}
+{"kind": "step", "after": 0.5, "note": null, "t": 8.51}
+{"kind": "sent", "data": "\u0003", "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.51}
+{"kind": "sent", "data": "\u0003", "t": 8.91}
+{"kind": "osc", "num": 0, "body": "", "term": "BEL", "t": 9.23}
+{"kind": "mode", "mode": 2004, "set": false, "t": 9.23}
+{"kind": "mode", "mode": 1004, "set": false, "t": 9.23}
+{"kind": "query", "name": "DA1", "t": 9.24}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 9.24}
+{"kind": "osc", "num": 7501, "body": "state=clear", "term": "ST", "t": 9.24}
+{"kind": "step", "after": 2, "note": null, "t": 9.57}
+{"kind": "end", "alive_at_end": false, "wait_status": 0, "t": 9.57}
