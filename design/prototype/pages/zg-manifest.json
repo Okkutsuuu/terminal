@@ -3,126 +3,126 @@
     "file": "Launchpad-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 63799
+    "bytes": 64025
   },
   {
     "file": "Launchpad-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 63869
+    "bytes": 64095
   },
   {
     "file": "Terminal-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 13066
+    "bytes": 13292
   },
   {
     "file": "Terminal-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 13079
+    "bytes": 13305
   },
   {
     "file": "Stage-Landscape-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 25385
+    "bytes": 25611
   },
   {
     "file": "Stage-Landscape-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 25399
+    "bytes": 25625
   },
   {
     "file": "Stage-Vertical-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 64094
+    "bytes": 64320
   },
   {
     "file": "Stage-Vertical-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 64108
+    "bytes": 64334
   },
   {
     "file": "Sessions-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 19097
+    "bytes": 19323
   },
   {
     "file": "Sessions-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 19125
+    "bytes": 19351
   },
   {
     "file": "Smart-Focus-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 25332
+    "bytes": 25558
   },
   {
     "file": "Smart-Focus-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 25337
+    "bytes": 25563
   },
   {
     "file": "Settings-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 31140
+    "bytes": 31366
   },
   {
     "file": "Settings-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 31215
+    "bytes": 31441
   },
   {
     "file": "Palette-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 29175
+    "bytes": 29401
   },
   {
     "file": "Palette-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 29319
+    "bytes": 29545
   },
   {
     "file": "Stage-Floating-Light.html",
     "w": 1440,
     "h": 900,
-    "bytes": 23111
+    "bytes": 23337
   },
   {
     "file": "Stage-Floating-Dark.html",
     "w": 1440,
     "h": 900,
-    "bytes": 23122
+    "bytes": 23348
   },
   {
     "file": "Compact-Light.html",
     "w": 1024,
     "h": 680,
-    "bytes": 21349
+    "bytes": 21575
   },
   {
     "file": "Compact-Dark.html",
     "w": 1024,
     "h": 680,
-    "bytes": 21357
+    "bytes": 21583
   },
   {
     "file": "Foundations.html",
     "w": 1440,
     "h": 900,
-    "bytes": 31616
+    "bytes": 31842
   }
 ]

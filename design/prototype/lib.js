@@ -192,6 +192,8 @@ ${body}
 html { background: ${t.name === 'light' ? '#DEDEDA' : '#0F1011'}; }
 body { margin: 0; overflow: hidden; -webkit-font-smoothing: antialiased; }
 .zg-fit { position: fixed; left: 0; top: 0; width: ${w}px; height: ${h}px; transform-origin: 0 0; }
+/* Where scripts are off, engines that can divide lengths still shrink the window to fit. */
+@supports (transform: scale(calc(100vw / 1px))) { .zg-fit { transform: scale(min(1, calc(100vw / ${w}px), calc(100vh / ${h}px))); } }
 .zg-window { box-shadow: 0 30px 80px rgba(0,0,0,${t.name === 'light' ? '0.16' : '0.5'}); }
 ${rules}
 </style>
