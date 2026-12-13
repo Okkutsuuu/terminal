@@ -93,22 +93,3 @@ jobs:
             app/build/*.dmg
           if-no-files-found: ignore
           retention-days: 14
-
-  # One-off, removed in the next commit: runs the new descriptor test against the v0.1 code, to
-  # show the leak it was written for (AUDIT-V0.1.md, A-01).
-  leak-proof:
-    name: "One-off: v0.1 descriptor leak"
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - shell: bash
-        run: |
-          git worktree add ../old b281bd5
-          cp app/Tests/OkkutsuCoreTests/PTYLeakTests.swift ../old/app/Tests/OkkutsuCoreTests/
-          cd ../old/app
-          swift test --filter PTYLeakTests 2>&1 | tee leak.log || true
-          echo "::notice title=v0.1 leak test::$(grep -E 'descriptors left open|Executed [0-9]+ test|error:' leak.log | tr '\n' ' ' | cut -c1-900)"

@@ -182,3 +182,64 @@ Launchpad brand line, the project button, "Show the Launchpad" in menus and the 
 Smart Focus pill (grey and dimmed when off). The interface's colour tokens (`signal` and the
 rest) are unchanged: the package defines the logo's colours, not the interface's, and Zero Gravity
 stays as approved. The Launchpad orbit art stays as drawn.
+
+## D-022 Sessions outlive the interface's process (accepted, 13 Dec 2026, v0.1.1)
+
+In v0.1, when WebKit's process for the interface ended, the host hung up every session and
+reloaded: a crash in the drawing layer killed running agents. Sessions belong to the host, so
+they now stay. Each session keeps its last 512 KB of output in memory (`ReplayBuffer`), together
+with the terminal modes that were in force where that output begins (`TerminalModeTracker`:
+alternate screen, mouse reporting, bracketed paste, cursor keys, keypad, scroll region, cursor
+shape, keyboard protocol). The reloaded interface is told which sessions are alive, adopts them
+into the saved layout without starting anything, asks for each one's replay, and the host then
+nudges each program to redraw (a resize one column narrower and back, which sends `SIGWINCH`).
+
+- The replay starts between escape sequences and between characters, so it cannot begin
+  mid-sequence. Synchronized-output mode is not replayed (a held screen would stay held).
+- Scrollback older than the buffer is lost in a recovery. Recorded as a limit, not hidden.
+- Guard against a crash loop: after two crashes in 30 seconds the replay is skipped (the output
+  itself may be what crashes the renderer); after four in a minute the app asks before trying
+  again. Sessions keep running either way.
+- The buffer is memory only. Terminal contents are still never written to disk (SECURITY.md).
+
+Considered: a headless terminal emulator in the host that could repaint any screen exactly. More
+faithful, but a second emulator to keep in step with xterm.js; not justified for a rare event.
+
+## D-023 Output is flow-controlled by what the terminal has drawn (accepted, 13 Dec 2026, v0.1.1)
+
+v0.1 read from every PTY as fast as the kernel allowed and queued the output for the interface.
+A program that writes faster than the terminal draws (`yes`, a runaway log) grew the host's and
+WebKit's memory without limit. Now the interface acknowledges bytes once xterm.js has parsed
+them (`ack`), and a session whose unacknowledged output passes 1 MiB stops reading until it falls
+under 256 KiB. The kernel's PTY buffer then fills and the writing program blocks, which is how a
+terminal is meant to push back. Typing, Control-C and other sessions are unaffected because only
+that session's read source is paused. The descriptor is non-blocking, so a program that stops
+reading its input cannot stall the host either.
+
+## D-024 The Launchpad orbit is drawn on a canvas, ten steps a second (accepted, 13 Dec 2026, v0.1.1)
+
+Measured on the development Mac with the Launchpad idle and frontmost: WebKit's GPU process at
+82 % of a core and 313 MB. With the ring animation off: 0 % and 22 MB. The orbit was 1,242 SVG
+dashes in eleven groups, each group rotating by CSS animation under a radial mask, so the whole
+masked layer was composited again every frame. The same dashes, from the same seeded generator,
+are now drawn on one canvas ten times a second (the motion is slow: the fastest ring turns once in
+170 seconds), with the mask's fade worked out per dash. Pixel comparison against the SVG version in
+Chromium at 1440×900: mean difference 0.07 of 255. The picture is the approved one (DESIGN.md);
+only how it is painted changed. Stops when the window is inactive, hidden, or motion is reduced.
+
+## D-025 CI on GitHub Actions, GitHub's own actions only (accepted, 13 Dec 2026, v0.1.1)
+
+`.github/workflows/ci.yml` builds the app and its disk image, runs the Swift and interface tests
+and the self-test (including the interface-crash run) on `macos-26`, and the interface tests plus
+a browser harness on Linux. The workflow can read the repository and nothing else, and uses no
+secrets. Only `actions/checkout`, `actions/setup-node` and `actions/upload-artifact` are used, at
+their major-version tags. Pinning them to commit hashes is stricter and is listed as a hardening
+step in RELEASE-READINESS.md. A hosted runner is a virtual Mac with a small screen and no GPU:
+its results count for correctness on macOS, not for performance.
+
+## D-026 The crash test asks WebKit by name to end the interface's process (accepted, 13 Dec 2026, v0.1.1)
+
+There is no public way to end a web view's content process, and D-022 has to be tested on a real
+Mac. With `--selftest --test-crash` only, the self-test calls WebKit's `_killWebContentProcess`
+by name if it exists. It is unreachable in normal use (the message is refused without both
+flags), and if a future WebKit drops the method the test reports that it could not run.

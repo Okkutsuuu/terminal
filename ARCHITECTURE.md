@@ -1,8 +1,8 @@
 # Architecture
 
-Status: built for v0.1 in `app/` (DECISIONS.md D-003 to D-020). Parts marked verified in
-[FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md) ran on a Mac. Last updated
-13 December 2026.
+Status: built in `app/` (DECISIONS.md D-003 to D-026); this describes v0.1.1. Parts marked
+verified in [FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md) ran on a Mac. Last
+updated 13 December 2026.
 
 ## Shape
 
@@ -15,7 +15,8 @@ Okkutsu.app (one process, Swift)
 ├── App            AppController: the one window, the bridge ("okkutsu" message handler), menus,
 │                  settings and state stores, crash recovery of the interface process
 ├── Sessions       SessionHost: one PTYSession per terminal (forkpty in CPTY), login shell, resize,
-│                  hang-up; a SignalScanner and a PresenceMachine in each read path
+│                  hang-up; a SignalScanner, a PresenceMachine and a ReplayBuffer in each read
+│                  path; reading paced by what the interface has drawn
 ├── Interface      WKWebView on okkutsu://app/ (bundled HTML, CSS, ES modules, xterm.js), strict CSP
 ├── Stage          StageController: WKWebView for remote sites, its own persistent data store,
 │   │              control script in the isolated world "okkutsu-stage"
@@ -39,15 +40,16 @@ WebKit processes (separate, sandboxed by the system)
 Package.swift
 Sources/CPTY/            forkpty wrapper (C)
 Sources/OkkutsuCore/     testable logic: SignalScanner, Presence, Settings (+ KeyCombo), AppState,
-                         Agents, PTYSession
+                         Agents, PTYSession, ReplayBuffer (+ TerminalModeTracker)
 Sources/Okkutsu/         the app: App, Sessions, Interface, Stage, FloatingStage, SmartFocus,
                          Menus, Config, SelfTest, main
 Tests/OkkutsuCoreTests/  XCTest for OkkutsuCore
 web/                     the interface: index.html, css/app.css, js/*.js (ES modules, no bundler)
-web/test/                Node tests for the pure interface modules (layout, keys, fuzzy)
+web/test/                Node tests for the pure interface modules (layout, keys, fuzzy, paste, orbit)
+web/test/harness/        the interface in a browser with a stand-in host (Playwright), for CI
 ../design/brand/         the brand package: logo SVGs and PNGs, the app icon (.icns)
 config/                  branding, platforms, commands
-scripts/                 build.sh (app bundle, optional DMG)
+scripts/                 build.sh (app bundle, optional DMG), selftest.sh and its summary, CI helpers
 ```
 
 ## Why this shape
@@ -68,10 +70,25 @@ scripts/                 build.sh (app bundle, optional DMG)
 **Typing.** xterm.js `onData` → `input` message → `write()` on the PTY master. `onBinary` input
 is sent as bytes, one per character.
 
-**Output.** PTY read source (background queue) → signal scanner → main queue → per-session buffer
-→ flushed on the next run-loop turn through `callAsyncJavaScript`, as text when the chunk is valid
-UTF-8, base64 otherwise → xterm.js `write()`. No fixed timer (D-009). The interface web view
-keeps running when hidden (`inactiveSchedulingPolicy = .none`, D-008).
+**Output.** PTY read source (background queue) → signal scanner and replay buffer → main queue →
+per-session buffer → flushed on the next run-loop turn through `callAsyncJavaScript`, as text when
+the chunk is valid UTF-8, base64 otherwise, with its size in bytes → xterm.js `write()`. No fixed
+timer (D-009). The interface web view keeps running when hidden (`inactiveSchedulingPolicy =
+.none`, D-008).
+
+**Flow control (D-023).** When xterm.js has parsed a chunk, the interface sends `ack` with its
+size. A session with more than 1 MiB sent but not acknowledged stops reading its PTY until that
+falls under 256 KiB; the kernel then makes the writing program wait. Only that session pauses.
+
+**Ending.** Each session's descriptor belongs to one object and is closed once, when its read
+source is cancelled. An exit is reported after the process has ended and its remaining output has
+been read (up to 4 MiB or a quarter second), so the last lines are not lost. Closing a tab sends
+`SIGHUP` to the shell and the foreground job; a shell that ignores it is ended after two seconds.
+
+**When the interface's process dies (D-022).** Sessions keep running. The host stops sending,
+reloads the interface and gives it the list of live sessions; the interface puts them back into
+the saved layout, asks for each one's replay (`attach`), and the host nudges each program to
+redraw. Twice in 30 seconds: no replay. Four times in a minute: the app asks before reloading.
 
 **Resize.** xterm.js fit → `resize` message → `TIOCSWINSZ` → the kernel sends `SIGWINCH`.
 
@@ -105,11 +122,13 @@ restarted; their resumable sessions show on the Launchpad (D-014).
 - Sessions are spawned from a launch description (program, args, cwd), so a provider selector
   later only builds different descriptions.
 - Agents are catalog entries (detect, resume command, status id), so more agents add entries.
-- The Launchpad orbit lives in its own module (`launchpad.js`) for Orbital Motion.
+- The Launchpad orbit lives in its own module (`orbit.js`, a canvas; D-024) for Orbital Motion.
 
 ## Build and packaging
 
 - `app/scripts/build.sh` builds the host with SwiftPM, assembles `Okkutsu.app` (Info.plist,
   icon, interface, config, xterm.js, fonts and their licences), signs it ad hoc, and with `--dmg`
   wraps it in a `.dmg`. Names and the bundle id come from `config/branding.json`.
+- Web packages are installed from the lock file (`npm ci`), so two builds use the same versions.
+- CI (`.github/workflows/ci.yml`, D-025) builds and tests every push on a hosted Mac.
 - Developer ID signing and notarization need an Apple Developer account (not available yet).
