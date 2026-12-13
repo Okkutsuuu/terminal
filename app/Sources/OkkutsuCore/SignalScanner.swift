@@ -20,6 +20,9 @@ public struct SignalScanner {
     private enum State { case ground, esc, osc, oscEsc }
     private var state = State.ground
     private var buf = [UInt8]()
+    /// The sequence being read is longer than any that means something here. It is skipped
+    /// whole, not cut short and read as if it were complete.
+    private var tooLong = false
     static let maxSequence = 8192
 
     public init() {}
@@ -32,15 +35,15 @@ public struct SignalScanner {
             case .ground:
                 if b == 0x1b { state = .esc } else if b == 0x07 { signals.append(.bell) }
             case .esc:
-                if b == 0x5d { state = .osc; buf.removeAll(keepingCapacity: true) } else { state = b == 0x1b ? .esc : .ground }
+                if b == 0x5d { state = .osc; tooLong = false; buf.removeAll(keepingCapacity: true) } else { state = b == 0x1b ? .esc : .ground }
             case .osc:
                 if b == 0x07 { finish(terminator: [0x07], &signals, &reply) }
                 else if b == 0x1b { state = .oscEsc }
                 else if b == 0x18 || b == 0x1a { state = .ground }      // CAN and SUB abort a sequence
-                else if buf.count < Self.maxSequence { buf.append(b) }
+                else if buf.count < Self.maxSequence { buf.append(b) } else { tooLong = true }
             case .oscEsc:
                 if b == 0x5c { finish(terminator: [0x1b, 0x5c], &signals, &reply) }
-                else if b == 0x5d { state = .osc; buf.removeAll(keepingCapacity: true) }  // ESC ] starts a new one
+                else if b == 0x5d { state = .osc; tooLong = false; buf.removeAll(keepingCapacity: true) }  // ESC ] starts a new one
                 else { state = .ground }
             }
         }
@@ -49,7 +52,7 @@ public struct SignalScanner {
 
     private mutating func finish(terminator: [UInt8], _ signals: inout [Signal], _ reply: inout Data?) {
         state = .ground
-        guard let text = String(bytes: buf, encoding: .utf8) else { return }
+        guard !tooLong, let text = String(bytes: buf, encoding: .utf8) else { return }
         let code: Int, body: String
         if let semi = text.firstIndex(of: ";") {
             guard let c = Int(text[..<semi]) else { return }

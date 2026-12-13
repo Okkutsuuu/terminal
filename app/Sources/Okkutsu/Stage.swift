@@ -258,11 +258,6 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
                  type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         decisionHandler(.deny)
     }
-
-    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
-                 initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.deny)
-    }
 }
 
 /// Where the Stage's web view sits: beside the terminal, in its floating window, or nowhere.
