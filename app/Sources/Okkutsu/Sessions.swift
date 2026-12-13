@@ -112,6 +112,33 @@ final class SessionHost {
 
     func cwd(_ id: Int) -> String? { entries[id]?.pty.currentDirectory }
 
+    /// The interface has drawn `count` bytes of a session's output.
+    func consumed(_ id: Int, _ count: Int) { entries[id]?.pty.consumed(count) }
+
+    /// Recent output for an interface that starts over, and a nudge so a full-screen program
+    /// draws itself again once the replay is on screen.
+    func replay(_ id: Int) -> Data? {
+        guard let e = entries[id] else { return nil }
+        let data = e.pty.replay()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.entries[id]?.pty.redraw() }
+        return data
+    }
+
+    /// The sessions that are running, for an interface that has to take them up again.
+    func live(agentName: (String?) -> String?) -> [[String: Any]] {
+        var list = [[String: Any]]()
+        for id in entries.keys.sorted() {
+            guard let e = entries[id] else { continue }
+            var out: [String: Any] = ["id": id, "shell": e.shellName, "cols": Int(e.pty.size.cols), "rows": Int(e.pty.size.rows)]
+            if let a = e.launchedAgent { out["agent"] = a }
+            if let p = e.program { out["program"] = displayName(e, program: p) }
+            let m = e.machine.presence
+            out["presence"] = AppController.encode(m, agentName: agentName(m.agent))
+            list.append(out)
+        }
+        return list
+    }
+
     func close(_ id: Int) {
         guard let e = entries[id] else { return }
         recordStop(e)

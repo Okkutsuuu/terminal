@@ -11,6 +11,8 @@ struct LaunchOptions {
     var testSites = false
     /// Self-test only: keep the workspaces in this folder, so a second run can check restore.
     var testRestore: URL?
+    /// Self-test only: end the interface's process on purpose and check the sessions carry on.
+    var testCrash = false
     var size: NSSize?
 
     init(_ args: [String]) {
@@ -23,6 +25,7 @@ struct LaunchOptions {
             case "--test-agents": testAgents = true
             case "--test-sites": testSites = true
             case "--test-restore": i += 1; if i < args.count { testRestore = URL(fileURLWithPath: args[i]) }
+            case "--test-crash": testCrash = true
             case "--size":
                 i += 1
                 if i < args.count {
@@ -51,11 +54,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     let floatPanel = FloatingStagePanel()
     private var agents: [String: String] = [:]
     private var pending: [Int: Data] = [:]
+    /// Sessions that kept running while the interface started over and that it has not taken up yet.
+    private var detached = Set<Int>()
     private var carry: [Int: Data] = [:]
     private var flushScheduled = false
     private var booted = false
     private var workspacesJSON: String?
     private var recovering = false
+    /// When the interface's process last died, to notice one that keeps dying.
+    private var crashes: [TimeInterval] = []
     private var agentsDetected = false
     private var activity: NSObjectProtocol?
     var selfTest: SelfTest?
@@ -63,6 +70,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private(set) var launchedAt = ProcessInfo.processInfo.systemUptime
     private var interfaceState: [String: Any] = [:]
     private var appearanceObservation: NSKeyValueObservation?
+    private var voiceOverObservation: NSKeyValueObservation?
 
     // MARK: Launch
 
@@ -99,6 +107,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.appearanceChanged() }
+        }
+        // The terminal keeps a text copy of the screen for VoiceOver only while VoiceOver is on.
+        voiceOverObservation = NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.a11yChanged() }
         }
         detectAgents()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(a11yChanged),
@@ -170,12 +182,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // The interface's process died and its terminals with it. The sessions are ended and the
-        // interface reloads, restoring each one as a shell in the folder it was in.
+        // The interface's process died, and the drawing of every terminal with it. The sessions
+        // themselves live in this process and carry on: the interface reloads and takes each one
+        // up again from its recent output (ARCHITECTURE.md, "When the interface's process dies").
         booted = false
         workspacesJSON = enrichedWorkspaces()
         recovering = true
-        sessions.hangUpAll()
+        // Output not yet handed over is part of what each session replays.
+        pending.removeAll()
+        carry.removeAll()
+        detached = Set(sessions.entries.keys)
+        let now = ProcessInfo.processInfo.systemUptime
+        crashes = crashes.filter { now - $0 < 60 } + [now]
+        if crashes.count >= 4 && !options.selfTest {
+            // It keeps dying. The sessions are still running: the person decides what happens next.
+            let a = NSAlert()
+            a.messageText = "The \(config.appName) window keeps failing to draw."
+            a.informativeText = "Your sessions are still running. Try again, or quit. Quitting ends them."
+            a.addButton(withTitle: "Try Again")
+            a.addButton(withTitle: "Quit")
+            if a.runModal() != .alertFirstButtonReturn { NSApp.terminate(nil); return }
+            crashes.removeAll()
+        }
         webView.reload()
     }
 
@@ -208,6 +236,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             guard let self else { return }
             self.flush()
             self.carry[id] = nil
+            self.detached.remove(id)
             self.smartFocus.sessionClosed(id)
             self.js("okk.exit(id, code)", ["id": id, "code": Int(code)])
         }
@@ -238,6 +267,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
 
     private func enqueue(_ id: Int, _ data: Data) {
+        // Output for a session the interface has not taken up again yet is in that session's replay.
+        if detached.contains(id) { return }
         pending[id, default: Data()].append(data)
         if !flushScheduled {
             flushScheduled = true
@@ -252,18 +283,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         guard booted else { return }
         let batch = pending
         pending.removeAll()
-        var texts = [String: String](), binary = [String: String]()
+        var texts = [String: String](), binary = [String: String](), counts = [String: Int]()
         for (id, chunk) in batch where !chunk.isEmpty {
-            var data = (carry[id] ?? Data()) + chunk
-            carry[id] = nil
-            // Hand text over as text: no base64 on either side. A character split across reads
-            // waits for its remaining bytes.
-            let cut = Self.utf8Boundary(data)
-            if cut < data.count { carry[id] = data.subdata(in: cut..<data.count); data = data.subdata(in: 0..<cut) }
-            if data.isEmpty { continue }
-            if let s = String(data: data, encoding: .utf8) { texts[String(id)] = s } else { binary[String(id)] = data.base64EncodedString() }
+            // The interface says when it has drawn these bytes (the "ack" message), and the
+            // session is read no faster than that.
+            counts[String(id)] = chunk.count
+            handOver(id, chunk, &texts, &binary)
         }
-        if !texts.isEmpty || !binary.isEmpty { js("okk.output(t, b)", ["t": texts, "b": binary]) }
+        if !counts.isEmpty { js("okk.output(t, b, n)", ["t": texts, "b": binary, "n": counts]) }
+    }
+
+    /// Hand text over as text: no base64 on either side. A character split across reads waits
+    /// for its remaining bytes.
+    private func handOver(_ id: Int, _ chunk: Data, _ texts: inout [String: String], _ binary: inout [String: String]) {
+        var data = (carry[id] ?? Data()) + chunk
+        carry[id] = nil
+        let cut = Self.utf8Boundary(data)
+        if cut < data.count { carry[id] = data.subdata(in: cut..<data.count); data = data.subdata(in: 0..<cut) }
+        if data.isEmpty { return }
+        if let s = String(data: data, encoding: .utf8) { texts[String(id)] = s } else { binary[String(id)] = data.base64EncodedString() }
+    }
+
+    /// The interface started over and is taking a running session up again: it gets the session's
+    /// recent output, and from here on its new output.
+    private func attach(_ id: Int) -> [String: Any] {
+        detached.remove(id)
+        pending[id] = nil
+        carry[id] = nil
+        // An interface that died twice in half a minute gets no replay: the replay may be why.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard crashes.filter({ now - $0 < 30 }).count < 2, let data = sessions.replay(id) else { return [:] }
+        var texts = [String: String](), binary = [String: String]()
+        handOver(id, data, &texts, &binary)
+        if let t = texts[String(id)] { return ["text": t] }
+        if let b = binary[String(id)] { return ["binary": b] }
+        return [:]
     }
 
     /// Length of the longest prefix that does not end inside a UTF-8 sequence.
@@ -326,6 +380,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 sessions.write(id, bytes, typed: false)
             }
             reply(nil, nil)
+        case "ack":
+            sessions.consumed(id, b["n"] as? Int ?? 0)
+            reply(nil, nil)
+        case "attach":
+            reply(attach(id), nil)
         case "touch":
             sessions.touch(id)
             reply(nil, nil)
@@ -424,19 +483,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "fresh": launch = "fresh"
         default: launch = (workspacesJSON?.isEmpty == false) ? "restore" : "launchpad"
         }
-        let restoring = recovering && workspacesJSON?.isEmpty == false
+        // After the interface's process died, the sessions that kept running are handed back.
+        let live = recovering ? sessions.live(agentName: { self.agentName($0) }) : []
+        detached = Set(live.compactMap { $0["id"] as? Int })
+        let restoring = recovering && (workspacesJSON?.isEmpty == false || !live.isEmpty)
         recovering = false
         let persists = !options.selfTest || options.testRestore != nil
+        // The crash test keeps the layout in memory, like a normal run, and writes nothing to disk.
+        let remembers = persists || options.testCrash
         return [
             "branding": config.branding, "platforms": config.platforms, "commands": config.commands,
             "settings": settings.all, "recents": recents(), "resumables": resumables(), "agents": agentList(),
             "agentsKnown": AgentCatalog.all.map { ["id": $0.id, "name": $0.name] },
-            "workspaces": persists ? (workspacesJSON.map { $0 as Any } ?? NSNull()) : NSNull(),
-            "launch": !persists ? "launchpad" : (restoring ? "restore" : launch), "agentsDetected": agentsDetected,
-            "persist": persists,
+            "workspaces": remembers ? (workspacesJSON.map { $0 as Any } ?? NSNull()) : NSNull(),
+            "launch": restoring ? "restore" : (!persists ? "launchpad" : launch), "agentsDetected": agentsDetected,
+            "persist": remembers,
             "home": NSHomeDirectory(), "loginShell": ShellEnvironment.loginShell(), "a11y": a11y(), "active": NSApp.isActive,
             "fullscreen": window.styleMask.contains(.fullScreen), "selfTest": options.selfTest,
-            "stage": stageController?.state ?? [:],
+            "stage": stageController?.state ?? [:], "live": live,
         ]
     }
 
@@ -455,7 +519,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private func a11y() -> [String: Any] {
         let ws = NSWorkspace.shared
         return ["reduceMotion": ws.accessibilityDisplayShouldReduceMotion, "increaseContrast": ws.accessibilityDisplayShouldIncreaseContrast,
-                "reduceTransparency": ws.accessibilityDisplayShouldReduceTransparency]
+                "reduceTransparency": ws.accessibilityDisplayShouldReduceTransparency, "voiceOver": ws.isVoiceOverEnabled]
     }
 
     @objc private func a11yChanged() { js("okk.a11y(f)", ["f": a11y()]) }

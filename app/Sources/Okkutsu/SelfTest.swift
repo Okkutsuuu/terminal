@@ -19,6 +19,7 @@ final class SelfTest {
     private var errors: [String] = []
     private var booted = false
     private var finished = false
+    private var crashed = false
 
     init(app: AppController) {
         self.app = app
@@ -52,6 +53,7 @@ final class SelfTest {
         case "test.options":
             reply(["testAgents": app.options.testAgents, "testSites": app.options.testSites, "testMedia": app.options.testMedia != nil,
                    "testRestore": app.options.testRestore?.path ?? NSNull(),
+                   "crashPhase": crashed ? "check" : (app.options.testCrash ? "run" : ""),
                    "scratch": dir.appendingPathComponent("scratch").path], nil)
         case "test.result":
             if let k = b["key"] as? String { results[k] = b["value"] ?? NSNull() }
@@ -67,16 +69,34 @@ final class SelfTest {
             reply(["key": app.window.isKeyWindow], nil)
         case "test.stageClip":
             reply(["ok": loadNeutralClip()], nil)
+        case "test.crash":
+            // Ends the interface's own process, as a crash would. WebKit has no public call for
+            // that, so this one is looked up by name, and only in a run started with --test-crash.
+            let end = NSSelectorFromString("_killWebContentProcess")
+            guard app.options.testCrash, !crashed, app.web.responds(to: end) else { reply(["ok": false], nil); return }
+            crashed = true
+            reply(["ok": true], nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in _ = self?.app.web.perform(end) }
+        case "test.flow":
+            // How often a session's reading was held back, what is waiting, and this process's size.
+            let f = app.sessions.entries[b["id"] as? Int ?? -1]?.pty.flow
+            reply(["pauses": f?.pauses ?? -1, "waiting": f?.waiting ?? -1, "host_mb": Self.residentMB(),
+                   "descriptors": Self.openDescriptors()], nil)
         case "test.isolation":
             // Run in the Stage's page world, where a remote site's own scripts run.
             Task {
                 guard let w = self.app.stageController?.webView else { reply(["error": "no Stage"], nil); return }
                 let js = """
                 const mh = window.webkit && window.webkit.messageHandlers;
-                let f;
+                let f, cap;
                 try { await fetch('okkutsu://app/index.html'); f = 'reached'; } catch (e) { f = 'blocked: ' + e.message; }
+                try {
+                  await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }),
+                                      new Promise((_, no) => setTimeout(() => no({ name: 'no answer in 4 s' }), 4000))]);
+                  cap = 'granted';
+                } catch (e) { cap = 'denied: ' + (e && e.name); }
                 return { okkutsu: mh && mh.okkutsu ? 'visible' : 'absent', stage: mh && mh.stage ? 'visible' : 'absent',
-                         controls: typeof window.__okk, fetchApp: f };
+                         controls: typeof window.__okk, fetchApp: f, capture: cap };
                 """
                 let r = try? await w.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
                 reply(r ?? NSNull(), nil)
@@ -222,6 +242,19 @@ final class SelfTest {
             try? data.write(to: dir.appendingPathComponent("results.json"))
         }
         NSApp.terminate(nil)
+    }
+
+    static func openDescriptors() -> Int {
+        (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1
+    }
+
+    static func residentMB() -> Double {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? (Double(info.resident_size) / 1_048_576 * 10).rounded() / 10 : -1
     }
 
     /// The kind of Mac, without anything that identifies this one.

@@ -13,6 +13,8 @@ public enum AgentCatalog {
     public static let all: [AgentSpec] = [
         AgentSpec(id: "claude", name: "Claude Code", statusApp: "claude-code", resumeArgs: ["--continue"]),
         AgentSpec(id: "codex", name: "Codex", statusApp: "codex", resumeArgs: ["resume", "--last"]),
+        // Grok Build 2.0.21, checked on a Mac: `--continue` is its own flag for the last session here.
+        AgentSpec(id: "grok", name: "Grok Build", statusApp: "grok", resumeArgs: ["--continue"]),
         // OpenCode's resume flag has not been checked on a Mac, so it is not offered.
         AgentSpec(id: "opencode", name: "OpenCode", statusApp: "opencode", resumeArgs: nil),
     ]

@@ -1,27 +1,14 @@
 // The Launchpad: the window before a workspace is open. Everything on it does something.
-import { S, command, openWorkspace, resume, keyFor, shortPath, overlays, sendBarRegions, native } from './main.js';
+import { S, command, openWorkspace, resume, keyFor, shortPath, overlays, sendBarRegions, native, reducedMotion } from './main.js';
 import { LIGHT, DARK } from './tokens.js';
 import { h, frag, menu } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
 import { capKeys } from './keys.js';
+import { ORBIT, OrbitView } from './orbit.js';
 
-// Eleven rings of short dashes on a tilted disc, each turning at its own pace (DESIGN.md 12).
-const ORBIT = { a0: 150, step: 38, rings: 11, tilt: -16, squash: 0.42 };
 // Where each agent's pill sits on the orbit: radius and angle, from the approved prototype.
 const SEATS = { claude: [264, 208], codex: [340, 318], opencode: [226, 78] };
 const SPARE = [[302, 150], [188, 262], [378, 28]];
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const r1 = (n) => Math.round(n * 10) / 10;
-const r2 = (n) => Math.round(n * 100) / 100;
 
 function orbitPoint(c, a, deg) {
   const th = deg * Math.PI / 180, tl = ORBIT.tilt * Math.PI / 180;
@@ -29,51 +16,7 @@ function orbitPoint(c, a, deg) {
   return [c.cx + x * Math.cos(tl) - y * Math.sin(tl), c.cy + x * Math.sin(tl) + y * Math.cos(tl)];
 }
 
-let orbitCache = { key: '', svg: '' };
-function orbitSVG(t, c, W, H) {
-  const key = `${t.name}|${W}|${H}|${c.cx}|${c.cy}`;
-  if (orbitCache.key === key) return orbitCache.svg;
-  const rand = rng(11);
-  const cols = t.orbit.cols;
-  let rings = '';
-  for (let k = 0; k < ORBIT.rings; k++) {
-    const a = ORBIT.a0 + k * ORBIT.step;
-    const n = Math.round(2 * Math.PI * a / 16);
-    const buckets = new Map();
-    for (let i = 0; i < n; i++) {
-      if (rand() < 0.16) continue;
-      const th = (i + rand() * 0.8) / n * 2 * Math.PI;
-      const rr = a + (rand() - 0.5) * 16;
-      let u = rand(), ci = cols.length - 1, acc = 0;
-      for (let j = 0; j < cols.length; j++) { acc += cols[j][1]; if (u <= acc) { ci = j; break; } }
-      const speck = ci >= 4;
-      const len = speck ? 0.01 : 3 + rand() * 9;
-      const sw = speck ? (rand() < 0.5 ? 2 : 3) : (rand() < 0.55 ? 2.2 : 3.1);
-      const d = len / (2 * rr);
-      const p = (ang) => `${r1(rr * Math.cos(ang))} ${r1(rr * Math.sin(ang))}`;
-      const bk = `${ci}|${sw}`;
-      buckets.set(bk, (buckets.get(bk) || '') + `M${p(th - d)}L${p(th + d)}`);
-    }
-    const fade = 1 - k * 0.05;
-    let paths = '';
-    for (const [bk, d] of buckets) {
-      const [ci, sw] = bk.split('|');
-      const op = r2((Number(ci) >= 4 ? 0.55 : 0.95) * fade * t.orbit.alpha);
-      paths += `<path d="${d}" stroke="${cols[ci][0]}" stroke-width="${sw}" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="${op}"/>`;
-    }
-    // The motion advances ten times a second, not at the display's rate, to keep its cost low.
-    const T = Math.round(170 * Math.pow(a / ORBIT.a0, 1.5));
-    rings += `<g class="ring" style="animation-duration:${T}s;animation-timing-function:steps(${T * 10})">${paths}</g>`;
-  }
-  const f = { x0: c.cx - 458, x1: c.cx - 152, y1: c.cy + 70, top: 0.62 };
-  const svg = `<svg class="orbit" aria-hidden="true" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="none">
-<defs><linearGradient id="lp-fx" gradientUnits="userSpaceOnUse" x1="${f.x0}" y1="0" x2="${f.x1}" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#FFF"/></linearGradient>
-<linearGradient id="lp-fy" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${f.y1}"><stop offset="0" stop-color="#000" stop-opacity="${f.top}"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
-<mask id="lp-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#lp-fx)"/><rect width="${W}" height="${H}" fill="url(#lp-fy)"/></mask></defs>
-<g mask="url(#lp-fade)"><g transform="translate(${c.cx} ${c.cy}) rotate(${ORBIT.tilt}) scale(1 ${ORBIT.squash})">${rings}</g></g></svg>`;
-  orbitCache = { key, svg };
-  return svg;
-}
+const orbit = new OrbitView();
 
 export function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -94,6 +37,7 @@ export function ago(ms) {
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
 export function stopLaunchpad(area) {
+  orbit.stop();
   const lp = area.querySelector('.launchpad');
   if (lp) lp.remove();
 }
@@ -118,7 +62,9 @@ export function renderLaunchpad(area, bar) {
 
   // The orbit, with one pill per detected agent.
   const c = { cx: Math.round(W - 388), cy: Math.round(H * 452 / 900) };
-  if (wide) lp.append(frag(orbitSVG(t, c, W, H)));
+  // It turns only while this window is in front, and stands still under reduced motion.
+  if (wide) { lp.append(orbit.canvas); orbit.show({ palette: t.orbit, name: t.name, W, H, c, moving: S.active && !reducedMotion() }); }
+  else orbit.stop();
   const agents = S.agents;
   const sats = [];
   let spare = 0;

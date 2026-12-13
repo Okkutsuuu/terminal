@@ -21,6 +21,7 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     private(set) var signinBlocked = false
     private(set) var blockedNavigations: [String] = []
     private var lastPlatformURL: URL?
+    private var lastCrash: TimeInterval = -100
     var onChange: (() -> Void)?
 
     init(config: Config, persistent: Bool) {
@@ -238,7 +239,30 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loading = false; onChange?() }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loading = false; onChange?() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loading = false; onChange?() }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { report = [:]; suspended = false; webView.reload(); onChange?() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        report = [:]
+        suspended = false
+        // Reloaded once. A page that brings its process down again within ten seconds is left
+        // unloaded, so it cannot keep the Mac busy reloading it.
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastCrash > 10 { webView.reload() }
+        lastCrash = now
+        onChange?()
+    }
+
+    // MARK: Permissions
+
+    /// A site in the Stage never gets the camera, the microphone or the screen. Okkutsu asks for
+    /// none of them itself, so there is nothing to pass on.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
+    }
+
+    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
+    }
 }
 
 /// Where the Stage's web view sits: beside the terminal, in its floating window, or nowhere.

@@ -29,6 +29,8 @@ pid_t okk_pty_spawn(const char *path, char *const argv[], char *const envp[],
         _exit(127);
     }
     fcntl(fd, F_SETFD, FD_CLOEXEC);
+    // Reads and writes never block: a program that is not reading its input cannot stall the app.
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     *master_fd = fd;
     return pid;
 }

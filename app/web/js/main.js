@@ -24,6 +24,8 @@ export const S = {
 };
 export const sessions = new Map();
 const early = new Map();
+/// Sessions that have been closed here. Output still on its way to them is dropped.
+const gone = new Set();
 let nextWs = 1;
 
 export const ws = () => S.workspaces[S.current] || null;
@@ -297,7 +299,7 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh' } = {}) {
     sheet: h('div.sheet', { role: 'group', 'aria-label': 'Terminal' }),
   };
   s.view = new TerminalView({
-    id, settings: S.settings, theme: S.termTheme,
+    id, settings: S.settings, theme: S.termTheme, screenReader: S.a11y.voiceOver,
     onInput: (d, binary) => native('input', { id, data: d, binary }),
     onResize: (cols, rows) => native('resize', { id, cols, rows }),
     onTouch: (click) => touched(s, click),
@@ -307,7 +309,18 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh' } = {}) {
   s.sheet.append(s.view.el);
   sessions.set(id, s);
   const buffered = early.get(id);
-  if (buffered) { buffered.forEach((d) => s.view.write(d)); early.delete(id); }
+  if (buffered) { buffered.forEach(([d, n]) => s.view.write(d, n ? () => ack(id, n) : undefined)); early.delete(id); }
+  return s;
+}
+
+/// Take up a session that kept running while the interface started over.
+function adopt(w, l) {
+  const s = makeSession(l.id, w.id, { agent: l.agent || null, shell: l.shell });
+  if (l.presence) s.presence = l.presence;
+  s.program = l.program || null;
+  // The grid the program is drawing for, so its replayed output lands where it was.
+  if (l.cols > 1 && l.rows > 0) s.view.term.resize(l.cols, l.rows);
+  w.ids.push(l.id);
   return s;
 }
 
@@ -441,6 +454,7 @@ function removeSession(id) {
   const s = sessions.get(id);
   if (!s) return;
   sessions.delete(id);
+  gone.add(id);
   s.view.dispose();
   s.sheet.remove();
   const w = S.workspaces.find((x) => x.id === s.ws);
@@ -478,7 +492,7 @@ async function closeWorkspace() {
   const running = infos.filter((x) => x.running).length;
   const go = () => {
     for (const id of w.ids) { const s = sessions.get(id); if (s) { s.closing = true; native('close', { id }); } }
-    for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); s.view.dispose(); s.sheet.remove(); } }
+    for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); gone.add(id); s.view.dispose(); s.sheet.remove(); } }
     w.ids = [];
     removeWorkspace(w);
   };
@@ -762,10 +776,16 @@ export function save() {
 
 /// Bring back the last workspaces: each session as a shell in the folder it was in. Agents are
 /// not restarted on their own; the Launchpad and the palette offer to resume them.
-async function restore(json) {
-  let data;
-  try { data = JSON.parse(json); } catch (e) { return false; }
-  if (!data || !Array.isArray(data.workspaces) || !data.workspaces.length) return false;
+///
+/// `live` is not empty when only the interface started over (its process died) and the sessions
+/// kept running in the host. Then nothing is started: each running session is taken up again
+/// where it was, and its recent output is drawn again.
+async function restore(json, live = []) {
+  let data = null;
+  try { data = JSON.parse(json); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.workspaces)) data = { workspaces: [] };
+  if (!data.workspaces.length && !live.length) return false;
+  const running = new Map(live.map((l) => [l.id, l]));
   for (const saved of data.workspaces) {
     const w = { id: nextWs++, root: saved.root, name: saved.name, ids: [], tree: null, focused: null };
     S.workspaces.push(w);
@@ -774,7 +794,12 @@ async function restore(json) {
     const map = new Map();
     let tree = saved.tree;
     for (const ss of saved.sessions || []) {
-      const s = await spawn(w, { cwd: ss.cwd || saved.root, place: (t, id) => t || L.leaf(id) });
+      let s = null;
+      if (live.length) {
+        if (running.has(ss.id)) { s = adopt(w, running.get(ss.id)); running.delete(ss.id); }
+      } else {
+        s = await spawn(w, { cwd: ss.cwd || saved.root, place: (t, id) => t || L.leaf(id) });
+      }
       if (!s) continue;
       map.set(ss.id, s.id);
     }
@@ -786,15 +811,31 @@ async function restore(json) {
     w.focused = map.get(saved.focused) ?? L.leaves(w.tree)[0] ?? null;
     if (!w.ids.length) S.workspaces.pop();
   }
+  if (running.size) {
+    // Running sessions the saved layout does not know (started a moment before): kept as tabs.
+    let w = S.workspaces[S.workspaces.length - 1];
+    if (!w) { w = { id: nextWs++, root: S.home, name: 'Home', ids: [], tree: null, focused: null }; S.workspaces.push(w); }
+    for (const l of running.values()) adopt(w, l);
+    if (!w.tree) w.tree = L.leaf(w.ids[0]);
+    if (w.focused === null) w.focused = L.leaves(w.tree)[0];
+  }
   if (!S.workspaces.length) { S.screen = 'launchpad'; S.current = -1; return false; }
+  S.screen = 'workspace';
   S.current = Math.min(Math.max(0, data.current || 0), S.workspaces.length - 1);
   if (data.stage && data.stage.url) {
     S.stage.loadedOnce = true;
-    native('stage.load', { url: data.stage.url, hold: true });
+    // The Stage lives in the host: after an interface restart it is still showing its page.
+    if (!live.length || !S.stage.state.loaded) native('stage.load', { url: data.stage.url, hold: true });
     S.stage.visible = !!data.stage.visible;
   }
   renderNow();
   focusSession(ws().focused);
+  for (const l of live) {
+    const s = sessions.get(l.id);
+    if (!s) continue;
+    const r = await native('attach', { id: l.id });
+    if (r && r.text) s.view.write(r.text); else if (r && r.binary) s.view.write(decode(r.binary));
+  }
   return true;
 }
 
@@ -802,9 +843,15 @@ async function restore(json) {
 const decode = (b64) => Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 window.okk = {
-  output(texts, binaries) {
-    for (const [k, v] of Object.entries(texts)) write(Number(k), v);
-    for (const [k, v] of Object.entries(binaries)) write(Number(k), decode(v));
+  /// `counts` is how many bytes of each session's output this call carries. The host is told
+  /// when they have been drawn, and reads each session no faster than that.
+  output(texts, binaries, counts) {
+    for (const [k, n] of Object.entries(counts)) {
+      const id = Number(k);
+      if (k in texts) write(id, texts[k], n);
+      else if (k in binaries) write(id, decode(binaries[k]), n);
+      else ack(id, n);
+    }
   },
   exit(id, code) {
     const s = sessions.get(id);
@@ -846,7 +893,11 @@ window.okk = {
   },
   agents(list) { S.agents = list; S.agentsChecked = true; if (S.screen === 'launchpad') render(); },
   settings(all) { applySettings(all); },
-  a11y(f) { S.a11y = f; applyAppearance(); },
+  a11y(f) {
+    S.a11y = f;
+    applyAppearance();
+    for (const s of sessions.values()) s.view.setScreenReader(f.voiceOver);
+  },
   window(w) {
     S.active = w.active; S.fullscreen = w.fullscreen;
     applyAppearance();
@@ -872,10 +923,21 @@ window.okk = {
   },
 };
 
-function write(id, data) {
+function write(id, data, n) {
   const s = sessions.get(id);
-  if (s) s.view.write(data);
-  else { if (!early.has(id)) early.set(id, []); early.get(id).push(data); }
+  if (s) s.view.write(data, n ? () => ack(id, n) : undefined);
+  else if (gone.has(id)) ack(id, n);
+  // Output can arrive before the reply that says its session started. It is held, unacknowledged,
+  // so the host stops reading that session if this goes on.
+  else { if (!early.has(id)) early.set(id, []); early.get(id).push([data, n]); }
+}
+
+// Drawn output is acknowledged to the host once per turn, not once per chunk.
+const acks = new Map();
+function ack(id, n) {
+  if (!n) return;
+  if (!acks.size) queueMicrotask(() => { for (const [i, c] of acks) native('ack', { id: i, n: c }); acks.clear(); });
+  acks.set(id, (acks.get(id) || 0) + n);
 }
 
 // Plain keys on the Launchpad: return resumes, 1 to 4 open a recent project.
@@ -901,7 +963,8 @@ document.addEventListener('keydown', (e) => {
   // The terminal font is measured once it is loaded, so the grid is right the first time.
   await Promise.all(['400 14px "JetBrains Mono"', '700 14px "JetBrains Mono"', '400 14px Geist', '500 14px Geist'].map((f) => document.fonts.load(f).catch(() => null)));
   let restored = false;
-  if (b.launch === 'restore' && b.workspaces) restored = await restore(b.workspaces);
+  const live = b.live || [];
+  if (b.launch === 'restore' && (b.workspaces || live.length)) restored = await restore(b.workspaces, live);
   if (!restored && b.launch === 'fresh') { await openWorkspace(S.home, { project: false }); restored = true; }
   if (!restored) { S.screen = 'launchpad'; renderNow(); }
   if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou }));

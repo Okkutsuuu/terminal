@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Reads a self-test's results.json, prints what passed and failed, and exits 1 on any failure.
+
+A check is an entry of the interface's results that is true or false, or has an "ok" field.
+Besides the checks, a run fails on: a step that threw, an error in the interface, a message the
+host rejected, or a run that did not finish.
+"""
+import json
+import os
+import sys
+
+
+def main(path):
+    try:
+        with open(path) as f:
+            r = json.load(f)
+    except (OSError, ValueError) as e:
+        return fail([f"no results: {e}"], 0, 0)
+
+    checks, failed, failures = 0, 0, []
+    for group in ("interface_before_crash", "interface"):
+        for name, value in sorted((r.get(group) or {}).items()):
+            if name.endswith("_exception"):
+                failures.append(f"{name}: {str(value).splitlines()[0][:200]}")
+            elif isinstance(value, bool) or (isinstance(value, dict) and isinstance(value.get("ok"), bool)):
+                checks += 1
+                ok = value if isinstance(value, bool) else value["ok"]
+                if not ok:
+                    failed += 1
+                    detail = "" if isinstance(value, bool) else f" ({json.dumps(value.get('detail'))[:200]})"
+                    failures.append(f"{name}{detail}")
+    if r.get("fatal"):
+        failures.append(f"fatal: {r['fatal']}")
+    if "interface" not in r:
+        failures.append("the interface reported nothing")
+    for e in r.get("interface_errors") or []:
+        failures.append(f"interface error: {str(e)[:200]}")
+    if r.get("rejected_messages"):
+        failures.append(f"rejected messages: {r['rejected_messages']}")
+    hidden = [k for k, v in (r.get("snapshots_window_visible") or {}).items() if not v]
+    if hidden:
+        failures.append(f"snapshots taken while the window was covered: {', '.join(hidden)}")
+
+    i = r.get("interface") or {}
+    for label, key in (("keystroke echo ms", "keystroke_echo_ms"), ("throughput", "throughput"), ("flood", "flood")):
+        if key in i:
+            print(f"{label}: {json.dumps(i[key])}")
+    if "ms_to_interface_boot" in r:
+        print(f"interface boot: {r['ms_to_interface_boot']} ms")
+    return fail(failures, checks - failed, checks) if failures else done(checks)
+
+
+def done(checks):
+    print(f"self-test: {checks} of {checks} checks passed")
+    return 0
+
+
+def fail(failures, passed, checks):
+    print(f"self-test: {passed} of {checks} checks passed")
+    for f in failures:
+        print(f"  FAILED {f}")
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::error title=Self-test::{f}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "results/run/results.json"))

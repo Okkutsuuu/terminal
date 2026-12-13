@@ -14,7 +14,8 @@ for a in "$@"; do
   esac
 done
 
-[[ -d node_modules/@xterm/xterm ]] || npm install --no-audit --no-fund
+# Exactly the versions in package-lock.json.
+[[ -d node_modules/@xterm/xterm ]] || npm ci --no-audit --no-fund
 swift build -c $CONF
 
 NAME=$(python3 -c 'import json;print(json.load(open("config/branding.json"))["appName"])')
