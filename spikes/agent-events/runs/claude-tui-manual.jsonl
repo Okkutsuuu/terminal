@@ -1,0 +1,38 @@
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.11}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.11}
+{"kind": "osc", "num": 0, "body": "Claude Code", "term": "BEL", "t": 0.11}
+{"kind": "mode", "mode": 1049, "set": true, "t": 0.12}
+{"kind": "osc", "num": 0, "body": "\u2733 Claude Code", "term": "BEL", "t": 0.13}
+{"kind": "osc", "num": 7501, "body": "?", "term": "BEL", "t": 0.13}
+{"kind": "reply", "to": "OSC 7501 query", "data": "\u001b]7501;?\u0007", "t": 0.13}
+{"kind": "query", "name": "DA1", "t": 0.13}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.13}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=claude-code", "term": "BEL", "t": 0.14}
+{"kind": "osc", "num": 0, "body": "Claude Code", "term": "BEL", "t": 0.16}
+{"kind": "step", "until": "7501;state=idle", "matched": true, "note": "startup idle", "t": 0.21}
+{"kind": "step", "after": 1, "note": "focus-out (user away) then type prompt", "t": 1.21}
+{"kind": "sent", "data": "\u001b[O", "t": 1.21}
+{"kind": "sent", "data": "Run this exact shell command with the Bash tool and nothing else: mkdir okkutsu_probe_dir2", "t": 1.61}
+{"kind": "step", "after": 0.6, "note": null, "t": 2.62}
+{"kind": "sent", "data": "\r", "t": 2.62}
+{"kind": "osc", "num": 7501, "body": "state=working:app=claude-code", "term": "BEL", "t": 2.64}
+{"kind": "osc", "num": 0, "body": "Okkutsu probe directory creation", "term": "BEL", "t": 3.06}
+{"kind": "osc", "num": 7501, "body": "state=working:app=claude-code:msg=Q3JlYXRpbmcgZGlyZWN0b3J5IG9ra3V0c3VfcHJvYmVfZGlyMg==", "term": "BEL", "t": 3.56}
+{"kind": "osc", "num": 7501, "body": "state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZSBCYXNoOiBta2RpciBva2t1dHN1X3Byb2JlX2RpcjI=", "term": "BEL", "t": 3.58}
+{"kind": "step", "until": "7501;state=blocked", "matched": true, "note": "permission dialog", "t": 3.63}
+{"kind": "bel", "t": 9.6}
+{"kind": "step", "after": 9, "note": "waited 9s at the dialog without typing; deny with Esc", "t": 12.64}
+{"kind": "sent", "data": "\u001b", "t": 12.64}
+{"kind": "mode", "mode": 2004, "set": true, "t": 12.64}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=claude-code", "term": "BEL", "t": 12.7}
+{"kind": "step", "after": 5, "note": "exit", "t": 18.05}
+{"kind": "sent", "data": "\u0003", "t": 18.05}
+{"kind": "mode", "mode": 2004, "set": true, "t": 18.05}
+{"kind": "sent", "data": "\u0003", "t": 18.45}
+{"kind": "osc", "num": 7501, "body": "state=clear", "term": "BEL", "t": 18.45}
+{"kind": "mode", "mode": 1004, "set": false, "t": 18.45}
+{"kind": "mode", "mode": 1049, "set": false, "t": 18.45}
+{"kind": "mode", "mode": 2004, "set": false, "t": 18.45}
+{"kind": "osc", "num": 0, "body": "", "term": "BEL", "t": 18.45}
+{"kind": "step", "after": 3, "note": null, "t": 18.98}
+{"kind": "end", "alive_at_end": false, "wait_status": 0, "t": 18.98}

@@ -1,0 +1,575 @@
+{"kind": "osc", "num": 10, "body": "?", "term": "ST", "t": 0.07}
+{"kind": "reply", "to": "OSC 10 color query", "data": "\u001b]10;rgb:ffff/ffff/ffff\u001b\\", "t": 0.07}
+{"kind": "osc", "num": 11, "body": "?", "term": "ST", "t": 0.07}
+{"kind": "reply", "to": "OSC 11 color query", "data": "\u001b]11;rgb:1e1e/1e1e/1e1e\u001b\\", "t": 0.07}
+{"kind": "query", "name": "DA1", "t": 0.07}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.07}
+{"kind": "query", "name": "DSR-cursor", "t": 0.07}
+{"kind": "reply", "to": "DSR-cursor", "data": "\u001b[1;1R", "t": 0.07}
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.09}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.1}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.1}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.82}
+{"kind": "osc", "num": 0, "body": "Terminal", "term": "BEL", "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.82}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=codex", "term": "ST", "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.82}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.83}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.83}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.91}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.92}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.92}
+{"kind": "osc", "num": 0, "body": "\u2819 Terminal", "term": "BEL", "t": 0.93}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.01}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.01}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.01}
+{"kind": "step", "until": "7501;state=idle", "matched": true, "note": "startup idle", "t": 1.01}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.02}
+{"kind": "osc", "num": 0, "body": "\u2839 Terminal", "term": "BEL", "t": 1.12}
+{"kind": "osc", "num": 0, "body": "\u2838 Terminal", "term": "BEL", "t": 1.14}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.14}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.14}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.15}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.15}
+{"kind": "osc", "num": 0, "body": "\u283c Terminal", "term": "BEL", "t": 1.25}
+{"kind": "osc", "num": 0, "body": "\u2834 Terminal", "term": "BEL", "t": 1.35}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.4}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.4}
+{"kind": "osc", "num": 0, "body": "\u2826 Terminal", "term": "BEL", "t": 1.5}
+{"kind": "osc", "num": 0, "body": "\u2827 Terminal", "term": "BEL", "t": 1.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.55}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.55}
+{"kind": "osc", "num": 0, "body": "\u2807 Terminal", "term": "BEL", "t": 1.7}
+{"kind": "osc", "num": 0, "body": "\u280f Terminal", "term": "BEL", "t": 1.8}
+{"kind": "osc", "num": 0, "body": "\u280b Terminal", "term": "BEL", "t": 1.9}
+{"kind": "osc", "num": 0, "body": "Terminal", "term": "BEL", "t": 1.94}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.94}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 1.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 1.96}
+{"kind": "step", "after": 1, "note": "focus-out (user away) then type prompt", "t": 2.02}
+{"kind": "sent", "data": "\u001b[O", "t": 2.02}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.02}
+{"kind": "sent", "data": "Run the shell command touch probe.txt to create an empty file here.", "t": 2.42}
+{"kind": "mode", "mode": 2026, "set": true, "t": 2.45}
+{"kind": "mode", "mode": 2026, "set": false, "t": 2.45}
+{"kind": "step", "after": 0.6, "note": null, "t": 3.43}
+{"kind": "sent", "data": "\r", "t": 3.43}
+{"kind": "osc", "num": 7501, "body": "state=working:app=codex", "term": "ST", "t": 3.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.43}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.44}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.44}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.45}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.45}
+{"kind": "osc", "num": 0, "body": "\u2826 Terminal", "term": "BEL", "t": 3.48}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.48}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.48}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.49}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.49}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.5}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.5}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.51}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.52}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.52}
+{"kind": "osc", "num": 0, "body": "\u2826 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.52}
+{"kind": "osc", "num": 0, "body": "\u2827 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.53}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.53}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.53}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.56}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.56}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.6}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.6}
+{"kind": "osc", "num": 0, "body": "\u2807 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.63}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.63}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.63}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.67}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.67}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.7}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.7}
+{"kind": "osc", "num": 0, "body": "\u280f Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.73}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.73}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.73}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.77}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.8}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.8}
+{"kind": "osc", "num": 0, "body": "\u280b Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.83}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.83}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.83}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.87}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.87}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.9}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.9}
+{"kind": "osc", "num": 0, "body": "\u2819 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 3.94}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.94}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.94}
+{"kind": "mode", "mode": 2026, "set": true, "t": 3.97}
+{"kind": "mode", "mode": 2026, "set": false, "t": 3.97}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.0}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.0}
+{"kind": "osc", "num": 0, "body": "\u2839 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.04}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.04}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.07}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.07}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.11}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.11}
+{"kind": "osc", "num": 0, "body": "\u2838 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.14}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.14}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.14}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.17}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.17}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.21}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.21}
+{"kind": "osc", "num": 0, "body": "\u283c Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.24}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.24}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.24}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.28}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.28}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.31}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.31}
+{"kind": "osc", "num": 0, "body": "\u2834 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.34}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.38}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.38}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.41}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.41}
+{"kind": "osc", "num": 0, "body": "\u2826 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.44}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.48}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.48}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.51}
+{"kind": "osc", "num": 0, "body": "\u2827 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.55}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.58}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.58}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.61}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.61}
+{"kind": "osc", "num": 0, "body": "\u2807 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.65}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.65}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.65}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.68}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.68}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.71}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.71}
+{"kind": "osc", "num": 0, "body": "\u280f Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.75}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.75}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.75}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.82}
+{"kind": "osc", "num": 0, "body": "\u280b Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.85}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.85}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.85}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.89}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.89}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.92}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.92}
+{"kind": "osc", "num": 0, "body": "\u2819 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 4.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.95}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 4.99}
+{"kind": "mode", "mode": 2026, "set": false, "t": 4.99}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.02}
+{"kind": "osc", "num": 0, "body": "\u2839 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 5.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.05}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.09}
+{"kind": "osc", "num": 0, "body": "\u2838 Run the shell command touch probe.txt to crea... | Terminal", "term": "BEL", "t": 5.12}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.12}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.12}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.16}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.16}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.19}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.19}
+{"kind": "osc", "num": 0, "body": "\u2838 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.21}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.22}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.22}
+{"kind": "osc", "num": 0, "body": "\u283c Create empty probe.txt | Terminal", "term": "BEL", "t": 5.25}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.25}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.25}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.28}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.28}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.32}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.32}
+{"kind": "osc", "num": 0, "body": "\u2834 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.35}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.35}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.35}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.38}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.38}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.42}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.42}
+{"kind": "osc", "num": 0, "body": "\u2826 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.45}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.45}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.45}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.49}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.49}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.52}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.52}
+{"kind": "osc", "num": 0, "body": "\u2827 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.56}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.56}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.56}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.57}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.57}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.58}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.58}
+{"kind": "osc", "num": 0, "body": "\u2807 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.68}
+{"kind": "osc", "num": 0, "body": "\u280f Create empty probe.txt | Terminal", "term": "BEL", "t": 5.78}
+{"kind": "osc", "num": 0, "body": "\u280b Create empty probe.txt | Terminal", "term": "BEL", "t": 5.87}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.87}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.87}
+{"kind": "mode", "mode": 2026, "set": true, "t": 5.88}
+{"kind": "mode", "mode": 2026, "set": false, "t": 5.88}
+{"kind": "osc", "num": 0, "body": "\u2819 Create empty probe.txt | Terminal", "term": "BEL", "t": 5.98}
+{"kind": "osc", "num": 0, "body": "\u2839 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.08}
+{"kind": "osc", "num": 0, "body": "\u2838 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.18}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.2}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.2}
+{"kind": "osc", "num": 0, "body": "\u283c Create empty probe.txt | Terminal", "term": "BEL", "t": 6.24}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.24}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.24}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.27}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.27}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.31}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.31}
+{"kind": "osc", "num": 0, "body": "\u2834 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.34}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.38}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.38}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.41}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.41}
+{"kind": "osc", "num": 0, "body": "\u2826 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.44}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.44}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.48}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.48}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.51}
+{"kind": "osc", "num": 0, "body": "\u2827 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.55}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.58}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.58}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.61}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.61}
+{"kind": "osc", "num": 0, "body": "\u2807 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.65}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.65}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.65}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.68}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.68}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.72}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.72}
+{"kind": "osc", "num": 0, "body": "\u280f Create empty probe.txt | Terminal", "term": "BEL", "t": 6.75}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.75}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.75}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.79}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.79}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.82}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.82}
+{"kind": "osc", "num": 0, "body": "\u280b Create empty probe.txt | Terminal", "term": "BEL", "t": 6.85}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.85}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.85}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.89}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.89}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.92}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.92}
+{"kind": "osc", "num": 0, "body": "\u2819 Create empty probe.txt | Terminal", "term": "BEL", "t": 6.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.95}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 6.99}
+{"kind": "mode", "mode": 2026, "set": false, "t": 6.99}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.02}
+{"kind": "osc", "num": 0, "body": "\u2839 Create empty probe.txt | Terminal", "term": "BEL", "t": 7.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.06}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.06}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.09}
+{"kind": "osc", "num": 0, "body": "\u2838 Create empty probe.txt | Terminal", "term": "BEL", "t": 7.12}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.12}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.12}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.16}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.16}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.19}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.19}
+{"kind": "osc", "num": 0, "body": "\u283c Create empty probe.txt | Terminal", "term": "BEL", "t": 7.23}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.23}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.23}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.26}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.3}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.3}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.32}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.32}
+{"kind": "osc", "num": 0, "body": "\u2834 Create empty probe.txt | Terminal", "term": "BEL", "t": 7.33}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.33}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.33}
+{"kind": "bel", "t": 7.34}
+{"kind": "osc", "num": 0, "body": "[ ! ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 7.34}
+{"kind": "osc", "num": 7501, "body": "state=blocked:app=codex:kind=permission", "term": "ST", "t": 7.34}
+{"kind": "mode", "mode": 2026, "set": true, "t": 7.34}
+{"kind": "mode", "mode": 2026, "set": false, "t": 7.34}
+{"kind": "step", "until": "7501;state=blocked", "matched": true, "note": "approval dialog", "t": 7.49}
+{"kind": "osc", "num": 0, "body": "[ . ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 8.34}
+{"kind": "osc", "num": 0, "body": "[ ! ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 9.34}
+{"kind": "osc", "num": 0, "body": "[ . ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 10.35}
+{"kind": "osc", "num": 0, "body": "[ ! ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 11.35}
+{"kind": "osc", "num": 0, "body": "[ . ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 12.35}
+{"kind": "osc", "num": 0, "body": "[ ! ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 13.35}
+{"kind": "osc", "num": 0, "body": "[ . ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 14.36}
+{"kind": "osc", "num": 0, "body": "[ ! ] Action Required | Create empty probe.txt | Terminal", "term": "BEL", "t": 15.36}
+{"kind": "step", "after": 8, "note": "waited 8s at the dialog; deny with Esc", "t": 15.49}
+{"kind": "sent", "data": "\u001b", "t": 15.49}
+{"kind": "osc", "num": 0, "body": "\u2826 Create empty probe.txt | Terminal", "term": "BEL", "t": 15.52}
+{"kind": "osc", "num": 7501, "body": "state=working:app=codex", "term": "ST", "t": 15.52}
+{"kind": "mode", "mode": 2026, "set": true, "t": 15.52}
+{"kind": "mode", "mode": 2026, "set": false, "t": 15.52}
+{"kind": "osc", "num": 0, "body": "\u2827 Create empty probe.txt | Terminal", "term": "BEL", "t": 15.52}
+{"kind": "mode", "mode": 2026, "set": true, "t": 15.52}
+{"kind": "mode", "mode": 2026, "set": false, "t": 15.52}
+{"kind": "mode", "mode": 2026, "set": true, "t": 15.53}
+{"kind": "mode", "mode": 2026, "set": false, "t": 15.53}
+{"kind": "mode", "mode": 2026, "set": true, "t": 15.54}
+{"kind": "mode", "mode": 2026, "set": false, "t": 15.54}
+{"kind": "osc", "num": 0, "body": "Create empty probe.txt | Terminal", "term": "BEL", "t": 15.54}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=codex", "term": "ST", "t": 15.55}
+{"kind": "mode", "mode": 2026, "set": true, "t": 15.55}
+{"kind": "mode", "mode": 2026, "set": false, "t": 15.55}
+{"kind": "step", "after": 5, "note": "second turn", "t": 20.9}
+{"kind": "sent", "data": "Reply with OK", "t": 20.9}
+{"kind": "mode", "mode": 2026, "set": true, "t": 20.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 20.91}
+{"kind": "step", "after": 0.6, "note": null, "t": 21.91}
+{"kind": "sent", "data": "\r", "t": 21.91}
+{"kind": "osc", "num": 7501, "body": "state=working:app=codex", "term": "ST", "t": 21.91}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.91}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.92}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.92}
+{"kind": "osc", "num": 0, "body": "\u2819 Create empty probe.txt | Terminal", "term": "BEL", "t": 21.93}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.93}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.93}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.94}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.94}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.96}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.96}
+{"kind": "mode", "mode": 2026, "set": true, "t": 21.99}
+{"kind": "mode", "mode": 2026, "set": false, "t": 21.99}
+{"kind": "osc", "num": 0, "body": "\u2839 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.02}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.02}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.06}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.06}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.09}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.09}
+{"kind": "osc", "num": 0, "body": "\u2838 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.13}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.13}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.13}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.16}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.16}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.2}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.2}
+{"kind": "osc", "num": 0, "body": "\u283c Create empty probe.txt | Terminal", "term": "BEL", "t": 22.23}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.23}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.23}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.26}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.26}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.3}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.3}
+{"kind": "osc", "num": 0, "body": "\u2834 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.33}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.33}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.33}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.37}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.37}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.4}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.4}
+{"kind": "osc", "num": 0, "body": "\u2826 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.43}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.47}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.47}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.5}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.5}
+{"kind": "osc", "num": 0, "body": "\u2827 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.54}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.54}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.54}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.57}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.57}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.6}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.6}
+{"kind": "osc", "num": 0, "body": "\u2807 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.64}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.64}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.64}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.67}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.67}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.71}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.71}
+{"kind": "osc", "num": 0, "body": "\u280f Create empty probe.txt | Terminal", "term": "BEL", "t": 22.74}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.74}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.74}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.78}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.78}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.81}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.81}
+{"kind": "osc", "num": 0, "body": "\u280b Create empty probe.txt | Terminal", "term": "BEL", "t": 22.84}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.84}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.84}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.88}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.88}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.91}
+{"kind": "osc", "num": 0, "body": "\u2819 Create empty probe.txt | Terminal", "term": "BEL", "t": 22.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.95}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.95}
+{"kind": "mode", "mode": 2026, "set": true, "t": 22.98}
+{"kind": "mode", "mode": 2026, "set": false, "t": 22.98}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.02}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.02}
+{"kind": "osc", "num": 0, "body": "\u2839 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.05}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.05}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.08}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.08}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.12}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.12}
+{"kind": "osc", "num": 0, "body": "\u2838 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.15}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.15}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.15}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.19}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.19}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.22}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.22}
+{"kind": "osc", "num": 0, "body": "\u283c Create empty probe.txt | Terminal", "term": "BEL", "t": 23.25}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.25}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.25}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.32}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.32}
+{"kind": "osc", "num": 0, "body": "\u2834 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.36}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.36}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.36}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.39}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.39}
+{"kind": "osc", "num": 0, "body": "\u2826 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.43}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.43}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.46}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.46}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.49}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.49}
+{"kind": "osc", "num": 0, "body": "\u2827 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.53}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.53}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.53}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.56}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.56}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.59}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.59}
+{"kind": "osc", "num": 0, "body": "\u2807 Create empty probe.txt | Terminal", "term": "BEL", "t": 23.63}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.63}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.63}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.66}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.66}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.7}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.7}
+{"kind": "osc", "num": 0, "body": "\u280f Create empty probe.txt | Terminal", "term": "BEL", "t": 23.73}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.73}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.73}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.76}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.77}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.8}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.8}
+{"kind": "osc", "num": 0, "body": "\u280b Create empty probe.txt | Terminal", "term": "BEL", "t": 23.83}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.83}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.83}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.87}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.87}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.89}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.89}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.9}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.9}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.92}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.92}
+{"kind": "osc", "num": 0, "body": "Create empty probe.txt | Terminal", "term": "BEL", "t": 23.92}
+{"kind": "osc", "num": 7501, "body": "state=done:app=codex", "term": "ST", "t": 23.93}
+{"kind": "bel", "t": 23.93}
+{"kind": "mode", "mode": 2026, "set": true, "t": 23.93}
+{"kind": "mode", "mode": 2026, "set": false, "t": 23.93}
+{"kind": "step", "until": "7501;state=done", "matched": true, "note": "turn finished", "t": 23.93}
+{"kind": "step", "after": 4, "note": "exit", "t": 27.93}
+{"kind": "sent", "data": "\u0003", "t": 27.94}
+{"kind": "osc", "num": 7501, "body": "state=idle:app=codex", "term": "ST", "t": 27.94}
+{"kind": "mode", "mode": 2026, "set": true, "t": 27.94}
+{"kind": "mode", "mode": 2026, "set": false, "t": 27.94}
+{"kind": "sent", "data": "\u0003", "t": 28.34}
+{"kind": "osc", "num": 0, "body": "", "term": "BEL", "t": 28.67}
+{"kind": "query", "name": "DA1", "t": 28.67}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 28.67}
+{"kind": "mode", "mode": 2004, "set": false, "t": 28.67}
+{"kind": "mode", "mode": 1004, "set": false, "t": 28.67}
+{"kind": "osc", "num": 7501, "body": "state=clear", "term": "ST", "t": 28.67}
+{"kind": "step", "after": 3, "note": null, "t": 29.09}
+{"kind": "end", "alive_at_end": false, "wait_status": 0, "t": 29.09}

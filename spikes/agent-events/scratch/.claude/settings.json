@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$OKKUTSU_HOOK\" claude-project-level SessionStart",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$OKKUTSU_HOOK\" claude-project-level Stop",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

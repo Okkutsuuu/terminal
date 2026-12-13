@@ -1,0 +1,3 @@
+# Account metadata (plan, rate limits) appears in stream output; keep it local.
+runs/*.stream.jsonl
+runs/*.stderr.txt

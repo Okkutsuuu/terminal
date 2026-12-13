@@ -1,0 +1,55 @@
+{"kind": "osc", "num": 10, "body": "?", "term": "ST", "t": 0.29}
+{"kind": "reply", "to": "OSC 10 color query", "data": "\u001b]10;rgb:ffff/ffff/ffff\u001b\\", "t": 0.29}
+{"kind": "osc", "num": 11, "body": "?", "term": "ST", "t": 0.29}
+{"kind": "reply", "to": "OSC 11 color query", "data": "\u001b]11;rgb:1e1e/1e1e/1e1e\u001b\\", "t": 0.29}
+{"kind": "query", "name": "DA1", "t": 0.29}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.29}
+{"kind": "query", "name": "DSR-cursor", "t": 0.29}
+{"kind": "reply", "to": "DSR-cursor", "data": "\u001b[1;1R", "t": 0.29}
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.29}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.3}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.3}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.3}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.3}
+{"kind": "mode", "mode": 2026, "set": true, "t": 0.3}
+{"kind": "osc", "num": 8, "body": ";https://github.com/openai/codex/releases/latest", "term": "BEL", "t": 0.31}
+{"kind": "osc", "num": 8, "body": ";", "term": "BEL", "t": 0.31}
+{"kind": "mode", "mode": 2026, "set": false, "t": 0.31}
+{"kind": "osc", "num": 7501, "body": "state=blocked:app=codex:kind=question:id=startup/update", "term": "ST", "t": 0.32}
+{"kind": "step", "after": 8, "note": "idle at startup, no prompt", "t": 8.01}
+{"kind": "step", "after": 0.5, "note": null, "t": 8.51}
+{"kind": "sent", "data": "\u0003", "t": 8.51}
+{"kind": "osc", "num": 7501, "body": "state=clear:id=startup/update", "term": "ST", "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.51}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.54}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.54}
+{"kind": "sent", "data": "\u0003", "t": 8.91}
+{"kind": "mode", "mode": 2026, "set": true, "t": 8.91}
+{"kind": "mode", "mode": 2026, "set": false, "t": 8.91}
+{"kind": "mode", "mode": 2004, "set": false, "t": 8.91}
+{"kind": "mode", "mode": 1004, "set": false, "t": 8.91}
+{"kind": "query", "name": "DA1", "t": 8.91}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 8.92}
+{"kind": "end", "alive_at_end": false, "wait_status": 0, "t": 9.28}

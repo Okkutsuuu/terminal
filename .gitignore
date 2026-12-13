@@ -1,0 +1,3 @@
+# Local tool caches (contain absolute paths)
+.impeccable/
+.DS_Store

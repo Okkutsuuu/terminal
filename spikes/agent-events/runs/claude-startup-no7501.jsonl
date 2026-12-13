@@ -1,0 +1,19 @@
+{"kind": "mode", "mode": 2004, "set": true, "t": 0.4}
+{"kind": "mode", "mode": 1004, "set": true, "t": 0.4}
+{"kind": "osc", "num": 0, "body": "Claude Code", "term": "BEL", "t": 0.4}
+{"kind": "mode", "mode": 1049, "set": true, "t": 0.41}
+{"kind": "osc", "num": 0, "body": "\u2733 Claude Code", "term": "BEL", "t": 0.44}
+{"kind": "osc", "num": 7501, "body": "?", "term": "BEL", "t": 0.44}
+{"kind": "query", "name": "DA1", "t": 0.44}
+{"kind": "reply", "to": "DA1", "data": "\u001b[?1;2c", "t": 0.44}
+{"kind": "step", "after": 6, "note": "idle at prompt, 7501 query left unanswered", "t": 6.01}
+{"kind": "step", "after": 0.5, "note": null, "t": 6.51}
+{"kind": "sent", "data": "\u0003", "t": 6.51}
+{"kind": "mode", "mode": 2004, "set": true, "t": 6.51}
+{"kind": "sent", "data": "\u0003", "t": 6.91}
+{"kind": "mode", "mode": 1004, "set": false, "t": 6.91}
+{"kind": "mode", "mode": 1049, "set": false, "t": 6.91}
+{"kind": "mode", "mode": 2004, "set": false, "t": 6.91}
+{"kind": "osc", "num": 0, "body": "", "term": "BEL", "t": 6.92}
+{"kind": "step", "after": 2, "note": null, "t": 7.46}
+{"kind": "end", "alive_at_end": false, "wait_status": 0, "t": 7.46}

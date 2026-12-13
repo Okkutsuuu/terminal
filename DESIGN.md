@@ -1,6 +1,9 @@
 # Okkutsu Terminal design: Zero Gravity
 
-Status: proposal, waiting for approval. Scope: version 0.1. Written 13 December 2026.
+Status: **approved** by the product owner on 13 December 2026 as the v0.1 design direction, with
+the targeted refinements and answers to section 18 recorded in [PRODUCT.md](PRODUCT.md). Changes
+only for verified technical limits, logged in [DECISIONS.md](DECISIONS.md). Scope: version 0.1.
+Written 13 December 2026.
 
 This document replaces the visual direction of the three earlier approach boards. It keeps the
 functional idea of the third one (a Stage that docks, floats and hides) and changes how
