@@ -58,15 +58,18 @@ jobs:
           swift --version
           node --version
       - name: Build the app and its disk image
-        run: scripts/build.sh --dmg
+        run: scripts/build.sh --dmg 2>&1 | tee build.log
       - name: Interface unit tests
-        run: npm test
+        run: npm test 2>&1 | tee node.log
       - name: Swift tests
-        run: swift test
+        run: swift test 2>&1 | tee swift.log
       - name: Self-test
         run: scripts/selftest.sh run
       - name: Self-test, the interface's process ended on purpose
         run: scripts/selftest.sh crash --test-crash
+      - name: Say what failed
+        if: failure()
+        run: python3 scripts/ci-annotate.py build.log swift.log node.log
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v6
