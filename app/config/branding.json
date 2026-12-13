@@ -1,0 +1,9 @@
+{
+  "productName": "Okkutsu Terminal",
+  "appName": "Okkutsu",
+  "command": "okkutsu",
+  "tagline": "The terminal for the AI generation.",
+  "repository": "Okkutsuuu/terminal",
+  "bundleId": "dev.okkutsu.terminal",
+  "version": "0.1.0"
+}
