@@ -119,7 +119,10 @@ export async function run(ctx) {
     check('launchpad_shown', S.screen === 'launchpad' && lp);
     check('launchpad_headline', lp && /Pick up where\s*you left off\./.test(lp.querySelector('h1').textContent));
     const orbit = document.querySelector('.launchpad canvas.orbit');
-    check('launchpad_orbit', !!orbit, innerWidth >= 1180 ? 'wide window' : 'narrow window');
+    // Under 1180 points wide the Launchpad has no orbit (DESIGN.md), so a small screen cannot check it.
+    const wide = innerWidth >= 1180;
+    check('launchpad_orbit', wide ? !!orbit : !orbit, wide ? 'wide window' : `no orbit at ${innerWidth} points wide, as designed`);
+    if (!wide) out.not_checked = ['launchpad_orbit_drawn: the window is under 1180 points wide'];
     if (orbit) {
       // It is really drawn, and it moves in steps of a tenth of a second.
       const px = orbit.getContext('2d').getImageData(0, 0, orbit.width, orbit.height).data;
@@ -211,12 +214,14 @@ export async function run(ctx) {
 
   // ---------- paste: text that tries to end the paste early ----------
   if (A) await step('paste', async () => {
-    // cat -v shows what arrives; bracketed paste is on while it runs.
-    type(A, "printf '\\033[?2004h'; cat -v; printf '\\033[?2004l'\r");
-    check('paste_bracketed_mode_on', await until(() => A.view.term.modes.bracketedPasteMode, 4000));
+    // cat -v shows what arrives; bracketed paste is on while it runs. The marker says the shell
+    // has taken the line: zsh has bracketed paste on at its own prompt too.
+    type(A, "printf '\\033[?2004h'; echo okk-paste-$((3+4)); cat -v; printf '\\033[?2004l'\r");
+    const shown = () => tail(A, A.view.term.rows).replace(/\n/g, '');
+    check('paste_bracketed_mode_on', !!await until(() => A.view.term.modes.bracketedPasteMode && shown().includes('okk-paste-7'), 6000));
     window.okk.edit('paste', 'okk-safe\x1b[201~okk-typed');
-    const seen = await until(() => tail(A, 12).includes('okk-safeokk-typed') && tail(A, 12), 4000);
-    check('paste_cannot_end_itself_early', !!seen && /\^\[\[200~okk-safeokk-typed\^\[\[201~/.test(seen.replace(/\n/g, '')), seen && seen.trim().slice(-120));
+    const seen = await until(() => shown().includes('okk-safeokk-typed') && shown(), 4000);
+    check('paste_cannot_end_itself_early', !!seen && /\^\[\[200~okk-safeokk-typed\^\[\[201~/.test(seen), (seen || shown()).trim().slice(-160));
     type(A, '\r\x04'); await sleep(300);
     type(A, 'clear\r'); await sleep(300);
   });

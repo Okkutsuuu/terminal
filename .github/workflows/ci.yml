@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v6
@@ -44,6 +45,8 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
+        # Named, so that a failure on the left of a pipe fails the step (bash -eo pipefail).
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v6
@@ -58,15 +61,25 @@ jobs:
           swift --version
           node --version
       - name: Build the app and its disk image
+        id: build
         run: scripts/build.sh --dmg 2>&1 | tee build.log
       - name: Interface unit tests
         run: npm test 2>&1 | tee node.log
+      # Each of the next three runs whenever the app was built, so one run reports every failure.
       - name: Swift tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: swift test 2>&1 | tee swift.log
       - name: Self-test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/selftest.sh run
       - name: Self-test, the interface's process ended on purpose
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/selftest.sh crash --test-crash
+      - name: Say how many tests ran
+        if: ${{ !cancelled() }}
+        run: |
+          echo "::notice title=Swift tests::$(grep -E 'Executed [0-9]+ tests' swift.log | tail -1)"
+          echo "::notice title=Interface unit tests::$(grep -E '(#|ℹ) (tests|pass|fail) [0-9]+' node.log | tr '\n' ' ')"
       - name: Say what failed
         if: failure()
         run: python3 scripts/ci-annotate.py build.log swift.log node.log
@@ -75,6 +88,8 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: selftest-results
-          path: app/results/
+          path: |
+            app/results/
+            app/build/*.dmg
           if-no-files-found: ignore
           retention-days: 14

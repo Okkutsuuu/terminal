@@ -42,11 +42,18 @@ def main(path):
         failures.append(f"snapshots taken while the window was covered: {', '.join(hidden)}")
 
     i = r.get("interface") or {}
-    for label, key in (("keystroke echo ms", "keystroke_echo_ms"), ("throughput", "throughput"), ("flood", "flood")):
+    facts = []
+    for label, key in (("keystroke echo ms", "keystroke_echo_ms"), ("throughput", "throughput"), ("flood", "flood"),
+                       ("window", "window"), ("grid", "grid"), ("not checked", "not_checked")):
         if key in i:
-            print(f"{label}: {json.dumps(i[key])}")
+            facts.append(f"{label}: {json.dumps(i[key])}")
     if "ms_to_interface_boot" in r:
-        print(f"interface boot: {r['ms_to_interface_boot']} ms")
+        facts.append(f"interface boot: {r['ms_to_interface_boot']} ms")
+    print("\n".join(facts))
+    if os.environ.get("GITHUB_ACTIONS"):
+        # The numbers, where a pull request shows them.
+        print(f"::notice title=Self-test {os.path.basename(os.path.dirname(os.path.abspath(path)))}::"
+              f"{checks - failed} of {checks} checks passed. " + "; ".join(facts).replace("\n", " "))
     return fail(failures, checks - failed, checks) if failures else done(checks)
 
 
