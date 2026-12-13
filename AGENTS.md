@@ -6,8 +6,9 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 ## What this is
 
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
-Smart Focus. Current version: v0.1 Foundation. The app is built in `app/` (Phases 1–4); release
-candidate work (Phase 5) is in progress. See PROGRESS.md.
+Smart Focus. Current version: v0.1.1 (v0.1 Foundation, audited and stabilized). The app is in
+`app/`. Work towards v0.2 follows ROADMAP.md. Read [CURRENT_STATE.md](CURRENT_STATE.md) for where
+things stand right now.
 
 ## Documents
 
@@ -22,6 +23,11 @@ candidate work (Phase 5) is in progress. See PROGRESS.md.
 | [TESTING.md](TESTING.md) | How to verify, and what has been verified where | New checks, new results |
 | [ROADMAP.md](ROADMAP.md) | Phases and later versions | Plan changes |
 | [PROGRESS.md](PROGRESS.md) | Where work stands, what is next | End of every working session |
+| [CURRENT_STATE.md](CURRENT_STATE.md) | One page: branch, what works, what is in flight, how to resume | Before stopping or handing over |
+| [AUDIT-V0.1.md](AUDIT-V0.1.md) | The v0.1 audit: findings, severity, what was fixed | Only to correct it |
+| [RELEASE-READINESS.md](RELEASE-READINESS.md) | Per version: what was verified where, known limits, what needs the owner | Every version |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version, for people | Every version |
+| [TOOLING.md](TOOLING.md) | Tools and versions the build, tests and CI use | A tool or version changes |
 
 ## Repository layout
 
@@ -36,9 +42,8 @@ app/                   the v0.1 app; its layout is in ARCHITECTURE.md
 
 ## Build and verify the app
 
-Needs macOS 14+, Apple Silicon, Command Line Tools (Swift 6), Node (the build installs the xterm.js
-and font packages with npm on first run; the interface tests use it too), and `ffmpeg` for the
-self-test clip.
+Needs macOS 14+, Apple Silicon, Command Line Tools (Swift 6) and Node (the build installs the
+xterm.js and font packages from the lock file; the interface tests use it too).
 
 ```bash
 cd app && scripts/build.sh
@@ -47,21 +52,25 @@ cd app && scripts/build.sh
 `--debug` enables the web inspector; `--dmg` also writes `build/Okkutsu-<version>.dmg`. Tests:
 
 ```bash
-cd app && node --test web/test/
+cd app && npm test
 ```
 
 ```bash
 cd app && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-The self-test drives the real app (about a minute; `--test-sites` adds a YouTube check, muted):
+The self-test drives the real app (about a minute each; `--test-sites` adds a YouTube check,
+muted). The second line ends the interface's process on purpose and checks that sessions survive:
 
 ```bash
-cd app && rm -rf results/run && mkdir -p results/run && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/run" --test-media "$PWD/build/test.mp4" --size 1440x900
+cd app && scripts/selftest.sh
+cd app && scripts/selftest.sh crash --test-crash
 ```
 
-Results land in `app/results/run/results.json` with snapshots beside it (git-ignored). TESTING.md
-says what each part means. The Phase 0 spike's own commands are in TESTING.md, P-1 and P-2.
+It prints what passed. Results land in `app/results/<name>/results.json` with snapshots beside it
+(git-ignored). TESTING.md says what each part means. CI runs all of this on macOS for every push
+(TESTING.md, A-6); without a Mac, `npm run check` drives the interface in Chromium with a stand-in
+host (A-5), which is useful but is not macOS verification.
 
 ## Rules
 

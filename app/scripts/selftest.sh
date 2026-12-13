@@ -15,7 +15,8 @@ OUT="$PWD/results/$NAME"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-ARGS=(--selftest --results "$OUT" --size 1440x900)
-[[ -f build/test.mp4 ]] && ARGS+=(--test-media "$PWD/build/test.mp4")
+# test-media/clip.mp4 is a six-second synthetic test pattern with a tone (TESTING.md says how it
+# was made), so the media checks depend on no website.
+ARGS=(--selftest --results "$OUT" --size 1440x900 --test-media "$PWD/test-media/clip.mp4")
 open -W -n build/Okkutsu.app --args "${ARGS[@]}" "$@"
 python3 scripts/selftest-summary.py "$OUT/results.json"

@@ -10,7 +10,9 @@ renders of the interface are useful for layout, not for terminal, media or windo
 
 | Machine | What ran | When |
 |---|---|---|
-| Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. App: A-1, A-2 (nine runs; every check passed in the last six), A-3 | 13 Dec 2026 |
+| Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: see RELEASE-READINESS.md | 13 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, 1024-point screen, no GPU) | v0.1.1: A-1 with the disk image, A-2 (46 of 46), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since | 13 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28) and the interface unit tests. Not macOS verification | 13 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -32,18 +34,36 @@ Settings, Privacy & Security. A copy built on the same Mac opens normally.
 ### A-2 Self-test
 
 ```bash
-cd app && rm -rf results/run && mkdir -p results/run && open -W -n build/Okkutsu.app --args --selftest --results "$PWD/results/run" --test-media "$PWD/build/test.mp4" --size 1440x900
+cd app && scripts/selftest.sh
 ```
 
-About a minute. The window stays above other windows while it runs (its drawing is what is
+`scripts/selftest.sh [name] [arguments for the app]` starts the built app with `--selftest`,
+writes to `results/<name>/` (default `run`), prints how many checks passed, the measurements and
+anything it could not check, and fails if a check failed. About a minute. The window stays above other windows while it runs (its drawing is what is
 checked). It goes through v0.1 with the app's own controls: Launchpad, a workspace with a login
 shell, typing and output, presence from OSC 7501 written by the test into its own shell, the
 docked Stage with a synthetic clip (never a website), the 80-column rule, splits, Smart Focus
 quieting and releasing the clip, close confirmation, palette, find, every Settings section, dark
-appearance, float and dock, the now-playing chip, and closing the last workspace. It types only
-into shells it opened and never runs an agent. Optional: `--test-sites` loads one YouTube video,
+appearance, float and dock, the now-playing chip, and closing the last workspace. Since v0.1.1
+it also floods a shell with `yes` for three seconds (reading is held back, Control-C still gets
+the prompt back, host memory stays flat), pastes text that contains an end-of-paste marker into
+`cat -v` (one paste arrives), and asks for the microphone from a Stage page (refused). It types
+only into shells it opened and never runs an agent. Optional: `--test-sites` loads one YouTube video,
 muted, and records pause, mute and suspension (needs a normal network); `--test-agents` starts
 the detected agents and records their status reports.
+
+**The interface's process ending (D-022).** A second run ends WebKit's process for the interface
+on purpose, then checks that both shells are still the same processes, the layout, grid and focus
+are back, the screens are drawn again and the programs were told to redraw:
+
+```bash
+cd app && scripts/selftest.sh crash --test-crash
+```
+
+The media checks play `app/test-media/clip.mp4`, never a website: six seconds of a synthetic
+test pattern with a tone, made once with
+`ffmpeg -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440 -t 6 -c:v libx264 -preset slow -crf 34 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 32k -ac 1 -shortest -map_metadata -1`
+and kept in the repository so that builds and CI need no `ffmpeg`.
 
 Restore at launch is checked across two launches with a folder of your choice (outside any
 project; the app keeps its saved workspaces there instead of in Application Support):
@@ -66,6 +86,9 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `snapshots_window_visible` | Whether the window was on screen at each snapshot | all `true` |
 | `interface.keystroke_echo_ms` | Key sent to its echo parsed by xterm.js, through the PTY | p95 < 5 |
 | `interface.throughput` | 9.4 MB of output through the PTY and the terminal engine | record MB/s |
+| `interface.flood` | Three seconds of `yes`: host memory before, during and after; seconds from Control-C to a prompt | flat; under a second |
+| `interface.not_checked` | What this run could not check and why (a window under 1180 points has no orbit) | read it |
+| `interface_before_crash`, `interface` | With `--test-crash`: the checks before and after the interface's process ended | all ok |
 | `interface.stage_page_*` | From the Stage page's own world: no bridge, no controls, no app files | ok |
 | `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action | as described |
 
@@ -79,20 +102,49 @@ play resumed, WebKit suspension stopped it and release restarted it; with the mu
 mute held through a 3 s pause and the next play. Later runs on a slow network (15 s to load apple.com) never got YouTube's player
 started; no conclusion drawn from those.
 
+**Results, v0.1.1, CI Mac (macOS 26), 13 Dec 2026.** 46 of 46, and 11 of 11 in the crash run, no
+interface errors, no rejected messages. The runner has a 1024 by 674 point window, one device
+pixel per point and no GPU, so it has no Launchpad orbit to check, and
+its timings (boot 2.5 to 4.9 s, 1.4 MB/s) say nothing about a real Mac. Keystroke echo there:
+median 2 ms, p95 7 ms. Flood: reading paused, Control-C to prompt 0.13 s, host memory +2 MB.
+
 ### A-3 Unit tests
 
 ```bash
-cd app && node --test web/test/
+cd app && npm test
 ```
 
 ```bash
 cd app && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-21 Node tests (split layout, the 80-column rule, tab folding, shortcuts, palette matching) and 27
-XCTest cases (signal scanner with split sequences and both terminators, presence, settings
-validation and storage, shortcuts, recents and resumable sessions). All pass on the development
-Mac.
+33 Node tests (split layout, the 80-column rule, tab folding, shortcuts, palette matching, paste
+sanitizing, the orbit's dashes and fade) and 53 XCTest cases (signal scanner with split sequences
+and both terminators, presence, settings validation and storage, shortcuts, recents and resumable
+sessions; since v0.1.1 the replay buffer and mode tracker, and real PTY sessions: last output
+before an exit, flow control under `yes`, replay after a flood, a shell that ignores hang-up, and
+40 sessions leaving no descriptor behind). All pass on macOS 26 in CI.
+
+### A-5 The interface in a browser, with a stand-in host
+
+```bash
+cd app && npm install --no-save playwright && npx playwright install chromium && npm run check
+```
+
+`web/test/harness/` serves the interface exactly as bundled and gives it a fake host, then drives
+it in Chromium: the orbit is on a canvas, moves, and stops when the window is inactive or motion
+is reduced; output is drawn and acknowledged in bytes; a paste cannot end itself; VoiceOver turns
+screen-reader mode on; and after a reload with live sessions the interface adopts them without
+starting anything. 28 checks. It runs in CI on Linux. Useful for the interface's own logic; it is
+not macOS verification. `npm run harness` serves the same page for looking at by hand.
+
+### A-6 CI
+
+`.github/workflows/ci.yml` runs A-1 (with the disk image), A-2, the crash run and A-3 on
+`macos-26`, and A-3's interface tests plus A-5 on Linux, on every push to a working branch and
+every pull request. Failures and the self-test's numbers appear on the run as annotations
+(`scripts/ci-annotate.py`, `scripts/selftest-summary.py`); results and the disk image are kept as
+an artifact for 14 days.
 
 ### A-4 By hand, still to do
 
