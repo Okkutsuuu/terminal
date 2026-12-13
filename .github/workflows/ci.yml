@@ -1,0 +1,77 @@
+# Builds and tests Okkutsu on every push to a working branch and on every pull request.
+# Only GitHub's own actions are used, and the workflow can read the repository and nothing else.
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**", "phase0/**", "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interface:
+    name: Interface tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: The interface in a browser, with a stand-in host
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps chromium
+          npm run check
+
+  mac:
+    name: macOS build, tests and self-test
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Toolchain
+        run: |
+          sw_vers
+          swift --version
+          node --version
+      - name: Build the app and its disk image
+        run: scripts/build.sh --dmg
+      - name: Interface unit tests
+        run: npm test
+      - name: Swift tests
+        run: swift test
+      - name: Self-test
+        run: scripts/selftest.sh run
+      - name: Self-test, the interface's process ended on purpose
+        run: scripts/selftest.sh crash --test-crash
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: selftest-results
+          path: app/results/
+          if-no-files-found: ignore
+          retention-days: 14
