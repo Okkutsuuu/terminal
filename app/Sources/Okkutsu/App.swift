@@ -126,10 +126,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
 
     private func buildWindow() {
-        let size = options.size ?? NSSize(width: 1280, height: 800)
-        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                         backing: .buffered, defer: false)
+        let rect = NSRect(origin: .zero, size: options.size ?? NSSize(width: 1280, height: 800))
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        // A self-test with a set size keeps it on a smaller screen (a CI Mac's is 1024 points
+        // wide), so the same layout is checked everywhere.
+        let w: NSWindow = options.selfTest && options.size != nil
+            ? UnconstrainedWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
+            : NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
         w.title = config.appName
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
@@ -762,4 +765,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         window.makeKeyAndOrderFront(nil)
         return true
     }
+}
+
+/// A window AppKit does not shrink to fit the screen. Used only by the self-test.
+private final class UnconstrainedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }

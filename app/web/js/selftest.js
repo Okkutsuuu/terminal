@@ -203,7 +203,8 @@ export async function run(ctx) {
     type(A, 'echo okk-$((50+5))-stopped\r');
     const stopped = await until(() => tail(A, 6).includes('okk-55-stopped'), 15000, 25);
     const after = await native('test.flow', { id: A.id });
-    check('flood_reading_was_held_back', during.pauses > before.pauses, during.pauses - before.pauses);
+    // Whether reading had to pause depends on how fast this Mac draws, so it is recorded, not
+    // checked; PTYSessionTests checks the pausing itself with a reader that never keeps up.
     check('flood_backlog_stayed_bounded', during.waiting <= (1 << 20) + 65536, during.waiting);
     check('flood_stops_on_control_c', !!stopped);
     out.flood = { seconds_to_prompt_after_control_c: +((performance.now() - t0) / 1000).toFixed(2),
