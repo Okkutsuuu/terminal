@@ -349,7 +349,7 @@ private func withCStrings<R>(_ strings: [String], _ body: (UnsafePointer<UnsafeM
 }
 
 public enum ShellEnvironment {
-    public static let version = "0.1.1"
+    public static let version = "0.3.0-rc.1"
 
     /// The environment a session starts with. A GUI app inherits launchd's small environment, so
     /// the login shell is relied on to build PATH from /etc/zprofile and the person's own files.
