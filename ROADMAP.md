@@ -131,11 +131,13 @@ on the Launchpad's resume card, attachments as a palette command.
 Nothing here is planned work until the owner says so. In the order that would do most for a
 person using it:
 
-1. **Finish what only a Mac and the owner can finish.** v0.2's acceptance run, a first run of
-   v0.3 with the real agents, the working arc measured again, the target M3 with 16 GB, and
-   the signed-in checks of the Stage's sites (RELEASE-READINESS.md, "Needs the owner").
+1. **Finish what only a Mac and the owner can finish.** v0.2's acceptance run once more
+   (the last gate still open), the target M3 with 16 GB, and the signed-in checks of the
+   Stage's sites (RELEASE-READINESS.md, "Needs the owner"). Then more runs of v0.3 with the
+   real agents than the one that passed: a repair loop, two agents at once, Codex.
 2. **Signing and notarization** with a Developer ID, so the disk image opens on another Mac
-   without the Gatekeeper warning, and CI's actions pinned to commit hashes.
+   without the Gatekeeper warning and macOS stops asking about a protected folder with
+   every new build, and CI's actions pinned to commit hashes.
 3. **Merge order.** Pull requests #1, #2 and #3 are stacked; `main` holds only the design
    commit and GitHub's default branch is still the design branch.
 4. **A run with real agents, grown from what the first one shows**: how each agent writes

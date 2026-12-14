@@ -6,8 +6,11 @@ v0.1.1, AUDIT-V0.1.md.
 ## 0.3 — in progress, December 2026 (Orchestration, not yet released)
 
 Several agents on one project, each given a task by you, each in a working copy of its own.
-Built and tested on macOS with a stand-in agent; not yet run with the real agents. The build
-is labeled `0.3.0-rc.1`: a candidate that holds 0.2, 0.2.1 and 0.3 (below), not a release.
+Built and tested on macOS with a stand-in agent, and run once on the development Mac with
+the real Claude Code and Grok Build: Claude Code built, Okkutsu ran the tests, Grok Build
+reviewed, the work was staged (26 of 26 checks). The build is labeled `0.3.0-rc.1`: a
+candidate that holds 0.2, 0.2.1 and 0.3 (below), not a release, because 0.2's own run with
+the real agents has not passed whole yet.
 ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and what is open.
 
 **New**
@@ -68,11 +71,16 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
 - The self-test runs two whole runs with the stand-in agent and the real git on every push.
 - `scripts/acceptance.sh run` is the gate with the real agents (TESTING.md A-9): Claude Code
   builds in a working copy, Okkutsu runs the tests, Grok Build reviews, the work is staged.
-  Written and tried against the stand-in host; it runs on a Mac when the owner says so.
+  It runs on a Mac when the owner says so. Run once: 26 of 26 (RELEASE-READINESS.md).
 - What the acceptance runs may answer is now one tested rule: a request for a command, a web
   page, deleting or moving is refused with the agent's own answer, and a request about files
   is allowed once only when the files are inside the agent's folder (D-044, amended). Before,
   a command that named one of the repository's files would have been allowed.
+- The acceptance run of 0.2 waits for the project panel's list before it looks for "Return
+  to it" (it looked after a fixed 300 ms and found nothing), sends the agent a picture with
+  every pixel the display has, as a screenshot is, and says whether the code in it was read
+  letter for letter or with one character taken for another (D-044, amended). The self-test
+  checks such a picture on every run.
 - Decisions D-047 to D-052; D-033 and D-044 amended.
 
 ## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
@@ -113,7 +121,8 @@ DESIGN.md 12; the reasons are D-046.
   the size of the window.
 - The working arc on a tab is turned by the compositor instead of being painted again on
   every frame. Measured before the change: a sixth of a processor core for as long as an
-  agent worked, since v0.1.
+  agent worked, since v0.1. Measured after it, on the same Mac: 3.1 % in all, what one idle
+  shell costs.
 
 **Fixed before release**
 
@@ -136,8 +145,12 @@ DESIGN.md 12; the reasons are D-046.
 
 ## 0.2.0 — in progress, December 2026 (Unification, not yet released)
 
-Built and passing on macOS in CI with a stand-in agent. Not yet run with the real agents, real
-screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was checked where.
+Built and passing on macOS in CI with a stand-in agent, and on the development Mac. Run there
+three times with the real Grok Build and Claude Code: the Switch, a real task, the handoff
+and a picture work with the real programs (55 of 58 checks at the last try); returning to a
+closed conversation has not been shown with the real program yet, so this is not called
+done. Not yet tried with a screenshot from the real clipboard or signed in on real sites.
+RELEASE-READINESS.md says exactly what was checked where.
 
 **New**
 

@@ -144,7 +144,18 @@ Environment variables are looked at by name only.
   "No, exit" [mac, 14 Dec 2026]; earlier versions numbered them with "Yes" first. Okkutsu
   never answers it (the tab says "needs you: asks to trust this folder"). Only the acceptance
   run does, in its own throwaway folder, and it reads the layout instead of assuming one
-  (D-044).
+  (D-044). In a git worktree the plain answer reads "Yes, I trust this folder and its
+  repository" [mac, the run of 14 Dec 2026]: the question comes for a run's working copy
+  too, once per copy.
+- **What it does without asking is its own setting.** On the development Mac it runs in its
+  "auto mode" (the owner's setting there): it asked nothing before its edits in either
+  acceptance run, and in one it said it had run `git status`, `git diff` and `cat` although
+  its message asked for no command [mac, 14 Dec 2026]. Okkutsu passes no permission flag and
+  changes no setting, so a brief's "run no command" is a request to the agent, not a control.
+- **A brief as its first message, and its report** [mac, the run of 14 Dec 2026]: a brief of
+  1,303 characters and a handoff of 1,742, each given as the last argument of its command
+  line, were taken whole. Asked to, it wrote the report file under the name its brief gave,
+  in the form asked (`STATUS: finished` and the five headings), and did not commit it.
 - **Images, Native Mode** three documented ways [doc: Claude Code documentation, "Work with
   images", read 14 Dec 2026, and https://code.claude.com/docs/en/interactive-mode]: "Drag and
   drop an image into the Claude Code window", "Copy an image and paste it into the CLI with
@@ -228,7 +239,15 @@ Environment variables are looked at by name only.
   the resume failed at "attach", `held_by_other_process`). Two seconds after Okkutsu closed the
   conversation that was still so. Okkutsu asks again, a second apart, for up to ten seconds
   after it closed a conversation itself, and only then starts a new one and says so. A
-  conversation Okkutsu did not just close is not waited for.
+  conversation Okkutsu did not just close is not waited for. Not yet shown to work with the
+  real program: the third acceptance run never reached it.
+- **Its requests, 2.0.21** [mac, the runs of 14 Dec 2026]: before each edit and before
+  writing a new file it sends `session/request_permission` naming the file by its whole
+  path ("Edit" or "Write", then the path), with the answers "Yes" (allow once), one that
+  allows edits in the folder for the session, and a refusal. It asked once per file. A brief
+  of 2,760 characters as the first turn of a conversation was taken whole; asked to, it wrote
+  its report file under the name its brief gave, with `STATUS` and `VERDICT` where Okkutsu
+  reads them. It reported no usage for the task.
 - **Native Mode flags, 2.0.21** `-m/--model`, `--reasoning-effort`, `-r/--resume <id>`,
   `-c/--continue`, `-s/--session-id <id>` [mac]. A first message is the last argument.
 - **Images, Native Mode** Ctrl+V pastes a clipboard image; a dragged or pasted image file becomes
@@ -237,7 +256,10 @@ Environment variables are looked at by name only.
   not use it. A pasted path inside Okkutsu: [unverified].
 - **Images, Unified Mode** image blocks in the prompt, the protocol's own way, when `initialize`
   says `promptCapabilities.image` (true on 2.0.21 [mac]). Okkutsu sends PNG or JPEG only (D-038).
-  A full turn with a real picture inside the app: [unverified], in the acceptance run.
+  A full turn with a real picture inside the app [mac, the acceptance runs of 14 Dec 2026]:
+  the picture is taken and the turn answered from it. Off a picture of the whole window
+  with one pixel to a point (letters 11 pixels tall) it read seven of eight characters of a
+  code right; small text in a picture is read as well as the model reads it.
 - **Status** OSC 7501 only if the terminal answers the support query (Okkutsu does), else
   OSC 9 / 99 / 777 or BEL by terminal.
 
@@ -337,15 +359,18 @@ Rules that follow from the providers' terms and are kept in the host:
 - **No rate limit is routed around.** Agents at once is the person's number (1 to 4); a run
   does not spread work over accounts or agents to get past a limit.
 
-Whether the three agents write the report file as asked, and what each makes of a brief as
-long as these, is not known until a run with them on a Mac (below).
+Claude Code and Grok Build each wrote the report file as asked and took a brief of this
+length whole, in one run on the development Mac (above, under each agent; RELEASE-READINESS.md,
+"The run with real agents"). Codex has not been in a run.
 
 ## Still to verify on a signed-in Mac
 
 Kept here so nobody mistakes them for facts.
 
-1. A full Unified Mode turn with Grok Build inside the app: streaming, a permission request,
-   cancel, an image, and loading the conversation again after a restart.
+1. Grok Build in Unified Mode inside the app. Done on the Mac, 14 Dec 2026: streaming, a
+   permission request allowed once, an image. Still open: cancel by the person, and loading
+   a closed conversation again (asked again for up to ten seconds; never reached with the
+   real program).
 2. The agent checks (`AgentProbe`) against the three installed agents, inside the app. Their
    commands were run by hand on the Mac on 14 Dec 2026 and answer as the checks expect
    (Claude Code: signed in, claude.ai plan; Codex: "Logged in using ChatGPT"; Grok Build: 56
@@ -358,8 +383,9 @@ Kept here so nobody mistakes them for facts.
    "Copy Image" in Safari and Chrome puts on the clipboard.
 5. Whether Claude Code and Codex emit OSC 7501 unchanged in their current versions.
 6. OpenCode 2 end to end (needs it installed).
-7. A run of several agents with the real programs: that each writes the report file its
-   brief names, with `STATUS` (and `VERDICT` for a review) where Okkutsu reads them; that a
-   brief survives being a first message on a command line (length, quoting, an `@` in a
-   path); that Claude Code's and Codex's own folder-trust questions appear for a working copy
-   and are left for the person; what Grok Build reports as usage for a task.
+7. A run of several agents with the real programs. Done once on the Mac, 14 Dec 2026, with
+   Claude Code and Grok Build: each wrote the report file its brief named, with `STATUS`
+   (and `VERDICT` for the review) where Okkutsu reads them; a brief survived being a first
+   message on a command line; Claude Code's folder-trust question appeared for the working
+   copy. Still open: Codex in a run, an `@` in a path inside a brief, and usage (Grok Build
+   reported none for its task).

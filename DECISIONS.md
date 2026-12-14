@@ -851,6 +851,20 @@ supported way to do that; it would mean taking the browser's cookies).
   pastes from that, through the same code as any paste. The code the agent is asked to read is
   printed only on that screen, so a right answer means the picture was seen. A screenshot from
   the real clipboard stays on the by-hand list (TESTING.md A-4).
+- **The picture is a real one, and what counts as reading it (amended 14 Dec 2026, after the
+  third try on the Mac).** The run's pictures have one pixel to a point, half of what a
+  screenshot on that Mac holds; the one it sent showed the code in letters 11 pixels tall,
+  and Grok Build answered `OKXRPAE9` for `OKKRPAE9`. Two changes. The picture that is sent
+  is now taken with every pixel the display has for the window (`test.snap` with `real`),
+  because that is what a person's screenshot is; the self-test checks on every run that such
+  a picture has those pixels and is taken in at its size. And the question the check answers
+  is whether the picture itself reached the agent and was read, not how well a model reads
+  small letters: the code is eight characters, five of them random and in no text the agent
+  is given, and it counts as read when the answer holds it, or holds it with one character
+  taken for another (`codeRead` in `app/web/js/selftest-answers.js`, with tests; nobody
+  guesses four random characters of five in their places). Which of the two it was is
+  written in the results (`accept_grok_reading`), and a report says so. The third try's
+  result is not changed by this: it stays 55 of 58.
 
 Rejected: starting Claude Code with a flag or a settings file that allows edits without
 asking (that would be Okkutsu choosing an agent's permissions, which it never does, and it

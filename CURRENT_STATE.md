@@ -9,7 +9,8 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
   Nothing is merged without the owner.
 - Version in the tree: **0.3.0-rc.1** (`app/config/branding.json`): a candidate, labeled as
   one, holding v0.2, v0.2.1 and v0.3. It becomes 0.3.0 when their three gates have passed
-  (D-052, RELEASE-READINESS.md).
+  (D-052, RELEASE-READINESS.md). **Two of the three have: v0.2.1's and v0.3's. v0.2's has
+  not: its acceptance run stands at 55 of 58.**
 
 ## What works, and how sure we are
 
@@ -36,7 +37,7 @@ before touching the Stage's sites, profiles, windows or what it says about a pag
 | Stage (nine sites with honest "tested" flags, profiles for more than one account, no windows, a page in the browser said to be outside; D-041 to D-043) | Built and passing in CI on macOS (commit 198a1b5): 195 XCTest cases, self-test 208 of 208, crash run 17 of 17; the browser harness passes 178 checks. The self-test proves on macOS that two profiles keep separate storage, that a removed profile's store is gone from WebKit's list while the app runs, that a page's own window is refused and said, and that Main is untouched. Only YouTube's watch page is marked tested; a first signed-out look at Shorts, TikTok and Twitch on the development Mac earned no further mark (TESTING.md A-2, "Sites"), and signing in anywhere is still to try (P-4). It then had a security review of its own: no way from a page to the terminal side, no mixing of profiles; what it did find (a page able to make the Stage show another site's name, a page outliving a change of profile, sign-out leaving the page open, and smaller things) is repaired (D-045), with unit tests, browser checks and self-test checks added. The repairs pass in CI on macOS (commit `928aaa3`: 202 XCTest cases, self-test 221 of 221, crash run 17 of 17) and in the browser harness (191 checks) |
 | First round on the development Mac (commit `b1e3fd5`) | Done, 14 Dec: build passes, interface tests 67 of 67, self-test 208 of 208 four times, crash run 17 of 17, measurements in line with v0.1.1. Swift tests 192 of 195: one test was wrong on a Mac that has the real Codex, fixed since. Another app on that Mac kept covering the test window, so that round's pictures are not evidence. All three agents are signed in there with plans, none by key (RELEASE-READINESS.md, TESTING.md) |
 | Second round on the development Mac (commit `928aaa3`) | Done, 14 Dec, window in sight: build passes with no warnings, Swift tests 202 of 202, interface tests 67 of 67, self-test 221 of 221 (plain and with `--test-sites`), crash run 17 of 17. Shorts, TikTok and Twitch each played, paused, muted and were held signed out; one clean run is not yet a "tested" mark (TESTING.md) |
-| Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Run twice (RELEASE-READINESS.md). The first was cut short. The second (commit `1c4adda`) ran to the end untouched in 2 minutes 17 seconds: 56 of 60. Both agents did real work in the throwaway repository, the handoff and Claude Code's trust question worked, the failures on purpose were recovered from. Two checks failed on a fault since fixed (Grok Build refuses a conversation asked for again seconds after it was closed; Okkutsu now asks again for up to ten seconds), two because a full-screen video on another desktop kept the window out of sight. The fix is green in CI (commit `80fb51f`). **Next: run it once more when the owner says so, about three minutes, the Mac left alone and nothing in full screen.** The build stays a candidate until it passes (D-052) |
+| Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Run twice (RELEASE-READINESS.md). The first was cut short. The second (commit `1c4adda`) ran to the end untouched in 2 minutes 17 seconds: 56 of 60. Both agents did real work in the throwaway repository, the handoff and Claude Code's trust question worked, the failures on purpose were recovered from. Two checks failed on a fault since fixed (Grok Build refuses a conversation asked for again seconds after it was closed; Okkutsu now asks again for up to ten seconds), two because a full-screen video on another desktop kept the window out of sight. The fix is green in CI (commit `80fb51f`). A third run (commit `d8215bf`, the owner's word, window in sight throughout) ended in 73 seconds: 55 of 58. The switch, the handoff, the picture's arrival and the failures on purpose all passed with the real programs. The three that failed were the run's own faults, not the app's: it looked for "Return to it" 300 ms after opening the project's panel, before the list was drawn, so returning was never tried (two checks); and Grok Build read one letter of the code wrong off a picture with half the pixels of a screenshot (one check). Both are repaired in the run. **Next: run it once more when the owner says so, about three minutes, the Mac left alone and nothing in full screen.** The build stays a candidate until it passes (D-052) |
 
 **v0.2.1 Orbital Motion** (ROADMAP.md, DESIGN.md 12, D-046). Read those two and SECURITY.md
 ("Motion") before touching `web/js/motion.js`, `orbit.js`, the layout code in `main.js` or
@@ -47,7 +48,7 @@ before touching the Stage's sites, profiles, windows or what it says about a pag
 | The orbit that answers, what arrives and leaves, layout that eases, appearance, Low Power Mode | Done. 76 interface tests and 235 browser checks pass. Reviewed independently and repaired |
 | Build server (commit `5fb0aed`) | Compiles; 207 Swift tests, self-test 233 of 233, crash run 17 of 17 |
 | Development Mac (commit `5fb0aed`) | Builds with no warnings, disk image made, 207 Swift tests, self-test 242 of 242 with the window in front, crash run 17 of 17. Measurements in RELEASE-READINESS.md: the orbit left alone costs what it did, keys are as fast while the layout eases |
-| The working arc's cost (16 % of a core while an agent works, found by that round) | Repaired: the arc is a layer of its own. **Next: measure it again on the development Mac** |
+| The working arc's cost (16 % of a core while an agent works, found by that round) | Repaired: the arc is a layer of its own. Measured again on the development Mac (commit `d8215bf`): 3.1 % in all, the same as one idle shell in that run. **v0.2.1's own gate is met**; it is named after v0.2's |
 
 **v0.3 Orchestration** (ROADMAP.md, ORCHESTRATION.md, D-047 to D-051). Read ORCHESTRATION.md
 and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWork.swift`,
@@ -61,20 +62,20 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 | The Agents panel (`web/js/orchestration.js`) and the control in the bar | Done. Browser checks, small window included |
 | Safeguards: agents a run may start (none by default, Settings), agents at once, attempts, reading each brief, a reported-cost pause | Done |
 | Two independent reviews at commit `50ddb21` (security; correctness): 18 and 28 findings, 2 critical and 10 high | All repaired in `348ee93` and `433c18d`, each with a test (TESTING.md A-8). Do not repeat the reviews unless that code changes materially |
-| CI on macOS | Green at commit `badc210`: builds with the disk image, 231 XCTest cases, self-test 298 of 298 (both runs of the orchestration step), crash run 17 of 17, 108 interface tests. The browser harness passes 311 checks |
-| Development Mac | **Not built or run there yet.** Next: one round (build, Swift tests, self-test, crash run) |
-| A run with the real agents | **Not done.** It is written: `scripts/acceptance.sh run` (TESTING.md A-9, D-044), tried against the stand-in host only. It uses the owner's plans, so it waits for the owner's word (RELEASE-READINESS.md) |
+| CI on macOS | Green at commit `d8215bf`: builds with the disk image, 231 XCTest cases, self-test 299 of 299 (both runs of the orchestration step), crash run 17 of 17, 112 interface tests. The browser harness passes 312 checks |
+| Development Mac (commit `d8215bf`) | Done, 14 Dec: builds with no warnings, disk image made (2.5 MB), 231 Swift tests, 112 interface tests, self-test 308 of 308 with the window in front (all 65 checks of the orchestration step), crash run 17 of 17 |
+| A run with the real agents (`scripts/acceptance.sh run`, TESTING.md A-9, D-044) | **Done once, with the owner's word, on the development Mac (commit `d8215bf`): 26 of 26.** Claude Code built in a working copy of its own and wrote its report as asked, Okkutsu ran the tests, Grok Build reviewed and approved, the work was staged and never committed, the run cleaned up. **v0.3's own gate is met** (RELEASE-READINESS.md says what one run does not show) |
 
 ## How to resume
 
 1. Read AGENTS.md, then this file, then PROGRESS.md.
-   Known gaps to close before v0.2 is called done: the acceptance run with the real agents
-   has not passed whole (56 of 60, see above); how the real agents treat `@path` in a first
-   message, and a pasted image path, is unchecked (SECURITY.md, PROVIDERS.md); no site but
-   YouTube's watch page has earned a "tested" mark. Before v0.2.1 is called done: the working
-   arc measured again on the development Mac (RELEASE-READINESS.md), and the disk image.
-   Before v0.3 is called done: a round on the development Mac, and a run with the real
-   agents once the owner says so.
+   The one gate still open is v0.2's: its acceptance run with the real agents has not
+   passed whole (55 of 58 at the third try, see above), and returning to a closed Grok Build
+   conversation has not been tried with the real program since its repair. Known gaps beside
+   it: how the real agents treat `@path` in a first message, and a pasted image path, is
+   unchecked (SECURITY.md, PROVIDERS.md); no site but YouTube's watch page has earned a
+   "tested" mark. When v0.2's run passes, the label becomes 0.3.0 (D-052): set it in
+   `app/config/branding.json` and `ShellEnvironment.version`, and build the disk image again.
 2. `cd app && scripts/build.sh && npm test && swift test && scripts/selftest.sh` on a Mac; or push
    and read the CI run. Without a Mac, `npm test` and `npm run check` cover the interface only.
 3. Three places can verify things, and they are not equal: the development Mac (real screen, GPU,
@@ -83,7 +84,9 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 
 ## Waiting on the owner
 
-Two things wait for a word from the owner, because they use the owner's plans with the real
-agents and need the Mac left alone: v0.2's acceptance run (`scripts/acceptance.sh`, about three
-minutes), and the first run of v0.3 with real agents (`scripts/acceptance.sh run`, a few minutes). Everything else is listed in RELEASE-READINESS.md under "Needs
-the owner" and blocks nothing.
+One thing waits for a word from the owner, because it uses the owner's plans with the real
+agents and needs the Mac left alone: v0.2's acceptance run once more (`scripts/acceptance.sh`,
+about three minutes). On that Mac every new build is also asked by macOS, once, whether it
+may read the Downloads folder (the repository is kept there); only the owner can answer it,
+and a self-test behind a locked screen waits at it for ever (TESTING.md, A-1). Everything
+else is listed in RELEASE-READINESS.md under "Needs the owner" and blocks nothing.

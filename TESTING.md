@@ -11,8 +11,9 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface) | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 311 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Last round, commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 once with the real agents (55 of 58: not a pass) | 14 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface) | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -23,13 +24,20 @@ renders of the interface are useful for layout, not for terminal, media or windo
 cd app && scripts/build.sh
 ```
 
-Produces `app/build/Okkutsu.app` (ad-hoc signed, about 2.8 MB; the disk image about 1.5 MB); `--dmg` also writes
+Produces `app/build/Okkutsu.app` (ad-hoc signed, 5.5 MB with v0.3; the disk image 2.5 MB); `--dmg` also writes
 `app/build/Okkutsu-<version>.dmg`; `--debug` enables the web inspector. The first build installs the npm
 packages (xterm.js, Geist, JetBrains Mono).
 
 **First launch (ad-hoc signed, not notarized).** macOS refuses to open a downloaded copy the first
 time. Control-click `Okkutsu.app`, choose Open, then Open in the dialog; or allow it in System
 Settings, Privacy & Security. A copy built on the same Mac opens normally.
+
+**A question from macOS for every new build.** When a project, or the repository the
+self-test reads its test clip from, is inside Downloads, Documents or Desktop, macOS asks
+once whether Okkutsu may read that folder. An ad-hoc signed build is a new app to macOS each
+time it is built, so the question comes back with every build. Only the person can answer
+it; nothing in the app or its tests does. A self-test started behind a locked screen waits
+at that question for ever: unlock the Mac first.
 
 ### A-2 Self-test
 
@@ -243,6 +251,34 @@ video on another desktop kept the window out of sight (a stale picture, a paused
 RELEASE-READINESS.md has the account. 13 of its 14 pictures were taken with the window out of
 sight and are not evidence of what the app drew.
 
+**Fourth and fifth rounds, development Mac, 14 Dec 2026, commits `badc210` and `d8215bf`.**
+Fourth: build with the disk image, no compiler warnings; interface tests 108 of 108; Swift
+tests 231 of 231. Its self-test gave no result: the screen was locked, and macOS was asking
+whether the newly built app may read the Downloads folder, where that Mac keeps its copy of
+the repository; the self-test reads its test clip from there and waited for an answer nobody
+could give. The app is signed ad hoc, so macOS asks this once for every new build, and only
+the person can answer. Fifth, with the screen unlocked and the owner answering that question:
+build with the disk image, no compiler warnings; interface tests 112 of 112; Swift tests 231
+of 231; self-test 308 of 308 with the window in front, 40 pictures all of a visible window,
+nothing "not checked", all 65 checks of the orchestration step; crash run 17 of 17. The
+measurements are in RELEASE-READINESS.md (v0.2.1): the working arc now costs what an idle
+shell costs.
+
+**The acceptance run of v0.3 (A-9), once, commit `d8215bf`: 26 of 26 in 53 seconds.** Claude
+Code built in a working copy of its own and wrote its report as asked, Okkutsu ran the tests,
+Grok Build reviewed and approved, the work was staged and never committed, and the run
+cleaned up after itself. RELEASE-READINESS.md has the account, step by step.
+
+**The acceptance run (A-7), third try, commit `d8215bf`: 55 of 58 in 73 seconds.** The
+window was in front and in sight throughout. The switch, the handoff, the picture's arrival
+and both failures on purpose passed with the real programs. Two checks failed because the
+run looked for "Return to it" 300 ms after opening the project's panel, before git had
+answered and the list was drawn, so returning was never tried; one because Grok Build read
+one letter of the eight-character code wrong, off a picture with half the pixels a
+screenshot has. Both were the run's faults and are repaired (the run waits for the list; it
+sends a picture as a screenshot is and says how the code was read). Not a pass: the next
+try decides.
+
 **Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
 the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
 you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
@@ -269,8 +305,9 @@ v0.2 brings them to 71 Node tests and 206 XCTest cases; v0.2.1 to 76 and 207 (th
 new behaviour as a formula of time: a dash keeps its place in the approved still picture,
 gives way to a pointer by no more than it should, is held by an agent, rides a ripple, and is
 the same at any frame rate; and that a process's processor time is counted in milliseconds);
-v0.3 to 108 and 231 (the rules of a run, and git with the real git: A-8), and the rule for what the
-acceptance runs may answer brought the interface tests to 112 (D-044). Added on the interface side: what the
+v0.3 to 108 and 231 (the rules of a run, and git with the real git: A-8), and the rules for what the
+acceptance runs may answer, and for when a code counts as read off a picture, brought the
+interface tests to 114 (D-044). Added on the interface side: what the
 Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
 becomes markup), the project-context model, picture previews. Added on the host side:
 
@@ -347,6 +384,11 @@ project, and then drives the real app as a person would (D-044 says exactly what
    conversation. The agent must take it and say the code. The run first waits, up to 90
    seconds, for its window to be in sight: a window that cannot be seen is not drawn again,
    and a picture of it would show an earlier moment. If it never is, no picture is sent.
+   The picture has every pixel the display has for the window, as a screenshot has (the
+   run's other pictures have one to a point). The code is eight characters, five of them
+   random and in no text the agent is given. It counts as read when the agent's answer holds
+   it, or holds it with one character taken for another; which of the two is written down
+   as `accept_grok_reading` (`codeRead`, with tests of its own).
 5. The Switch is opened from that conversation for Claude Code (Native Mode, a model and a
    level). The handoff sheet must show the repository as git has it and what Grok Build was
    asked; it is approved; Claude Code is started with it as its first message and continues
@@ -361,13 +403,17 @@ project, and then drives the real app as a person would (D-044 says exactly what
 6. The Grok Build conversation is closed and returned to at once from the project's record:
    it must load from Grok Build's own record and remember what it did. (Grok Build refuses a
    conversation its ending process still holds; Okkutsu asks again for up to ten seconds.)
+   The run waits for the panel's list of sessions, which is there once git has answered,
+   before it looks for "Return to it".
 7. Failures on purpose: the agent's process is ended as it starts ("Start again" must work),
    and Grok Build is started with no sign-in ("needs you to sign in", nothing can be sent,
    "Try again" works once the sign-in is there). The other sessions, the files and the git
    history must be as they were.
 
-It takes about three minutes when all goes well (the second run took 2 minutes 17 seconds),
-longer when an agent is slow, and uses a little of both plans. Results:
+It takes about three minutes when all goes well (the second run took 2 minutes 17 seconds,
+the third 73 seconds without the return), longer when an agent is slow, and uses a little of
+both plans. Three tries so far, none a whole pass: RELEASE-READINESS.md ("The acceptance
+run") has each, with what failed and why. Results:
 `app/results/accept/results.json`, with pictures. Not run in CI: there are no agents there.
 Leave the Mac alone while it runs: a key that reaches the app is a key in the run (Escape
 stops an agent's turn), and quitting the app ends it. A run that is quit still writes what
@@ -383,9 +429,10 @@ cd app && scripts/acceptance.sh run
 ```
 
 The gate for v0.3 (RELEASE-READINESS.md), on the same Mac and with the same two agents as
-A-7, in the same kind of throwaway repository. Written and tried against the stand-in host;
-**not yet run on a Mac**. It drives the real app as a person would (D-044 says what it may
-press), in four parts:
+A-7, in the same kind of throwaway repository. **Run once on the development Mac, 14 Dec
+2026, commit `d8215bf`: 26 of 26 in 53 seconds** (RELEASE-READINESS.md, "The run with real
+agents", says what happened step by step). It drives the real app as a person would (D-044
+says what it may press), in four parts:
 
 1. **The run is written.** Both agents must be signed in on the owner's own plans, as in A-7,
    or nothing is sent. In the Agents panel the run allows Claude Code and Grok Build, then

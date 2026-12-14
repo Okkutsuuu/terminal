@@ -18,34 +18,42 @@ measured it says so.
 | Security findings | AUDIT-V0.1.md for v0.1; SECURITY.md for the reviews of Continuity, Vision, the Stage, Motion and Orchestration, and the known risks |
 | Measurements | This file, under each version |
 | Automated test results | This file ("Verified" under each version) and TESTING.md |
-| Checks by hand | TESTING.md A-4 and P-4: mostly still to do, because they need the owner's hands and accounts. The acceptance run with the real agents is recorded under v0.2 below |
+| Checks by hand | TESTING.md A-4 and P-4: mostly still to do, because they need the owner's hands and accounts. The two acceptance runs with the real agents are recorded under v0.2 and v0.3 below |
 | What is not supported, and known issues | "Known limits" under each version here, the capability tables in PROVIDERS.md, "Known risks" in SECURITY.md, "Known limits" in ORCHESTRATION.md |
 | Going back, and stored formats | "Rollback" under each version here |
 | Pictures of the real app | Every self-test run keeps its own, taken of the real window: `app/results/<name>/` on the Mac that ran it, and in the `selftest-results` artifact of each CI run. They are not in the repository, because a run's files hold paths of the machine that made them |
-| Real work done by the real agents | The acceptance run under v0.2 below (56 of 60 so far). None yet for v0.3 |
+| Real work done by the real agents | "The run with real agents" under v0.3 below (26 of 26: Claude Code built, Okkutsu ran the tests, Grok Build reviewed, the work was staged), and "The acceptance run" under v0.2 below (55 of 58 at the last try: not yet a whole pass) |
 | What changed, for people | CHANGELOG.md |
 | What to do next | ROADMAP.md ("After v0.3"), and "Needs the owner" under each version here |
 
 ## v0.3 Orchestration (in progress, 14 December 2026)
 
 **State: built, reviewed twice by reviewers who had not written it, repaired, and correct on
-macOS 26 in CI, where two whole runs are worked through the real app with a stand-in agent and
-the real git. Not yet built or run on the development Mac, and not yet run with real agents
-anywhere. Not called 0.3.0 until both.** It also waits for the two gates before it (below).
-The build is labeled `0.3.0-rc.1`, a candidate, in the app and on its disk image (D-052).
+macOS 26 in CI and on the development Mac, where two whole runs are worked through the real
+app with a stand-in agent and the real git. Run once on the development Mac with the real
+Claude Code and Grok Build: 26 of 26 (below). Its own gate is met. It is not called 0.3.0
+yet, because v0.2's gate, which comes before it, is not (below).** The build is labeled
+`0.3.0-rc.1`, a candidate, in the app and on its disk image (D-052).
 
 ### Verified
 
-| Check | CI Mac (macOS 26, virtual, no GPU), commit `348ee93` | CI Mac, commit `badc210` |
-|---|---|---|
-| Build, app and disk image | Pass | Pass, with the disk image named `Okkutsu-0.3.0-rc.1.dmg` |
-| Swift tests | 228 of 230. The two that failed were new tests that were wrong about git, not the code (below) | 231 of 231 |
-| Interface unit tests | 108 of 108 | 108 of 108 |
-| Self-test (TESTING.md A-2), with the stand-in agent | 285 of 285 | 298 of 298, both runs of the orchestration step among them |
-| Interface process ended on purpose | 17 of 17 | 17 of 17 |
-| Interface in Chromium with a stand-in host (A-5) | 308 of 308 (Linux; not macOS verification) | 311 of 311 (Linux; not macOS verification) |
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `348ee93` | CI Mac, commit `badc210` | CI Mac, commit `d8215bf` | Development Mac (M5 Max, macOS 27.2), commit `d8215bf` |
+|---|---|---|---|---|
+| Build, app and disk image | Pass | Pass, with the disk image named `Okkutsu-0.3.0-rc.1.dmg` | Pass | Pass, no compiler warnings; 5.5 MB app, 2.5 MB disk image (2,571,772 bytes) |
+| Swift tests | 228 of 230. The two that failed were new tests that were wrong about git, not the code (below) | 231 of 231 | 231 of 231 | 231 of 231 |
+| Interface unit tests | 108 of 108 | 108 of 108 | 112 of 112 | 112 of 112 |
+| Self-test (TESTING.md A-2), with the stand-in agent | 285 of 285 | 298 of 298, both runs of the orchestration step among them | 299 of 299 | 308 of 308 with the window in front throughout, nothing reported as not checked; all 65 checks of the orchestration step among them |
+| Interface process ended on purpose | 17 of 17 | 17 of 17 | 17 of 17 | 17 of 17 |
+| Interface in Chromium with a stand-in host (A-5) | 308 of 308 (Linux; not macOS verification) | 311 of 311 (Linux; not macOS verification) | 312 of 312 (Linux; not macOS verification) | — |
+| A run with the real agents (TESTING.md A-9) | — | — | — | 26 of 26, once (below) |
 
-The development Mac has not built this yet: its column comes with the next round there.
+The development Mac also built `badc210` earlier the same day: no compiler warnings, the
+disk image written (2,561,234 bytes), 108 of 108 interface tests and 231 of 231 Swift tests.
+Its self-test gave no result in that round: the Mac's screen was locked, and macOS was
+asking whether the newly built app may read the Downloads folder, where that Mac keeps its
+copy of the repository ("Known limits"). The Mac's self-test counts more checks than CI's
+because CI's virtual Mac shows no motion, and what cannot be seen there is reported as not
+checked.
 
 The two tests that failed on `348ee93` each expected something git does not do. One expected
 `git status` to run a filter program because a file's size had changed (git does that only
@@ -81,19 +89,61 @@ for correctness. 18 and 28 findings, 2 critical and 10 high among them. All are 
 `348ee93` and `433c18d`, each with a test or a check; SECURITY.md ("Orchestration") says what
 was found and TESTING.md (A-8) where each is now checked.
 
+### The run with real agents (the gate for 0.3.0)
+
+**Development Mac, 14 Dec 2026, commit `d8215bf`, `scripts/acceptance.sh run`, once, with the
+owner's word: 26 of 26 checks in 53 seconds; the run itself took 44.** Okkutsu's window was
+in front throughout, no key or click reached it, and no picture was taken of a covered
+window. Claude Code 2.1.346 (a claude.ai plan) and Grok Build 2.0.21 (its own plan) were
+used as they are signed in on that Mac; no billing variable was set.
+
+What happened, from the run's own log, its two briefs, the two reports and the repository
+afterwards:
+
+1. The run was drafted with the panel's own controls in a throwaway repository: T1, build,
+   Claude Code in its own terminal, in a working copy of its own, tests on (`node test.js`);
+   T2, review of T1, Grok Build in a conversation. Both agents were allowed with their two
+   switches. The start button said "2 tasks. The first brief is shown to you before it is
+   sent."
+2. T1's brief (1,303 characters) was shown and sent. Claude Code started in the working
+   copy, a git worktree on the branch `okkutsu/<run>/t1` beside the throwaway repository,
+   with the brief as its first message. It asked whether to trust that folder; the run chose
+   "Yes, I trust this folder and its repository" (D-044). It added `power(a, b)` and one
+   test, and wrote the report file the brief asked for, in the form asked
+   (`STATUS: finished`, the five headings).
+3. Okkutsu committed the attempt on the task's branch, read from git that two files had
+   changed (`calc.js`, `test.js`), ran `node test.js` itself (exit status 0) and called T1
+   done on that, not on the report.
+4. T2's brief (2,760 characters) held T1's evidence as Okkutsu measured it, T1's report
+   marked as something nobody checked, and the instruction to judge the work itself. Grok
+   Build asked once, to write its report file; the run allowed it once, because the file is
+   the task's own report inside the working copy (D-044). Its report said
+   `VERDICT: approve` and what it had read. Okkutsu recorded "T2 approved T1's work" and
+   ended the run: every task done, one attempt each of two allowed.
+5. "Review changes" showed six added lines in two files and that they fit `main` cleanly.
+   "Stage in my folder" staged them in the throwaway repository: `calc.js` and `test.js`
+   staged, no new commit, `node test.js` passing there. The run was cleared, its working
+   copy removed and its branch deleted, each with its own button: one branch and one
+   worktree were left.
+
+What the run answered in the owner's place, all of it: one question about trusting the
+working copy, and one request to write the task's report. It refused nothing because nothing
+else was asked. Claude Code asked no question before its edits: it runs in its own "auto
+mode" on that Mac, which is the owner's setting, and Okkutsu starts it unmodified.
+
+What this one run does not show: a repair loop with real agents (the review approved at the
+first attempt), two real agents at work at the same moment (T2 waited for T1), Codex in a
+run, a task that fails its tests, a conflict when bringing in, and what a run costs (neither
+agent reported use, and none is shown). Each of these is exercised in the self-test with the
+stand-in agent and the real git, on CI and on the development Mac.
+
 ### Not verified yet
 
-- **A run with real agents.** It uses the owner's plans with them, so it is run only when
-  the owner says so. The run is written and waits: `scripts/acceptance.sh run` (TESTING.md
-  A-9), Claude Code building in a working copy of its own, Okkutsu running the tests, Grok
-  Build reviewing, the work staged and never committed. Its script has been tried against
-  the stand-in host only. Until it has run on the Mac, these are not known: do the agents
-  write the report file a brief asks for, in the form asked; how each treats a long first
-  message; what a run uses.
-- **Anything on the development Mac**: the build there, the Swift tests, the self-test's two
-  runs on a real screen, and the panel's motion.
-- The cost limit with an agent that reports cost. The stand-in reports none; the rule is
-  unit-tested.
+- More than the one run with real agents above, and the things it did not reach: a repair
+  loop, two agents at work at once, Codex, a failed test, a conflict (all exercised with the
+  stand-in agent only).
+- The cost limit with an agent that reports cost. The stand-in reports none and neither real
+  agent did; the rule is unit-tested.
 - A repository with Git LFS files in a real run (the rules are tested with a stand-in for
   the LFS program; no real LFS store was used).
 - Git older than 2.38, where Okkutsu cannot work out whether changes fit and so brings
@@ -113,8 +163,16 @@ was found and TESTING.md (A-8) where each is now checked.
 - A task counts as started when its agent has shown that it took its brief (a first word,
   a first step). An agent in a conversation that says nothing at first keeps the brief's
   sheet open at "Stop waiting" for up to two minutes; the task is then at work, and Okkutsu
-  says its agent has not been seen to start yet. Seen in CI with the stand-in agent; the real agents answer at once as far as
-  the acceptance run showed.
+  says its agent has not been seen to start yet. Seen in CI with the stand-in agent; the
+  real agents answered at once in both acceptance runs.
+- A brief's "do not run any command" is a request to the agent, not a control. What an agent
+  may do without asking is decided by its own permission mode, which is the person's setting
+  in that agent. In the v0.2 acceptance run Claude Code, in its "auto mode", said it had run
+  `git status`, `git diff` and `cat` before editing.
+- The app is signed ad hoc, so for every new build macOS asks once whether Okkutsu may read
+  a protected folder (Downloads, Documents, Desktop) when a project or a test file is in
+  one. Only the person can answer it. A build signed with a Developer ID is asked once, not
+  once per build.
 - Bringing in stages changes; it never commits, and a conflict is named, not resolved.
 - A repository that names filter programs of its own gets no working copies; one that names
   a merge program is not merged by Okkutsu. Both are said in the panel.
@@ -123,10 +181,9 @@ was found and TESTING.md (A-8) where each is now checked.
 
 ### Needs the owner
 
-1. The word to try a run with the real agents on the development Mac. It uses a little of
-   the owner's plans with them (three short tasks), so it is not started unasked.
-2. In Settings, Agents: which agents a run may start. None is allowed until the owner says.
-3. A look at the Agents panel, and whether it reads as it should.
+1. In Settings, Agents: which agents a run may start. None is allowed until the owner says.
+2. A look at the Agents panel, and whether it reads as it should.
+3. Anything on the target M3 with 16 GB.
 
 ### Rollback
 
@@ -138,9 +195,9 @@ settings; an earlier build ignores it. Working copies are ordinary git worktrees
 ## v0.2.1 Orbital Motion (in progress, 14 December 2026)
 
 **State: built, correct on macOS 26 in CI, and built, tested and measured on the development
-Mac. One finding from that Mac (the working arc's cost, below) is repaired and waits to be
-measured again. Not called 0.2.1 until then.** It also waits for v0.2's own gate (below),
-which comes first.
+Mac. The one finding from that Mac (the working arc's cost, below) is repaired and was
+measured again there: it now costs what an idle shell costs. Its own gate is met.** It is not
+called 0.2.1 yet, because v0.2's gate (below) comes first and is not.
 
 ### Verified
 
@@ -190,10 +247,19 @@ The last row is a finding. The arc is as old as v0.1 and had never been measured
 group turning inside a drawing, which WebKit paints again on every frame. A sixth of a core
 for as long as an agent works is too much for a 16-point glyph. It is now a layer of its own
 that only turns, which the compositor can do without painting; the browser checks hold its
-structure. **Its new cost is not measured yet** on the development Mac: the next round
-there. On CI's virtual Mac (commit `badc210`) the arc reads 3.7 % in all (host 1.4,
-interface 1.9, GPU 0.4) against 4.3 % for one idle shell in the same run, so there it costs
-no more than standing still. That Mac has no GPU and is not the measure.
+structure.
+
+**Measured again on the development Mac, commit `d8215bf`, the window in front: 3.1 % in all
+(host 1.2, interface 1.4, GPU 0.5), against 3.1 % for one idle shell in the same run (host
+1.0, interface 1.7, GPU 0.4).** A working agent's arc now costs no more than standing still.
+The rest of that run, to compare with the column above: the Launchpad left alone drew its
+orbit 10 times a second for 7.0 % in all (host 1.5, interface 2.3, GPU 3.2); the orbit
+answering a pointer drew 60 times a second, 0.61 ms of script each (worst 1 ms), the
+display's frames 17 ms apart (worst 18 ms), for 31.2 % in all (host 2.8, interface 11.0, GPU
+17.4); keystroke echo median 1 ms, p95 2 ms, worst 4 ms; while the layout eased median 1 ms,
+p95 1 ms, worst 1 ms, at 57.8 frames a second (worst gap 25 ms); as a cut median 0 ms, p95
+1 ms, at 58.8 frames a second; throughput 20.1 MB/s; interface boot 318 ms; back at the
+prompt 0.13 s after Control-C in a flood.
 
 The orbit answering a pointer costs a third of a core while the pointer moves over it, and
 returns to its calm pace within two seconds of the pointer resting or leaving. In Low Power
@@ -201,7 +267,6 @@ Mode it does not answer at all.
 
 ### Not verified yet
 
-- What the working arc costs now that it is a layer of its own.
 - Reduced motion and Low Power Mode as the system reports them, by a person changing the
   system setting. The run sets Okkutsu's own Motion setting; neither system setting was on.
 - Anything on the target M3 with 16 GB.
@@ -227,9 +292,11 @@ No stored format changed. Going back to a v0.2 build needs nothing.
 ## v0.2 Unification (in progress, 14 December 2026)
 
 **State: built, and correct on macOS 26 in CI with a stand-in agent. It builds and passes its
-self-test on the development Mac. Not yet run there with real agents, so it is not called
-0.2.0 and not called done.** The tree is labeled a candidate (`0.3.0-rc.1`, D-052) until the
-acceptance run below has passed.
+self-test on the development Mac. Run there three times with the real agents; the last try
+passed 55 of 58 checks, with the real switch, handoff and picture all working, and one thing
+never reached: returning to a closed conversation. So it is not called 0.2.0 and not called
+done.** The tree is labeled a candidate (`0.3.0-rc.1`, D-052) until the acceptance run below
+has passed whole.
 
 ### Verified
 
@@ -277,12 +344,8 @@ repairs pass in CI and on the development Mac (the table above).
 
 ### Not verified yet (all of it needs the development Mac)
 
-- The agent checks against the real programs were read once on the Mac (Claude Code 2.1.346
-  signed in with a claude.ai plan, Codex 0.177.1 signed in with ChatGPT, Grok Build 2.0.21
-  signed in, no billing variable set; all three report their state to the tab). Models and
-  effort chosen in the Switch with the real programs are part of the acceptance run.
-- A real Unified conversation with Grok Build; a real picture in it.
-- A real handoff between Grok Build and Claude Code, and returning to the first session.
+- Returning to a closed Grok Build conversation with the real program, since the repair
+  after the second try. The third try never pressed "Return to it" (below).
 - How the real agents read `@path` in a first message, and a pasted picture's path.
 - A real screenshot by `⌘V`, a drag from Finder, "Copy Image" from a browser.
 - The Stage's sites other than YouTube's watch page. Two signed-out looks on the Mac
@@ -352,7 +415,46 @@ The four that failed, in two groups:
   front where macOS allows it, and waits for its window to be in sight before it takes that
   picture; if it never is, no picture is sent and the check says why.
 
-The next run needs about three minutes with nothing in full screen.
+**Third try, development Mac, 14 Dec 2026, commit `d8215bf`: ran to the end in 73 seconds,
+55 of 58 checks. Not yet the gate.** The window was in front and in sight throughout, no key
+or click reached the app, and every picture was of a visible window. With the real programs:
+all three agents found signed in on plans, no billing variable set; Grok Build 2.0.21 in
+Unified Mode with `grok-4.7`; its two edits asked for and allowed once each (the requests
+named `calc.js` and `test.js` by their whole paths inside the throwaway repository);
+`multiply` and its test written; the picture taken and "Grok Build received the image."
+said, with nothing held afterwards; the handoff approved (1,742 characters, "The working
+folder was the same after the switch as when you approved it.") and Claude Code 2.1.346
+started in Native Mode with it; the run chose "Yes, I trust this folder" at Claude Code's
+question; Claude Code added `divide` and its test, and its tab went from "needs you" to
+working to done; `node test.js` passes with both agents' work, nothing committed; Smart
+Focus notices came from both agents; an agent ended as it starts and a missing sign-in were
+both recovered from with the other sessions as they were.
+
+The three that failed, in two groups, and neither a fault in the app:
+
+- **"Return to it" was looked for too early (two checks), so returning was never tried.**
+  The project's panel says "Reading the project…" until git has answered. The run opened
+  the panel, waited a fixed 300 ms and read an empty list; it pressed nothing and waited
+  fifteen seconds for a conversation that could not come. The run's three later pictures
+  all show the panel with Grok Build's row offering "Return to it". The fault was the
+  run's. It now waits for the list, and says what the panel showed if it is not there. The
+  repair of the second try's fault (asking Grok Build again for up to ten seconds) is
+  therefore still unproven with the real program.
+- **Grok Build read one letter of the code wrong (one check).** The code was `OKKRPAE9`;
+  Grok Build answered `OKXRPAE9`. The five random characters, which are in no text it was
+  given, were all right, so the picture itself was read. The picture the run sent was not a
+  fair one: the run's own pictures have one pixel to a point, 1440 by 900, half of what a
+  screenshot on that Mac holds, with letters 11 pixels tall. The run now sends a picture
+  with every pixel the display has for the window, as a screenshot is, and counts the code
+  as read when at most one of its eight characters was taken for another, writing down
+  which it was (D-044).
+
+One thing to know from Claude Code's own words in this run: asked to run no command, it
+said it had run `git status`, `git diff` and `cat` before editing. It runs in its own "auto
+mode" on that Mac, the owner's setting. Okkutsu starts an agent unmodified and does not
+decide what it may do without asking.
+
+The next run needs about three minutes with nothing in full screen, and the owner's word.
 
 ### Known limits
 

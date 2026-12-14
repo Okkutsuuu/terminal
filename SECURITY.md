@@ -376,7 +376,7 @@ each with a test: TESTING.md lists them under A-8.
 | Clipboard escape sequences (OSC 52) writing the clipboard from a remote shell | Off by default; ask before allowing |
 | A WebKit vulnerability in the Stage process | Separate process and data store; keep macOS updated; the Stage holds no secrets of Okkutsu's |
 | Hook scripts are code that runs on agent events | None in v0.1: Okkutsu writes no agent configuration (D-017). If added later: a tiny, read-only sender, shown in a consent sheet, never executing data it receives |
-| Unsigned / ad-hoc signed builds trigger Gatekeeper | Document the steps; notarize when a Developer ID exists |
+| Unsigned / ad-hoc signed builds trigger Gatekeeper, and macOS asks about a protected folder (Downloads, Documents, Desktop) again for every new build | Document the steps (TESTING.md A-1); notarize when a Developer ID exists. The question is the person's alone to answer: nothing in the app or its tests answers it |
 | A program floods output to exhaust memory | Reading is paced by what the terminal has drawn (D-023) |
 | Output crafted to crash the renderer, replayed on every recovery | Replay is skipped after two crashes in 30 seconds; the app asks after four in a minute (D-022) |
 | A different program installed under an agent's name (`claude`, `codex`, `grok`) is shown as that agent | Detection is by name on the login `PATH` in v0.1.1; v0.2 asks each program for its version before offering it |
