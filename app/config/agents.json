@@ -163,7 +163,7 @@
           "streaming": ["yes", ""],
           "lifecycle": ["yes", "Working, needs you, finished and stopped"],
           "usage": ["partial", "Only what Grok Build reports about the conversation"],
-          "cancel": ["yes", "Stop ends the turn"],
+          "cancel": ["partial", "Stop asks Grok Build to end the turn. Not yet tried with the real Grok Build"],
           "recovery": ["yes", "If Grok Build stops, the conversation can be started again from its record"]
         }
       }
