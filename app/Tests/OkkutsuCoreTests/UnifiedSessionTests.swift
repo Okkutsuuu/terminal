@@ -437,11 +437,64 @@ final class UnifiedSessionTests: XCTestCase {
     }
 
     func testAConversationTheAgentNoLongerHasBecomesANewOneAndSaysSo() throws {
+        let began = Date()
         let (s, w) = try make(env: ["FAKE_ACP_STATE": folder + "/agent-state"], resume: "gone-123")
         ready(s)
         XCTAssertNotEqual(s.sessionID, "gone-123")
         XCTAssertEqual(w.ids.count, 1)
         XCTAssertTrue((items(s, "notice").first?["text"] as? String ?? "").contains("could not be reopened"))
+        XCTAssertLessThan(Date().timeIntervalSince(began), 5, "one that was not closed here a moment ago is not waited for")
+    }
+
+    /// What the acceptance run met with Grok Build 2.0.21: a conversation closed and asked for
+    /// again two seconds later was refused, because the process that had it was still ending.
+    private func closedAndHeld(for seconds: Double) throws -> (id: String, state: String) {
+        let state = folder + "/agent-state"
+        let (first, w1) = try make(env: ["FAKE_ACP_STATE": state])
+        ready(first)
+        first.prompt("say held words")
+        wait("turn over") { first.phase == .ready }
+        let id = try XCTUnwrap(w1.ids.first)
+        first.close()
+        try String(Int(Date().timeIntervalSince1970 * 1000 + seconds * 1000)).write(toFile: state + "/held-until", atomically: true, encoding: .utf8)
+        return (id, state)
+    }
+
+    func testAConversationClosedAMomentAgoIsAskedForAgainUntilTheAgentLetsGoOfIt() throws {
+        let held = try closedAndHeld(for: 2.5)
+        let began = Date()
+        let (second, w2) = try make(env: ["FAKE_ACP_STATE": held.state], resume: held.id)
+        ready(second)
+        XCTAssertGreaterThan(Date().timeIntervalSince(began), 2, "it was refused at first")
+        XCTAssertEqual(second.sessionID, held.id)
+        XCTAssertEqual(w2.ids, [held.id])
+        XCTAssertEqual(items(second, "user").map { $0["text"] as? String }, ["say held words"], "the earlier conversation is shown once, not once per try")
+        XCTAssertEqual(items(second, "agent").map { $0["text"] as? String }, ["held words"])
+        XCTAssertTrue(items(second, "notice").isEmpty, "nothing is said about a new conversation")
+    }
+
+    func testAConversationTheAgentKeepsHoldingBecomesANewOneAndSaysSo() throws {
+        let was = UnifiedSession.releaseTime
+        UnifiedSession.releaseTime = 2
+        defer { UnifiedSession.releaseTime = was }
+        let held = try closedAndHeld(for: 60)
+        let (second, w2) = try make(env: ["FAKE_ACP_STATE": held.state], resume: held.id)
+        ready(second)
+        XCTAssertNotEqual(second.sessionID, held.id)
+        XCTAssertEqual(w2.ids.count, 1)
+        XCTAssertTrue((items(second, "notice").first?["text"] as? String ?? "").contains("could not be reopened (Invalid request)"))
+        XCTAssertTrue(items(second, "agent").isEmpty)
+    }
+
+    func testAConversationBeingWaitedForCanBeClosed() throws {
+        let held = try closedAndHeld(for: 60)
+        let (second, w2) = try make(env: ["FAKE_ACP_STATE": held.state], resume: held.id)
+        wait("asked once") { second.sessionID == held.id }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        second.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(second.phase, .closed, "the try that was waiting does not start it again")
+        XCTAssertTrue(w2.ids.isEmpty)
     }
 
     func testClosingEndsTheAgentsProcess() throws {

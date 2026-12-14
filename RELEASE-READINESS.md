@@ -96,7 +96,42 @@ folder no longer has numbered answers and starts on "No, exit"; the run looked f
 "1. Yes", found none and rightly pressed nothing, so Claude Code was never given the task
 (none of that plan was used). Since then: the run reads an agent's question whatever its
 layout and moves to the plain "yes" before confirming (D-044, amended), and a run that is
-quit writes what it had found. It needs the Mac left alone for about fifteen minutes.
+quit writes what it had found.
+
+**Second try, development Mac, 14 Dec 2026, commit `1c4adda`: ran to the end in 2 minutes
+17 seconds, 56 of 60 checks. Not yet the gate.** No key or click reached the app, there were
+no interface errors and no rejected messages. What passed, with the real programs: both
+agents found signed in on plans; Grok Build 2.0.21 in Unified Mode with `grok-4.7` and Low,
+both shown live in the composer; its two edits asked for and allowed once each, `multiply`
+and its test written, the tab and Smart Focus saying "needs you"; the picture taken and
+"received" said; the handoff approved (1,742 characters, "the working folder was the same
+after the switch as when you approved it") and Claude Code 2.1.346 started in Native Mode
+with it as its first message; the run chose "Yes, I trust this folder" at Claude Code's
+question; Claude Code added `divide` with a test for dividing by zero; `node test.js`
+passes with both agents' work, one commit, nothing stashed; the closed conversation was
+offered as "Return to it"; an agent ended as it starts and a missing sign-in were both
+recovered from, with the other sessions, the files and the history as they were. Claude
+Code ran in its own "auto mode", which is the owner's setting there: Okkutsu starts it
+unmodified, so it asked no question before its edits.
+
+The four that failed, in two groups:
+
+- **Returning to the Grok Build conversation two seconds after closing it (two checks).**
+  Grok Build refused to reopen it ("Invalid request"; its own log says the conversation was
+  still held by another process, the one Okkutsu had just told to end), and Okkutsu started a
+  new conversation and said so. That was a fault in Okkutsu: a person can do the same. Fixed
+  after this run: a conversation this app closed a moment ago is asked for again, a second
+  apart, for up to ten seconds before it is given up (`UnifiedSession`, three tests with the
+  stand-in agent, which can now hold a conversation the same way).
+- **The window was out of sight for all but the first nine seconds (two checks).** A video
+  was put in full screen on another desktop; a window there cannot be seen whatever its
+  level, WebKit stops drawing in it and pauses what plays in it. So the picture sent to Grok
+  Build showed an earlier moment without the code in it (Grok Build read what was there), and
+  the Stage's video was paused. Not a fault in the app. The run now follows to the desktop in
+  front where macOS allows it, and waits for its window to be in sight before it takes that
+  picture; if it never is, no picture is sent and the check says why.
+
+The next run needs about three minutes with nothing in full screen.
 
 ### Known limits
 

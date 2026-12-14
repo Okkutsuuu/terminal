@@ -71,6 +71,14 @@ public final class UnifiedSession {
     public static let maxItems = 1500
     public static let maxText = 512 * 1024
 
+    /// Conversations this app closed a moment ago, by the agent's own id, and when. The agent's
+    /// process that had one takes a few seconds to end (ACPConnection.close), and until it has,
+    /// an agent may refuse to open that conversation again: Grok Build 2.0.21 does, with
+    /// "Invalid request". One that is asked for within `releaseTime` of its closing is therefore
+    /// asked for again, a second apart, before it is given up for a new conversation.
+    private static var closedAt: [String: Date] = [:]
+    static var releaseTime: TimeInterval = 10
+
     public private(set) var phase: Phase = .starting
     public private(set) var sessionID: String?
     public private(set) var acceptsImages = false
@@ -90,6 +98,8 @@ public final class UnifiedSession {
     private var methods: [[String: Any]] = []
     private var canLoad = false, canClose = false
     private var loading = false, loadFailed = false
+    /// How many items there were when the earlier conversation was asked for.
+    private var itemsBeforeLoad = 0
     private var signingIn = false
     private var problem = "", detail = ""
     private var usage: [String: Any]?
@@ -169,6 +179,7 @@ public final class UnifiedSession {
         let done: ACPConnection.Reply = { [weak self] r in self?.sessionOpened(r, trySaved: trySaved) }
         if let resume = launch.resume, canLoad, !loadFailed {
             loading = true
+            itemsBeforeLoad = items.count
             sessionID = resume      // the earlier conversation arrives as updates before the answer
             c.call("session/load", ["sessionId": resume, "cwd": launch.directory, "mcpServers": [Any]()], timeout: 180, done)
         } else {
@@ -190,6 +201,16 @@ public final class UnifiedSession {
                 }
             } else { askToSignIn() }
         case .failure(let f):
+            // Closed here a moment ago, and nothing of it has arrived: its last process may still
+            // be letting go of it. Ask again shortly.
+            if loading, let resume = launch.resume, let closed = Self.closedAt[resume],
+               Date().timeIntervalSince(closed) < Self.releaseTime, items.count == itemsBeforeLoad {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    guard let self, self.phase == .starting, self.loading else { return }
+                    self.openSession(trySaved: trySaved)
+                }
+                return
+            }
             if loading {
                 loading = false; loadFailed = true; sessionID = nil
                 note("The earlier conversation could not be reopened (\(f.message)). This is a new one.", tone: "info")
@@ -409,6 +430,11 @@ public final class UnifiedSession {
         cancelPermissions()
         tell(false)
         let c = connection, sid = sessionID, polite = canClose && phase != .failed
+        if let sid, c != nil {
+            let now = Date()
+            Self.closedAt = Self.closedAt.filter { now.timeIntervalSince($0.value) < 60 }
+            Self.closedAt[sid] = now
+        }
         setPhase(.closed)
         report(.idle)
         connection = nil

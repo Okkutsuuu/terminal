@@ -27,8 +27,10 @@
 // Files in the state folder let a test ask for a start that is different, without restarting
 // whatever starts the agent: `fail-next-start` (the agent stops at once; the file is removed
 // first, so the start after it is a normal one), `sign-in-expired` (the saved sign-in is
-// refused for as long as the file is there) and `no-images` (the agent says it takes no images,
-// as FAKE_ACP_IMAGES=no does, for as long as the file is there).
+// refused for as long as the file is there), `no-images` (the agent says it takes no images,
+// as FAKE_ACP_IMAGES=no does, for as long as the file is there) and `held-until` (holds a time
+// in milliseconds: until then session/load is refused with "Invalid request", the way Grok Build
+// refuses a conversation that a process of its own which is still ending has not let go of).
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -213,6 +215,7 @@ function handle(m) {
       if (!authenticated) return fail(id, -32000, 'Authentication required');
       const file = stateDir && join(stateDir, String(p.sessionId).replace(/[^\w.-]/g, '_') + '.json');
       if (!file || !existsSync(file)) return fail(id, -32002, 'Session not found');
+      if (told('held-until') && Date.now() < Number(readFileSync(join(stateDir, 'held-until'), 'utf8'))) return fail(id, -32600, 'Invalid request');
       const saved = JSON.parse(readFileSync(file, 'utf8'));
       const s = { id: p.sessionId, cwd: p.cwd || saved.cwd, model: saved.model, effort: saved.effort, web: saved.web, history: saved.history, turn: saved.history.length, cancelled: false };
       sessions.set(s.id, s);

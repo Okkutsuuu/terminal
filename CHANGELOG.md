@@ -75,10 +75,14 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
 - In a conversation that said an agent "needs you to sign in", the "Try again" button did
   nothing. It now starts the agent again, with the model and level first chosen. Found while
   writing the acceptance run; the self-test checks it with the stand-in agent.
+- Returning to a Grok Build conversation within a few seconds of closing it started a new
+  conversation in its place: Grok Build will not reopen one while the process that had it is
+  still ending. Okkutsu now asks again for up to ten seconds first. Found by the acceptance
+  run with the real Grok Build.
 
 **For developers**
 
-- 202 Swift tests, 71 interface tests and 193 browser checks, all in CI on every push. A
+- 206 Swift tests, 71 interface tests and 193 browser checks, all in CI on every push. A
   stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) speaks the agent protocol in tests.
 - Continuity, Vision and the Stage each had an independent security review; what they found
   is repaired and recorded in DECISIONS.md and SECURITY.md.

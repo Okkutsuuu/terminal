@@ -208,6 +208,13 @@ Okkutsu itself shows (`shown_as_playing`).
 says what it did and why it stopped: the Mac was in use during the run, and Claude Code
 2.1.346 asks its trust question without numbered answers.
 
+**The acceptance run (A-7), second try, commit `1c4adda`: 56 of 60 in 2 minutes 17 seconds.**
+It ran to the end untouched. Two checks failed on a fault since fixed (a Grok Build
+conversation asked for again two seconds after it was closed), and two because a full-screen
+video on another desktop kept the window out of sight (a stale picture, a paused Stage).
+RELEASE-READINESS.md has the account. 13 of its 14 pictures were taken with the window out of
+sight and are not evidence of what the app drew.
+
 **Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
 the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
 you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
@@ -299,7 +306,9 @@ project, and then drives the real app as a person would (D-044 says exactly what
    the agent asks for permission: the tab must say so, Smart Focus must raise its notice and
    quiet the Stage. The files are then checked from the run's own shell, and the tests run.
 4. A picture of the run's own window, with a code printed in it, is pasted into the
-   conversation. The agent must take it and say the code.
+   conversation. The agent must take it and say the code. The run first waits, up to 90
+   seconds, for its window to be in sight: a window that cannot be seen is not drawn again,
+   and a picture of it would show an earlier moment. If it never is, no picture is sent.
 5. The Switch is opened from that conversation for Claude Code (Native Mode, a model and a
    level). The handoff sheet must show the repository as git has it and what Grok Build was
    asked; it is approved; Claude Code is started with it as its first message and continues
@@ -308,18 +317,23 @@ project, and then drives the real app as a person would (D-044 says exactly what
    the answers off the screen, moves the agent's pointer to the plain "yes" with the arrow
    keys, and presses Return only once the pointer is seen there
    (`app/web/js/selftest-answers.js`, with tests of its own).
-6. The Grok Build conversation is closed and returned to from the project's record: it must
-   load from Grok Build's own record and remember what it did.
+6. The Grok Build conversation is closed and returned to at once from the project's record:
+   it must load from Grok Build's own record and remember what it did. (Grok Build refuses a
+   conversation its ending process still holds; Okkutsu asks again for up to ten seconds.)
 7. Failures on purpose: the agent's process is ended as it starts ("Start again" must work),
    and Grok Build is started with no sign-in ("needs you to sign in", nothing can be sent,
    "Try again" works once the sign-in is there). The other sessions, the files and the git
    history must be as they were.
 
-It takes five to fifteen minutes and uses a little of both plans. Results:
+It takes about three minutes when all goes well (the second run took 2 minutes 17 seconds),
+longer when an agent is slow, and uses a little of both plans. Results:
 `app/results/accept/results.json`, with pictures. Not run in CI: there are no agents there.
 Leave the Mac alone while it runs: a key that reaches the app is a key in the run (Escape
 stops an agent's turn), and quitting the app ends it. A run that is quit still writes what
-it had found, marked "interrupted", and counts as failed.
+it had found, marked "interrupted", and counts as failed. Keep the window in sight too: no
+other app in full screen. The window stays above other windows and, where macOS allows it,
+follows to the desktop in front, but a window that cannot be seen is not drawn and its video
+is paused, and two checks need both.
 
 ### A-4 By hand, still to do
 

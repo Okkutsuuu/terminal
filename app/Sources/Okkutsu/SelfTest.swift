@@ -102,9 +102,16 @@ final class SelfTest {
         case "test.activate":
             // Kept above other windows for the run, so what it draws is what it checks.
             app.window.level = .floating
+            // The acceptance run takes minutes on a Mac its owner may be using: its window also
+            // follows to whichever desktop is in front, where the system allows that.
+            if app.options.testAcceptance != nil { app.window.collectionBehavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary]) }
             NSApp.activate(ignoringOtherApps: true)
             app.window.makeKeyAndOrderFront(nil)
             reply(["key": app.window.isKeyWindow], nil)
+        case "test.inSight":
+            // Whether any of the window can be seen. WebKit stops drawing in one that cannot, and
+            // pauses what plays there: a full-screen app on another desktop hides it whatever its level.
+            reply(["visible": app.window.occlusionState.contains(.visible), "active": NSApp.isActive], nil)
         case "test.stageClip":
             reply(["ok": loadNeutralClip()], nil)
         case "test.crash":

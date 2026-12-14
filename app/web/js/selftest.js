@@ -331,10 +331,17 @@ export async function run(ctx) {
     // code in it is printed in the run's shell and is in no text the agent is given.
     await part('picture', async () => {
       const code = `OKK${Array.from({ length: 5 }, () => 'ACDEFHJKLMNPRTUVWXY34679'[Math.floor(Math.random() * 24)]).join('')}`;
+      // A window that cannot be seen is not drawn again, so a picture of it would show an
+      // earlier moment (the second run on the development Mac: a full-screen video was in front).
+      // The run waits a while for the window to be in sight, and sends no picture if it never is.
+      let inSight = false;
+      for (let i = 0; i < 90 && !inSight; i++) { inSight = !!((await native('test.inSight')) || {}).visible; if (!inSight) await sleep(1000); }
+      check('accept_window_in_sight_for_the_screenshot', inSight, inSight ? 'in sight' : 'The window stayed out of sight for 90 seconds (a full-screen app on another desktop?). No picture was sent to the agent.');
+      if (!inSight) return;
       command('session.focus', { id: A.id });
       await until(() => focused() === A, 3000);
       await sh(A, `printf '\\n\\n      %s\\n\\n      %s\\n\\n' ${code} ${code}`);
-      await sleep(400);
+      await sleep(700);
       await snap('accept-shot');
       command('session.focus', { id: U.id });
       await until(() => focused() === U && phase(U) === 'ready', 8000);

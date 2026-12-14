@@ -223,6 +223,12 @@ Environment variables are looked at by name only.
   `session/set_config_option`. Vendor notifications named `_x.ai/...` arrive around replies and
   are ignored, as the protocol says unknown `_` methods must be. Agent sessions start in ask mode
   (permission prompts on). Okkutsu never passes `--always-approve`.
+- **Reopening a conversation, 2.0.21** [mac, acceptance run of 14 Dec 2026]: `session/load` of a
+  conversation whose last process is still ending is refused with "Invalid request" (its own log:
+  the resume failed at "attach", `held_by_other_process`). Two seconds after Okkutsu closed the
+  conversation that was still so. Okkutsu asks again, a second apart, for up to ten seconds
+  after it closed a conversation itself, and only then starts a new one and says so. A
+  conversation Okkutsu did not just close is not waited for.
 - **Native Mode flags, 2.0.21** `-m/--model`, `--reasoning-effort`, `-r/--resume <id>`,
   `-c/--continue`, `-s/--session-id <id>` [mac]. A first message is the last argument.
 - **Images, Native Mode** Ctrl+V pastes a clipboard image; a dragged or pasted image file becomes
