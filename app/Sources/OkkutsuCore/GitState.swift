@@ -203,9 +203,10 @@ public enum Git {
     /// Runs a program and gives back how it ended and what it printed, or nil when it could not
     /// be started, printed more than `limit` bytes, or took longer than `timeout`. `path` is the
     /// PATH it runs with: the person's own, so that the tools they set up for git are found.
-    /// Blocks: call it off the main thread.
+    /// With `errors`, what it said on its error stream comes back in the same data (for telling
+    /// the person why git refused something). Blocks: call it off the main thread.
     public static func launch(_ program: String, in directory: String, _ arguments: [String], path: String = "/usr/bin:/bin",
-                              extra: [String: String] = [:], limit: Int = 8 << 20, timeout: TimeInterval = 8) -> Answer? {
+                              extra: [String: String] = [:], limit: Int = 8 << 20, timeout: TimeInterval = 8, errors: Bool = false) -> Answer? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: program)
         p.arguments = arguments
@@ -221,7 +222,7 @@ public enum Git {
         p.environment = env
         let out = Pipe()
         p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
+        if errors { p.standardError = out } else { p.standardError = FileHandle.nullDevice }
         p.standardInput = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
         // Read on another queue, so the time limit holds even when something the program
