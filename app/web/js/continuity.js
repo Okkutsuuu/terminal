@@ -8,7 +8,7 @@ import { ico, kbd } from './icons.js';
 import * as M from './switchmodel.js';
 import * as C from './continuitymodel.js';
 
-function center(p, W, H) {
+export function center(p, W, H) {
   const w = Math.min(W, innerWidth - 32), hh = Math.min(H, innerHeight - 76);
   Object.assign(p.style, { width: w + 'px', height: hh + 'px', left: Math.round((innerWidth - w) / 2) + 'px', top: Math.max(60, Math.min(126, Math.round((innerHeight - hh) / 2))) + 'px' });
 }
@@ -214,12 +214,21 @@ export function openContinuity(ctx = {}) {
 
 // ---------- the handoff sheet ----------
 /// `ctx`: { agent (what the host says about the destination), choice, cwd, from (session or
-/// null), fromName, onApprove(token), onPlain(), onSignIn() }. The approved text stays with the
+/// null), fromName, onApprove(token, draft), onPlain(), onSignIn() }. The approved text stays with the
 /// host: it is named by its token and never passes back through here. Returns the sheet's
 /// handle: { step(id, state), fail(result, { show, drop }), close(), alive(), stopped(), sending(waits) }.
+///
+/// A task's brief (ORCHESTRATION.md) is read and approved on the same sheet. Then `ctx.brief` is
+/// { id, title, canTrust, note } and `ctx.prepare()` asks the host for the brief; `ctx.onUnprepared(why)`
+/// is told when there is none, and `ctx.onClosed()` when the sheet goes away. The handle's
+/// `trust()` says whether the person asked not to be shown this agent's briefs again in this run.
 export function openHandoff(ctx) {
   const a = ctx.agent;
   const bill = M.billing(a);
+  const brief = ctx.brief || null;
+  let trust = false;
+  const goText = brief ? `Send to ${a.name}${bill.kind === 'api' ? ' (API-billed)' : ''}` : `Hand over to ${a.name}`;
+  const titleText = brief ? `Brief for ${brief.id}: ${a.name}` : `Hand over to ${a.name}`;
   let draft = null;
   let agreed = {};
   let busy = false;
@@ -235,11 +244,14 @@ export function openHandoff(ctx) {
   const status = h('div.why', { role: 'status' });
 
   function drawHead() {
-    return h('div.sw-head', {}, h('h2', {}, `Hand over to ${a.name}`),
+    const last = brief
+      ? [h('div.k', {}, 'Works in'), h('div.v', {}, draft && draft.where ? `${draft.where}${draft.branch ? `, a working copy of its own on the branch ${draft.branch}` : ", the project's own folder"}` : 'Its task\'s folder')]
+      : [h('div.k', {}, 'From'), h('div.v', {}, ctx.fromName ? `${ctx.fromName}. Its session stays open in its tab.` : 'No agent session. Only what Okkutsu knows about the project.')];
+    return h('div.sw-head', {}, h('h2', {}, titleText), brief ? h('div.sub', {}, brief.title) : null,
       h('div.kv', {},
         h('div.k', {}, 'Goes to'), h('div.v', {}, `${a.vendor}, through ${a.name} as it is signed in on this Mac. ${ctx.choice.mode === 'unified' ? 'It is sent as the first message of a conversation.' : `${a.name} is started with it as its first message.`}`),
         h('div.k', {}, 'Billing'), h('div.v', {}, h('b', {}, bill.word), bill.text ? `. ${bill.text}` : ''),
-        h('div.k', {}, 'From'), h('div.v', {}, ctx.fromName ? `${ctx.fromName}. Its session stays open in its tab.` : 'No agent session. Only what Okkutsu knows about the project.')));
+        ...last));
   }
 
   function drawRead() {
@@ -262,10 +274,15 @@ export function openHandoff(ctx) {
       body.append(box);
     }
     body.append(h('p.fixed', {}, draft.closing));
-    const go = h('button.pill.primary.keys', { onclick: () => approve() }, `Hand over to ${a.name}`, frag(kbd(['cmd', 'return'], true)));
+    const go = h('button.pill.primary.keys', { onclick: () => approve() }, goText, frag(kbd(['cmd', 'return'], true)));
     go.disabled = !src.ok;
     status.textContent = src.text;
-    foot.append(h('button.small-btn', { onclick: () => { closeIt(); ctx.onPlain(); } }, 'Start without a handoff'), h('div.grow'), status, go);
+    if (brief && brief.note) body.append(h('div.group', {}, h('div.gd', { role: 'status' }, brief.note)));
+    // A brief has no "start without": its task is the reason its agent starts at all.
+    const left = !brief ? h('button.small-btn', { onclick: () => { closeIt(); ctx.onPlain(); } }, 'Start without a handoff')
+      : brief.canTrust ? h('label.trust', {}, switchBtn(trust, `Do not show me ${a.name}'s briefs again in this run`, (on) => { trust = on; }), h('span', {}, `Do not ask again for ${a.name} in this run`))
+        : h('span.why.left', {}, 'API-billed: each brief is shown to you before it is sent.');
+    foot.append(left, h('div.grow'), status, go);
     foot.go = go;
     count();
   }
@@ -277,7 +294,7 @@ export function openHandoff(ctx) {
     const n = length();
     if (src.text) status.textContent = src.text;
     else status.textContent = n > draft.limit ? `Too long: about ${n.toLocaleString('en-US')} characters of ${draft.limit.toLocaleString('en-US')}.` : `About ${n.toLocaleString('en-US')} characters.`;
-    if (foot.go) { foot.go.disabled = !src.ok || n > draft.limit; foot.go.firstChild.textContent = `Hand over to ${a.name}`; }
+    if (foot.go) { foot.go.disabled = !src.ok || n > draft.limit; foot.go.firstChild.textContent = goText; }
   }
 
   async function approve() {
@@ -305,7 +322,7 @@ export function openHandoff(ctx) {
         agreed[check.ask] = true;
         status.textContent = check.text;
         foot.go.disabled = false;
-        foot.go.firstChild.textContent = 'Hand over anyway';
+        foot.go.firstChild.textContent = brief ? 'Send anyway' : 'Hand over anyway';
         return;
       }
       count();
@@ -315,7 +332,7 @@ export function openHandoff(ctx) {
     }
     running = true; stopAsked = false;
     drawProgress();
-    ctx.onApprove(draft.token);
+    ctx.onApprove(draft.token, draft);
   }
 
   function drawProgress() {
@@ -323,11 +340,12 @@ export function openHandoff(ctx) {
     foot.textContent = '';
     body.append(drawHead());
     const list = h('ol.steps', { 'aria-label': 'The switch, step by step' });
-    for (const [id, text] of C.steps(ctx.fromName, a.name, ctx.choice.mode)) {
+    for (const [id, text] of C.steps(ctx.fromName, a.name, ctx.choice.mode, !!brief)) {
       stepEls[id] = h('li', { 'data-state': id === 'rest' || id === 'git' ? 'done' : 'wait' }, h('span.mk', { 'aria-hidden': 'true' }), h('span', {}, text));
       list.append(stepEls[id]);
     }
-    body.append(h('div.group', {}, h('div.gt', {}, 'Switching'), h('div.gd', {}, 'Your workspace stays as it is until the new agent is ready.'), list));
+    body.append(h('div.group', {}, h('div.gt', {}, brief ? 'Starting' : 'Switching'),
+      h('div.gd', {}, brief ? `${a.name} starts in a tab of its own, in its task's folder.` : 'Your workspace stays as it is until the new agent is ready.'), list));
     status.textContent = '';
     // Until the text leaves, the switch can be stopped and nothing is sent.
     const stop = h('button.small-btn', { 'data-act': 'stop', onclick: () => { stopAsked = true; stop.disabled = true; status.textContent = 'Stopping…'; } }, 'Stop');
@@ -337,6 +355,7 @@ export function openHandoff(ctx) {
 
   const handle = {
     alive: () => open,
+    trust: () => trust,
     /// The person stopped the switch, with the button or by closing the sheet.
     stopped: () => stopAsked || !open,
     /// The text is leaving now. It cannot be taken back: what can still be stopped is the wait.
@@ -357,14 +376,18 @@ export function openHandoff(ctx) {
       onDrop = drop;
       for (const el of Object.values(stepEls)) if (el.getAttribute('data-state') === 'now') el.setAttribute('data-state', 'failed');
       status.textContent = '';
-      const err = h('div.group', {}, h('div.gt', {}, 'The switch did not go through'),
-        h('div.gd.err', { role: 'alert' }, `${result.error || `${a.name} could not be started.`} Your workspace is as it was${ctx.fromName ? `, and ${ctx.fromName} is untouched` : ''}.`));
+      const err = h('div.group', {}, h('div.gt', {}, brief ? `${brief.id}'s agent did not start` : 'The switch did not go through'),
+        h('div.gd.err', { role: 'alert' }, brief ? `${result.error || `${a.name} could not be started.`} The task waits for you in the Agents panel.`
+          : `${result.error || `${a.name} could not be started.`} Your workspace is as it was${ctx.fromName ? `, and ${ctx.fromName} is untouched` : ''}.`));
       body.append(err);
       foot.textContent = '';
-      const again = h('button.pill.primary', { onclick: () => { const d = onDrop; onDrop = null; if (d) d(); start(); } }, 'Try again');
-      foot.append(h('button.small-btn', { onclick: () => closeIt() }, 'Close'));
+      const shut = h('button.small-btn', { onclick: () => closeIt() }, 'Close');
+      foot.append(shut);
       if (show) foot.append(h('button.small-btn', { onclick: () => { onDrop = null; closeIt(); show(); } }, `Show ${a.name}'s terminal`));
       if (result.signIn && a.canSignIn) foot.append(h('button.small-btn', { onclick: () => { closeIt(); ctx.onSignIn(); } }, `Sign in with ${a.name}`));
+      // A task is tried again from its row, where its attempts are counted.
+      if (brief) { shut.focus(); return; }
+      const again = h('button.pill.primary', { onclick: () => { const d = onDrop; onDrop = null; if (d) d(); start(); } }, 'Try again');
       foot.append(h('div.grow'), again);
       again.focus();
     },
@@ -375,8 +398,9 @@ export function openHandoff(ctx) {
     const kept = draft ? draft.sections : [];
     draft = null; agreed = {}; busy = false;
     drawRead();
-    native('handoff.prepare', { from: ctx.from ? ctx.from.id : undefined, fromName: ctx.fromName || undefined,
-      fromMode: ctx.from && ctx.from.kind === 'unified' ? 'unified' : 'native', cwd: ctx.cwd, to: a.id }).then((d) => {
+    const asked = ctx.prepare ? ctx.prepare() : native('handoff.prepare', { from: ctx.from ? ctx.from.id : undefined, fromName: ctx.fromName || undefined,
+      fromMode: ctx.from && ctx.from.kind === 'unified' ? 'unified' : 'native', cwd: ctx.cwd, to: a.id });
+    asked.then((d) => {
       if (!open) return;
       // A part the person switched off stays off, whatever kind it is. Their words are kept
       // too, except in the parts Okkutsu reads fresh from the folder.
@@ -385,7 +409,10 @@ export function openHandoff(ctx) {
       drawRead();
       // The focus is not put on the button that sends: only a click on it, or Command Return, sends.
       setTimeout(() => { if (open && panel) panel.focus(); }, 0);
-    }, () => { if (open) status.textContent = 'The project could not be read.'; });
+    }, (e) => {
+      if (!open) return;
+      if (ctx.onUnprepared) { closeIt(); ctx.onUnprepared(e); } else status.textContent = 'The project could not be read.';
+    });
   }
 
   /// The agent handed over from may have finished, or started again, while the sheet is open.
@@ -400,13 +427,13 @@ export function openHandoff(ctx) {
 
   overlays.show('handoff', (close) => {
     closeIt = close;
-    const p = h('div.panel.handoff', { role: 'dialog', 'aria-label': `Hand over to ${a.name}`, tabindex: '-1' });
+    const p = h('div.panel.handoff', { role: 'dialog', 'aria-label': titleText, tabindex: '-1' });
     panel = p;
     center(p, 760, 700);
     p.append(h('button.ibtn.close', { 'aria-label': 'Close', onclick: close }, frag(ico('close'))), body, foot);
     p.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.metaKey && !e.isComposing) { e.preventDefault(); approve(); } });
     start();
     return p;
-  }, { onClose: () => { open = false; S.handoffRefresh = null; const d = onDrop; onDrop = null; if (d) d(); } });
+  }, { onClose: () => { open = false; S.handoffRefresh = null; const d = onDrop; onDrop = null; if (d) d(); if (ctx.onClosed) ctx.onClosed(); } });
   return handle;
 }

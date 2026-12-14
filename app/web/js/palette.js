@@ -12,7 +12,7 @@ const ICON = {
   'session.focusDown': 'focus', 'terminal.find': 'search', 'terminal.clear': 'clear', 'terminal.bigger': 'prompt',
   'terminal.smaller': 'prompt', 'terminal.actualSize': 'prompt', 'stage.toggle': 'stage', 'stage.float': 'float',
   'stage.openLink': 'external', 'stage.openInBrowser': 'window', 'workspace.new': 'plus', 'workspace.open': 'folder',
-  'workspace.close': 'close', 'settings': 'sliders', 'switch.open': 'swap', 'continuity.open': 'file',
+  'workspace.close': 'close', 'settings': 'sliders', 'switch.open': 'swap', 'continuity.open': 'file', 'agents.open': 'agents',
   'session.attachImage': 'attach',
 };
 const GROUPS = ['Sessions', 'Stage', 'Workspace'];

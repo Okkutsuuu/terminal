@@ -109,7 +109,9 @@ export function sessionLine(s, now = new Date()) {
 }
 
 /// The steps of a switch, in the order they happen, for the progress list.
-export function steps(fromName, toName, mode) {
+export function steps(fromName, toName, mode, brief = false) {
+  // A task's brief leaves no agent behind and compares no folder: it starts, is given, and its tab opens.
+  if (brief) return steps(fromName, toName, mode).filter(([id]) => ['start', 'send', 'open'].includes(id));
   return [
     ['rest', fromName ? `${fromName} is at rest` : 'No agent to wait for'],
     ['git', 'The state of the folder is recorded'],

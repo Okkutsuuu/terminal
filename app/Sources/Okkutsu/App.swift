@@ -918,7 +918,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         switch id {
         case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown", "session.attachImage",
-             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close", "continuity.open":
+             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close", "continuity.open", "agents.open":
             return inWorkspace && !overlay
         case "terminal.find", "terminal.clear":
             // These act on a terminal; a Unified conversation has neither.

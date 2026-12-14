@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRun, newTask, chain, problems, apply, schedule, parseReport, summary, statusLine, areaOf, task, tidy, LIMITS } from '../js/orchmodel.js';
+import { newRun, newTask, chain, problems, apply, schedule, parseReport, summary, statusLine, areaOf, task, tidy, add, edit, drop, spent, reportFile, MAX_TASKS, LIMITS } from '../js/orchmodel.js';
 
 const AGENTS = [{ id: 'claude' }, { id: 'codex' }, { id: 'grok' }];
 const pick = (role) => ({ agent: role === 'review' ? 'codex' : 'claude' });
@@ -304,7 +304,7 @@ test('a stored run is read back as known fields only, cut to size', () => {
     tasks: [{ id: 'T1', title: 'x'.repeat(999), area: '../../etc', status: 'hacked', attempts: 99, needs: ['T1', 'T7'], mode: 'weird', extra: 1 }, { id: 'nope' }] });
   assert.match(odd.id, /^r[0-9a-f]{6}$/);
   assert.equal(odd.state, 'draft');
-  assert.deepEqual(odd.limits, { agents: LIMITS.agents.max, attempts: LIMITS.attempts.min });
+  assert.deepEqual(odd.limits, { agents: LIMITS.agents.max, attempts: LIMITS.attempts.min, cost: null });
   assert.equal(odd.testCommand, 'a b');
   assert.equal(odd.tasks.length, 1);
   const t = odd.tasks[0];
@@ -322,4 +322,137 @@ test('the counts the bar shows', () => {
   assert.deepEqual([s.total, s.working, s.needs, s.done, s.stuck, s.areas], [5, 1, 0, 0, false, 1]);
   assert.equal(statusLine(run, task(run, 'T1')), 'Working, attempt 1 of 2');
   assert.equal(statusLine(run, task(run, 'T2')), 'Waiting for T1');
+});
+
+test('a draft can be changed task by task; a run under way cannot', () => {
+  let run = { ...newRun({ root: '/p', id: 'r00000a' }), testCommand: 'node test.js' };
+  run = add(run, { role: 'build', title: 'Build it', agent: 'claude' });
+  run = add(run, { role: 'review', title: 'Review it', agent: 'codex', needs: ['T1'], reviews: 'T1', area: 'with:T1' });
+  run = add(run, { role: 'other', title: 'Notes', agent: 'grok', needs: ['T1'], area: 'with:T1' });
+  assert.deepEqual(run.tasks.map((t) => [t.id, t.writes, t.area]), [['T1', true, 'own'], ['T2', false, 'with:T1'], ['T3', true, 'with:T1']]);
+  assert.deepEqual(problems(run, AGENTS), []);
+  // A role brings what goes with it: a plan changes nothing, so it reads the project's folder.
+  run = edit(run, 'T1', { role: 'plan' });
+  assert.equal(task(run, 'T1').writes, false);
+  assert.equal(task(run, 'T1').area, 'project');
+  assert.ok(problems(run, AGENTS).some((p) => /T1 has none/.test(p)));
+  run = edit(run, 'T1', { role: 'build', title: 'Build it well\u0007' });
+  assert.equal(task(run, 'T1').area, 'own');
+  assert.deepEqual(problems(run, AGENTS), []);
+  // A task that is no longer a review sends nothing back.
+  run = edit(run, 'T2', { role: 'test' });
+  assert.equal(task(run, 'T2').reviews, null);
+  // Taking a task out takes every mention of it out.
+  run = drop(run, 'T1');
+  assert.deepEqual(run.tasks.map((t) => [t.id, t.needs, t.area]), [['T2', [], 'own'], ['T3', [], 'own']]);
+  // No more than the most a run holds.
+  for (let i = 0; i < 20; i++) run = add(run, { title: 'x', agent: 'claude' });
+  assert.equal(run.tasks.length, MAX_TASKS);
+  // Once started, the list is fixed.
+  let going = apply({ ...newRun({ root: '/p' }), tasks: [newTask(newRun({ root: '/p' }), { title: 'a', agent: 'claude', role: 'plan' })] }, { type: 'start' });
+  assert.equal(going.state, 'going');
+  assert.equal(add(going, { title: 'b' }), going);
+  assert.equal(edit(going, 'T1', { title: 'c' }), going);
+  assert.equal(drop(going, 'T1'), going);
+});
+
+test('a start that failed after its brief left counts as an attempt; one that never left does not', () => {
+  let run = started();
+  run = apply(run, { type: 'picked', task: 'T1' });
+  run = apply(run, { type: 'startFailed', task: 'T1', why: 'Claude Code could not be started.' });
+  assert.equal(task(run, 'T1').attempts, 0);
+  assert.equal(task(run, 'T1').status, 'ask');
+  run = apply(run, { type: 'retry', task: 'T1' });
+  run = apply(run, { type: 'picked', task: 'T1' });
+  run = apply(run, { type: 'sending', task: 'T1' });
+  run = apply(run, { type: 'startFailed', task: 'T1', why: 'It stopped right after it started.', spent: true });
+  assert.equal(task(run, 'T1').attempts, 1);
+  run = apply(run, { type: 'retry', task: 'T1' });
+  run = apply(run, { type: 'picked', task: 'T1' });
+  run = apply(run, { type: 'startFailed', task: 'T1', spent: true });
+  assert.equal(task(run, 'T1').attempts, 2);
+  // The limit is two: nothing more is tried, by anyone.
+  assert.equal(apply(run, { type: 'retry', task: 'T1' }), run);
+});
+
+test('tests that gave no result are not called a failure, and a report found late is read', () => {
+  let run = started();
+  run = attempt(run, 'T1');
+  run = apply(run, { type: 'picked', task: 'T2' });
+  run = apply(run, { type: 'started', task: 'T2', session: 2 });
+  // Its session ended with no report; the person says it finished; the report turns up when git is asked.
+  run = apply(run, { type: 'silent', task: 'T2', how: 'exit' });
+  assert.equal(task(run, 'T2').status, 'ask');
+  assert.equal(task(run, 'T2').session, null);
+  run = apply(run, { type: 'decide', task: 'T2', as: 'finished' });
+  run = apply(run, { type: 'checked', task: 'T2', files: [{ path: 'calc.js' }], commits: 1, said: 'STATUS: blocked\nI need the key.' });
+  assert.equal(task(run, 'T2').result.said, 'STATUS: blocked\nI need the key.');
+  // The person's word stands over the late report's.
+  assert.equal(task(run, 'T2').result.status, 'finished');
+  assert.equal(task(run, 'T2').status, 'testing');
+  // The test tab was closed: no exit status, no verdict, no attempt used up.
+  run = apply(run, { type: 'tested', task: 'T2', command: 'node test.js', exit: null, seconds: 2 });
+  assert.equal(task(run, 'T2').status, 'ask');
+  assert.match(task(run, 'T2').why, /no result/);
+  assert.equal(task(run, 'T2').attempts, 1);
+});
+
+test('work that could not be put on its branch waits for the person; a silent turn keeps its session', () => {
+  let run = started();
+  run = attempt(run, 'T1');
+  run = apply(run, { type: 'picked', task: 'T2' });
+  run = apply(run, { type: 'started', task: 'T2', session: 2 });
+  run = apply(run, { type: 'silent', task: 'T2', how: 'turn', why: 'It ended its turn without a report.' });
+  assert.equal(task(run, 'T2').session, 2);
+  assert.equal(task(run, 'T2').why, 'It ended its turn without a report.');
+  // A report after all: read like any other.
+  run = apply(run, { type: 'reported', task: 'T2', said: 'STATUS: finished' });
+  assert.equal(task(run, 'T2').status, 'checking');
+  run = apply(run, { type: 'checked', task: 'T2', problem: 'The working copy is on another branch (main), so nothing was committed.' });
+  assert.equal(task(run, 'T2').status, 'ask');
+  assert.match(task(run, 'T2').why, /another branch/);
+  assert.equal(reportFile('T2'), 'OKKUTSU-REPORT-T2.md');
+});
+
+test('a task that waits for the person keeps its working copy; a reported cost that reaches the limit pauses the run', () => {
+  let run = { ...newRun({ root: '/p', id: 'r00000a' }), testCommand: '' };
+  run = add(run, { role: 'build', title: 'a', agent: 'grok', mode: 'unified' });
+  run = add(run, { role: 'other', title: 'b', agent: 'claude', needs: [], area: 'with:T1' });
+  // T2 shares T1's copy, so it must come after it to start as written.
+  assert.ok(problems(run, AGENTS).length);
+  run = edit(run, 'T2', { needs: ['T1', 'T1', 'T2'] });
+  assert.deepEqual(task(run, 'T2').needs, ['T1']);
+  run = add(run, { role: 'other', title: 'c', agent: 'claude' });
+  run = apply(run, { type: 'limits', agents: 4, attempts: 2, cost: 1.5 });
+  assert.equal(run.limits.cost, 1.5);
+  run = apply(run, { type: 'start' });
+  assert.deepEqual(schedule(run).start, ['T1', 'T3']);
+  run = apply(run, { type: 'picked', task: 'T1' });
+  run = apply(run, { type: 'started', task: 'T1', session: 1 });
+  run = apply(run, { type: 'usage', task: 'T1', usage: { used: 1000, size: 200000, cost: { amount: 0.4, currency: 'USD' } } });
+  assert.equal(run.state, 'going');
+  assert.deepEqual(spent(run), { amount: 0.4, currency: 'USD', any: true });
+  run = apply(run, { type: 'silent', task: 'T1', how: 'turn' });
+  // Nothing else enters T1's working copy while its work has not been looked at.
+  let odd = { ...run, tasks: run.tasks.map((t) => (t.id === 'T2' ? { ...t, status: 'ready' } : t)) };
+  assert.match(schedule(odd).waits.T2, /Waiting for T1 to leave its working copy/);
+  // The agent went on after the person answered it, and reports more cost: over the limit.
+  run = apply(run, { type: 'usage', task: 'T1', usage: { used: 9000, size: 200000, cost: { amount: 1.5, currency: 'USD' } } });
+  assert.equal(run.state, 'paused');
+  assert.match(run.log[run.log.length - 1].text, /reached this run's limit/);
+  assert.deepEqual(schedule(run).start, []);
+  // A limit that is no number is no limit.
+  assert.equal(apply(run, { type: 'limits', cost: 'abc' }).limits.cost, null);
+  assert.equal(spent(newRun({ root: '/p' })).any, false);
+});
+
+test('when only the interface started over, tasks whose sessions kept running carry on', () => {
+  let run = started();
+  run = apply(run, { type: 'picked', task: 'T1' });
+  run = apply(run, { type: 'started', task: 'T1', session: 7 });
+  const kept = apply(run, { type: 'interrupted', alive: [7] });
+  assert.equal(task(kept, 'T1').status, 'working');
+  assert.equal(kept.state, 'paused');
+  const lost = apply(run, { type: 'interrupted', alive: [] });
+  assert.equal(task(lost, 'T1').status, 'ask');
 });

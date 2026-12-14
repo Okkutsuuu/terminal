@@ -16,6 +16,7 @@ import { openSwitch, openOptions } from './switch.js';
 import { openContinuity, openHandoff } from './continuity.js';
 import { billing as billingOf } from './switchmodel.js';
 import { sameTree } from './continuitymodel.js';
+import * as Orch from './orchestration.js';
 import { prepareLeaving, mark as motionMark, forget, easeLayout, easingNow, shiftAppearance, still } from './motion.js';
 
 export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
@@ -40,7 +41,14 @@ export const ws = () => S.workspaces[S.current] || null;
 export const focused = () => { const w = ws(); return w ? sessions.get(w.focused) || null : null; };
 export const agentName = (id) => (S.agentsKnown.find((a) => a.id === id) || {}).name || id;
 
+/// A session a run started says which task it is for: "T2 · Claude Code", "T2 tests".
 export function label(s) {
+  if (s.testOf) return `${s.testOf} tests`;
+  if (s.task) return `${s.task} · ${plainLabel(s)}`;
+  return plainLabel(s);
+}
+
+function plainLabel(s) {
   if (s.presence.reporting && s.presence.agent) return s.presence.agent;
   if (s.kind === 'unified') return agentName(s.agent);
   if (s.program) return s.program;
@@ -165,6 +173,8 @@ function renderBar() {
   const right = h('div.right');
   const chip = stageChip();
   if (chip) right.append(chip);
+  const agents = Orch.barControl(w, () => command('agents.open'));
+  if (agents) right.append(agents);
   const toggle = h('button.toggle', { 'aria-pressed': String(S.stage.visible), 'aria-label': S.stage.visible ? 'Hide the Stage' : 'Show the Stage', onclick: () => command('stage.toggle') });
   toggle.append(frag(ico('stage')), h('span.label', {}, 'Stage'));
   const pal = h('button.palette-btn', { 'aria-label': 'Open the command palette', onclick: () => command('palette') });
@@ -529,6 +539,18 @@ function adopt(w, l) {
   return s;
 }
 
+/// A command the host started in a terminal of its own (a run's tests): it gets a tab, and
+/// takes nobody's place on screen.
+function adoptCommand(w, r, marks = {}) {
+  const s = makeSession(r.id, w.id, { shell: r.shell });
+  Object.assign(s, marks, { cwd: r.cwd });
+  w.ids.push(s.id);
+  if (!w.tree) { w.tree = L.leaf(s.id); w.focused = s.id; }
+  if (w === ws() && S.screen === 'workspace') { if (L.leaves(w.tree).includes(s.id)) renderNow(); else renderBar(); }
+  save();
+  return s;
+}
+
 /// The person clicked in a session or typed into it.
 function touched(s, click) {
   const w = ws();
@@ -779,13 +801,14 @@ async function runHandover(w, choice, cwd, token, sheet) {
     let answer = null;
     native('unified.prompt', { id: s.id, handoff: token }).then((v) => { answer = v || { ok: false, sent: false }; }, () => { answer = { ok: false, sent: false }; });
     const r = await until(() => answer, 120000, () => !sheet.stopped());
-    if (r === 'timeout' || r === 'cancelled') return { result: 'unconfirmed', handed: true, session: s };
+    if (r === 'timeout' || r === 'cancelled') return { result: 'unconfirmed', handed: true, spent: true, session: s };
     if (!r.ok) {
-      return { result: 'failed', session: s, signIn: !!r.signIn,
+      // `spent`: the text left this process for the agent, whatever the agent then made of it.
+      return { result: 'failed', session: s, signIn: !!r.signIn, spent: r.sent !== false,
         error: r.sent === false ? `${name} could not be given the handoff.` : r.signIn ? `${name} says its sign-in is no longer valid, and did not take the handoff.` : `${name} did not take the handoff.` };
     }
     sheet.step('send', 'done');
-    return { result: 'delivered', handed: true, session: s };
+    return { result: 'delivered', handed: true, spent: true, session: s };
   }
   // Native Mode: the agent is started with the text as its first message, so the text leaves
   // the moment it starts. It counts as up when its program is in front in its terminal, or
@@ -796,22 +819,32 @@ async function runHandover(w, choice, cwd, token, sheet) {
   if (!s) return { result: 'failed', error: `${name} could not be started.` };
   // Never called handed over when the agent was started without the text.
   if ((s.dropped || []).includes('prompt')) {
-    return { result: 'failed', session: s, terminal: true, error: `${name} was started without the handoff: a first message cannot be passed to it through your shell.` };
+    return { result: 'failed', session: s, terminal: true, spent: true, error: `${name} was started without the handoff: a first message cannot be passed to it through your shell.` };
   }
   const up = () => s.exited === null && !!(s.program || s.presence.reporting);
   const seen = await until(() => (s.exited !== null ? 'ended' : up() ? 'up' : null), 12000);
   if (seen === 'up') {
     await sleep(1500);
-    if (!up()) return { result: 'failed', session: s, terminal: true, error: `${name} stopped right after it started.` };
+    if (!up()) return { result: 'failed', session: s, terminal: true, spent: true, error: `${name} stopped right after it started.` };
     sheet.step('start', 'done');
     sheet.step('send', 'done');
-    return { result: 'started', handed: true, session: s };
+    return { result: 'started', handed: true, spent: true, session: s };
   }
-  if (s.exited !== null) return { result: 'failed', session: s, error: `${name}'s terminal ended as it started.` };
+  if (s.exited !== null) return { result: 'failed', session: s, spent: true, error: `${name}'s terminal ended as it started.` };
   // Its terminal is running, but its program has not been seen in front. It was started with
   // the text, so it is not ended and not called failed: it gets its tab, and the person looks.
-  return { result: 'unseen', handed: true, session: s };
+  return { result: 'unseen', handed: true, spent: true, session: s };
 }
+
+// What a run needs from here (orchestration.js): starting an agent with an approved text, giving
+// a session its tab, and ending one the person asked to end.
+Orch.init({
+  runHandover, attachHeld, dropHeld, adoptCommand, signIn: (agent) => signIn(agent),
+  notice: (text) => notice(text), say: (text) => { live.textContent = text; },
+  renderBar: () => { if (S.screen === 'workspace' && ws()) renderBar(); },
+  closeSession: (id) => { const s = sessions.get(id); if (!s) return; if (s.exited !== null) { removeSession(id); return; } s.closing = true; native('close', { id }); },
+  grid: (w) => estimateGrid(w.tree, w.focused),
+});
 
 /// Return to an earlier agent session through the agent's own resume.
 function returnToSession(rec, how) {
@@ -1220,6 +1253,7 @@ export function command(id, args) {
     case 'terminal.clear': if (focused()) focused().view.clear(); break;
     case 'switch.open': openSwitcher(args || {}); break;
     case 'continuity.open': if (inWs) openContext(); break;
+    case 'agents.open': if (inWs) { if (overlays.kind === 'agents') overlays.close(); else Orch.open(w); } break;
     case 'terminal.bigger': setSetting('terminal.fontSize', Math.min(32, S.settings['terminal.fontSize'] + 1)); break;
     case 'terminal.smaller': setSetting('terminal.fontSize', Math.max(9, S.settings['terminal.fontSize'] - 1)); break;
     case 'terminal.actualSize': setSetting('terminal.fontSize', 14); break;
@@ -1381,6 +1415,7 @@ window.okk = {
     const s = sessions.get(id);
     if (!s) return;
     s.exited = code;
+    Orch.sessionExited(s);
     // The host removed the pictures it had saved for this session when the session ended.
     if (s.saved || s.savedNote) { s.saved = []; s.savedNote = ''; drawSaved(s); }
     // A sign-in that ended may have changed what the agent says about itself.
@@ -1401,6 +1436,8 @@ window.okk = {
     }
     if (S.screen === 'workspace' && ws() && ws().ids.includes(id)) renderBar(); else if (S.screen === 'launchpad') render();
     if (p.state === 'working' && was.state !== 'working') together(s);
+    // A task's agent ended its turn: its report is looked for.
+    if (s.task && was.state === 'working' && (p.state === 'idle' || p.state === 'done')) Orch.sessionRested(s);
     if (S.handoffRefresh) S.handoffRefresh();
     uiState();
   },
@@ -1436,9 +1473,20 @@ window.okk = {
   },
   /// Changes to Unified conversations, each with its number in that conversation.
   unified(list) {
-    for (const { id, seq, e } of list) { const s = sessions.get(id); if (s && s.kind === 'unified') s.view.event(seq, e); }
+    for (const { id, seq, e } of list) {
+      const s = sessions.get(id);
+      if (!s || s.kind !== 'unified') continue;
+      const before = s.view.state.phase;
+      s.view.event(seq, e);
+      if (!s.task) continue;
+      if (e && e.op === 'usage') Orch.usage(s);
+      if (before === 'working' && s.view.state.phase === 'ready') Orch.sessionRested(s);
+    }
     if (S.handoffRefresh && list.some((x) => x.e && x.e.op === 'state')) S.handoffRefresh();
   },
+  /// Something happened to a run's task that nobody here asked about: its agent wrote its
+  /// report, or its tests ended.
+  orch(e) { Orch.pushed(e || {}); },
   settings(all) { applySettings(all); },
   a11y(f) {
     S.a11y = f;

@@ -36,7 +36,7 @@ final class Menus: NSObject, NSMenuItemValidation {
             item("Quit \(app)", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp),
         ]))
         main.addItem(submenu("Shell", [
-            command("session.new"), command("switch.open", "Switch Agent or Model…"), command("continuity.open", "Project Context…"),
+            command("session.new"), command("switch.open", "Switch Agent or Model…"), command("continuity.open", "Project Context…"), command("agents.open", "Agents…"),
             .separator(), command("workspace.new"), command("workspace.open", "Open Folder…"),
             .separator(), command("session.close"), command("workspace.close"),
         ]))

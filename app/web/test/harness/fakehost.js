@@ -19,6 +19,10 @@
     // The Stage's profiles, and the one in use.
     profiles: [{ id: 'main', name: 'Main' }], profile: 'main',
     a11y: { reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false },
+    // Runs of several agents: what is kept per project, what an agent "wrote" as its report
+    // (by task), what git "says" each task changed, how the tests end (in order; 0 when none
+    // is left), and whether a working copy's changes fit.
+    orch: {}, plain: false, reports: {}, changedBy: {}, outside: {}, testExits: [], testsHang: false, merge: 'clean',
     echo: true, nextID: 1, sessions: {}, log: [], acked: {}, sent: {}, settings: { ...C.settings },
     ...JSON.parse(sessionStorage.getItem('okk-host') || '{}'),
   };
@@ -119,6 +123,53 @@
     }
   };
 
+  // ----- Runs of several agents: a small stand-in for OrchestrationHost -----
+  const book = (root) => (H.orch[root] = H.orch[root] || { run: null, areas: [], starts: {}, marks: {}, testCommand: '' });
+  const ownerOf = (run, id, seen = []) => {
+    const t = run.tasks.find((x) => x.id === id);
+    if (!t || !run.git || seen.includes(id)) return null;
+    if (t.area === 'own') return t.id;
+    const m = /^with:(T\d+)$/.exec(t.area || '');
+    return m ? ownerOf(run, m[1], [...seen, id]) : null;
+  };
+  const named = (m) => {
+    const k = book(m.root);
+    const t = k.run && k.run.tasks.find((x) => x.id === m.task);
+    if (!t) throw new Error("That task is not in this project's run.");
+    return { k, run: k.run, t };
+  };
+  const placeOf = (k, run, id, root) => { const o = ownerOf(run, id); const a = o && k.areas.find((x) => x.run === run.id && x.task === o); return a ? a.real : root; };
+  /// Why a brief's agent may not start: the limits the interface cannot lift.
+  const refusal = (token) => {
+    const d = H.handoffs[token];
+    if (!d || !d.brief) return null;
+    const k = book(d.brief.root);
+    if (!k.run || k.run.id !== d.brief.run) return "That task is no longer in this project's run.";
+    if (k.run.state !== 'going') return 'This run is not going, so nothing is started.';
+    const most = Math.min(k.run.limits.attempts, 5);
+    return (k.starts[d.brief.task] || 0) >= most ? `${d.brief.task} has been started ${most} ${most === 1 ? 'time' : 'times'}, which is this run's limit for a task.` : null;
+  };
+  const briefStarted = (token, id) => {
+    const d = H.handoffs[token];
+    if (!d || !d.brief) return;
+    const k = book(d.brief.root);
+    k.starts[d.brief.task] = (k.starts[d.brief.task] || 0) + 1;
+    H.sessions[id].task = { ...d.brief };
+  };
+  /// As the host's watcher does when a task's agent has written its report file.
+  H.agentReports = (task, said) => {
+    const hit = Object.values(H.sessions).find((x) => x.task && x.task.task === task);
+    if (hit) window.okk.orch({ root: hit.task.root, run: hit.task.run, task, kind: 'report', said });
+  };
+  /// A task's tests end, as the host says it once their terminal has ended.
+  H.endTest = (id, exit) => {
+    const ss = H.sessions[id];
+    if (!ss || !ss.test) return;
+    delete H.sessions[id];
+    window.okk.exit(id, exit === null ? -15 : exit);
+    window.okk.orch({ ...ss.test, kind: 'tested', exit, seconds: 1 });
+  };
+
   // ----- Pictures: a small stand-in for ImageHost -----
   const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   /// What the host answers when a session is given files or a picture: see ImageHost.give.
@@ -205,8 +256,11 @@
         if (m.handoff) {
           // Named by its token: the text is the one this host kept. The answer comes when the
           // agent has taken the message or refused it. `takeAs` lets a test choose which.
+          const brief = (H.handoffs[m.handoff] || {}).brief;
+          if (brief && (!t || t.cwd !== brief.folder || refusal(m.handoff))) return { ok: false, sent: false };
           const text = t && t.phase === 'ready' ? take(m.handoff, t.agent) : null;
           if (!text) return { ok: false, sent: false };
+          briefStarted(m.handoff, m.id);
           const how = H.takeAs || 'ok';
           if (how === 'never') { putItem(t, { kind: 'user', id: 'i' + (++t.n), text }); setPhase(t, 'working'); return new Promise(() => {}); }
           if (how === 'refuse' || how === 'signIn') {
@@ -267,12 +321,18 @@
         // stands for a shell the text cannot be passed through.
         let prompt = null;
         if (m.handoff) {
+          // A run's brief may be refused by the run's limits, and its agent starts in its task's folder.
+          const no = refusal(m.handoff);
+          if (no) throw new Error(no);
+          const brief = (H.handoffs[m.handoff] || {}).brief;
+          if (brief) m = { ...m, cwd: brief.folder };
           prompt = take(m.handoff, m.agent);
           if (!prompt) throw new Error('This handoff is no longer open.');
         }
         const id = H.nextID++;
         const dropped = prompt && H.noFirst ? ['prompt'] : [];
         H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: dropped.length ? null : prompt };
+        if (m.handoff) briefStarted(m.handoff, id);
         setTimeout(() => H.output(id, `you@mac ${m.cwd || '~'} % `), 0);
         const out = { id, shell: 'zsh', cwd: m.cwd, dropped };
         if (m.agent) {
@@ -295,7 +355,10 @@
       case 'images.list': return { list: Object.values(H.pictures).filter((p) => p.session === m.id).map((p) => ({ id: p.id, name: p.name, thumb: p.thumb, ...(p.file ? { file: true } : {}) })) };
       case 'resize': if (H.sessions[m.id]) Object.assign(H.sessions[m.id], { cols: m.cols, rows: m.rows }); return null;
       case 'info': return { running: !!(H.talks[m.id] && H.talks[m.id].phase === 'working'), cwd: (H.sessions[m.id] || {}).cwd || '/Users/you' };
-      case 'close': delete H.sessions[m.id]; delete H.talks[m.id]; for (const p of Object.values(H.pictures)) if (p.session === m.id) delete H.pictures[p.id]; setTimeout(() => window.okk.exit(m.id, 0), 0); return null;
+      case 'close':
+        // A test's terminal that is closed gives no result.
+        if (H.sessions[m.id] && H.sessions[m.id].test) { const id = m.id; setTimeout(() => H.endTest(id, null), 0); return null; }
+        delete H.sessions[m.id]; delete H.talks[m.id]; for (const p of Object.values(H.pictures)) if (p.session === m.id) delete H.pictures[p.id]; setTimeout(() => window.okk.exit(m.id, 0), 0); return null;
       case 'settings.set': H.settings[m.key] = m.value; return { ok: true, settings: H.settings };
       case 'settings.reset': H.settings[m.key] = C.settings[m.key]; return { settings: H.settings };
       case 'history': case 'project.opened': return { recents: H.recents, resumables: [] };
@@ -390,6 +453,99 @@
             outcome: ok ? m.result : (m.error || 'not handed over'), check });
         }
         return H.doneNever ? new Promise(() => {}) : { changed, check, compared: true, saved: true };
+      }
+      case 'orch.get': {
+        const root = m.cwd || '/Users/you';
+        const k = book(root);
+        const working = (a) => Object.values(H.sessions).some((x) => x.task && x.cwd === a.real);
+        return { root, git: !H.plain, noAnswer: false, changes: H.plain ? 0 : H.git.count, ...(H.plain ? {} : { branch: H.git.branch, head: H.git.head }),
+          areas: k.areas.map((a) => ({ run: a.run, task: a.task, path: a.path, branch: a.branch, base: 'abc123def456', there: a.there, working: working(a), commits: a.commits, integrated: !!a.integrated })),
+          testCommand: k.testCommand, limits: { agents: 4, attempts: 5, tasks: 12 }, ...(k.run ? { run: JSON.parse(JSON.stringify(k.run)), starts: { ...k.starts } } : {}) };
+      }
+      case 'orch.save': {
+        const k = book(m.root);
+        if (m.run) { if (!k.run || k.run.id !== m.run.id) k.starts = {}; k.run = JSON.parse(JSON.stringify(m.run)); k.testCommand = m.run.testCommand || k.testCommand; } else k.run = null;
+        return { kept: true, saved: !H.diskFull };
+      }
+      case 'orch.brief': {
+        const { k, run, t } = named(m);
+        if (t.status !== 'brief') throw new Error('That task is not waiting to start.');
+        if (run.state !== 'going') throw new Error('This run is not going, so nothing is started.');
+        if (H.briefFails) throw new Error(H.briefFails);
+        const owner = ownerOf(run, t.id);
+        let a = owner && k.areas.find((x) => x.run === run.id && x.task === owner), made = false;
+        if (owner && !a) {
+          const tail = `api-1a2b3c4d/${run.id}-${owner.toLowerCase()}`;
+          a = { run: run.id, task: owner, real: `/Users/you/.okkutsu/worktrees/${tail}`, path: `~/.okkutsu/worktrees/${tail}`, branch: `okkutsu/${run.id}/${owner.toLowerCase()}`, there: true, commits: 0, integrated: false };
+          k.areas.push(a); made = true;
+        }
+        const folder = a ? a.real : m.root;
+        const sections = [{ id: 'task', title: 'Your task', kind: 'ask', on: true, text: `${t.id}: ${t.title}${t.cause ? `\nYour last attempt was sent back: ${t.cause.kind}.` : ''}` },
+          { id: 'place', title: 'Where you work', kind: 'checked', on: true, text: a ? `A working copy of your own, on the branch ${a.branch}.` : "The project's own folder." },
+          { id: 'report', title: 'When you stop', kind: 'ask', on: true, text: `Write a file named OKKUTSU-REPORT-${t.id}.md at the top of this folder. Its first line is STATUS: finished or STATUS: blocked.` }];
+        const token = 'tok' + (H.nextID++);
+        const d = H.handoffs[token] = { root: m.root, from: undefined, to: t.agent, intro: 'You are one of several coding agents on this project. Okkutsu Terminal put this brief together.',
+          closing: 'Do only this task.', sections, brief: { root: m.root, run: run.id, task: t.id, folder } };
+        return { token, intro: d.intro, closing: d.closing, removed: 0, folder, sections: JSON.parse(JSON.stringify(sections)), git: H.git, noAnswer: false, state: 'none', kept: true,
+          limit: H.limit || 48000, partLimit: H.limit || 48000, task: t.id, where: a ? a.path : '~/api', made, ...(a ? { branch: a.branch } : {}) };
+      }
+      case 'orch.report': {
+        named(m);
+        const said = H.reports[m.task];
+        delete H.reports[m.task];
+        return { found: said !== undefined, said: said || '' };
+      }
+      case 'orch.check': {
+        const { k, run, t } = named(m);
+        if (H.checkProblem) return { compared: false, files: [], commits: 0, outside: [], problem: H.checkProblem };
+        const late = H.reports[m.task];
+        delete H.reports[m.task];
+        const owner = ownerOf(run, t.id);
+        const a = owner && k.areas.find((x) => x.run === run.id && x.task === owner);
+        const files = a ? (H.changedBy[t.id] || (t.writes ? [{ path: 'src/calc.js', added: 3, deleted: 1 }] : [])) : [];
+        if (a && files.length) a.commits++;
+        return { compared: !H.plain, files, commits: a ? a.commits : 0, outside: H.outside[t.id] || [], ...(late !== undefined ? { late } : {}) };
+      }
+      case 'orch.test': {
+        const { k, run, t } = named(m);
+        if (t.status !== 'testing' || !run.testCommand) throw new Error('That task is not waiting for its tests.');
+        const id = H.nextID++;
+        const cwd = placeOf(k, run, t.id, m.root);
+        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd, test: { root: m.root, run: run.id, task: t.id, command: run.testCommand } };
+        setTimeout(() => H.output(id, `$ ${run.testCommand}\r\n`), 0);
+        if (!H.testsHang) { const exit = H.testExits.length ? H.testExits.shift() : 0; setTimeout(() => H.endTest(id, exit), 40); }
+        return { id, shell: 'zsh', cwd, command: run.testCommand };
+      }
+      case 'orch.review': {
+        const a = book(m.root).areas.find((x) => x.run === m.run && x.task === m.task);
+        if (!a) throw new Error('That working copy is not known.');
+        H.seen = 'seen' + (H.nextID++);
+        const files = a.commits ? [{ path: 'src/calc.js', added: 3, deleted: 1 }, { path: 'test/calc.test.js', added: 12, deleted: 0 }] : [];
+        return { run: a.run, task: a.task, branch: a.branch, base: 'abc123def456', tip: 'fed456cba321', head: H.git.head, there: a.there, path: a.path, integrated: !!a.integrated,
+          files, count: files.length, commits: a.commits, onto: H.git.branch, ignored: a.there ? 1 : 0, seen: H.seen,
+          diff: files.length ? 'diff --git a/src/calc.js b/src/calc.js\n--- a/src/calc.js\n+++ b/src/calc.js\n@@ -1,2 +1,4 @@\n const add = (a, b) => a + b;\n-const old = 1;\n+const divide = (a, b) => a / b;\n+<img src=x onerror="window.__pwned = 1">' : '',
+          merge: H.merge, ...(H.merge === 'conflicts' ? { conflicts: ['src/calc.js'] } : {}),
+          ...(H.merge === 'programs' ? { why: `This repository names a merge program of its own (sneaky). Okkutsu does not run it. Merge ${a.branch} yourself.` } : {}) };
+      }
+      case 'orch.integrate': {
+        const a = book(m.root).areas.find((x) => x.commits && !x.integrated);
+        if (!m.seen || m.seen !== H.seen || !a) return { ok: false, why: 'Look at the changes again first: what you saw is no longer what is there.' };
+        H.seen = null;
+        if (H.merge !== 'clean') return { ok: false, why: 'Nothing was brought in.' };
+        a.integrated = true;
+        H.staged = (H.staged || []).concat(a.branch);
+        return { ok: true, saved: true };
+      }
+      case 'orch.remove': {
+        const k = book(m.root);
+        const a = k.areas.find((x) => x.run === m.run && x.task === m.task);
+        if (!a) throw new Error('That working copy is not known.');
+        if (Object.values(H.sessions).some((x) => x.cwd === a.real)) return { ok: false, why: 'A session is still open in this copy. Close it first.' };
+        a.there = false;
+        if (!m.branch) return { ok: true, folderGone: true, branchGone: false };
+        if (a.commits && !a.integrated && !m.lose) return { ok: false, confirm: true, files: 2, commits: a.commits, folderGone: true, branchGone: false };
+        k.areas = k.areas.filter((x) => x !== a);
+        return { ok: true, folderGone: true, branchGone: true };
       }
       case 'stage.cover': return { snapshot: (m.on && H.coverPicture) || null };
       // Stage profiles, with the same rules as the app's own store (AppState.swift).

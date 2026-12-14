@@ -563,5 +563,56 @@ ol.steps li[data-state="failed"] .mk { box-shadow: inset 0 0 0 1.5px var(--text)
 .row2 { display: flex; align-items: center; gap: 8px; }
 .row2 .small-btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; }
 
+/* ---------- the Agents panel (ORCHESTRATION.md) ---------- */
+/* A run's tasks and working copies are rows divided by a hairline, like the parts of a handoff.
+   Each row's second line starts under its text, whatever marks stand before it. */
+.agents-panel .sw-foot { gap: 8px; }
+.agents-panel .sw-foot .why { max-width: 420px; }
+.agents-panel .row2.gap { margin-top: 12px; }
+.otask { --ind: 44px; margin-top: 10px; padding-top: 8px; box-shadow: inset 0 1px 0 var(--line); }
+.otask.live { --ind: 70px; }
+.ohead { display: flex; align-items: center; gap: 10px; min-height: 38px; }
+.ohead .text-field { flex: 1; min-width: 0; }
+.tid { flex: none; width: 34px; height: 22px; border-radius: 7px; background: var(--tonal); font-family: var(--mono); font-size: calc(12px * var(--ts)); color: var(--text2); display: inline-flex; align-items: center; justify-content: center; }
+.pres { flex: none; width: 16px; height: 16px; display: flex; }
+.otext { flex: 1; min-width: 0; }
+.ot { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-user-select: text; user-select: text; }
+.os { font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text2); white-space: normal; overflow-wrap: anywhere; }
+.oacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px var(--ind); }
+.otask > .fold { margin-left: calc(var(--ind) - 8px); }
+.obody { margin: 2px 0 10px var(--ind); }
+.group > .obody { margin-left: 0; }
+.obody .kv { grid-template-columns: 150px 1fr; margin-top: 4px; }
+.obody .kv .changes { margin-top: 0; }
+.obody .kv .gd { display: block; font-size: calc(13px * var(--ts)); color: var(--text2); }
+.obody .kv .pre { white-space: pre-wrap; }
+.agents-panel .chg code { width: auto; min-width: 9ch; }
+.orow2 { display: grid; grid-template-columns: 150px 1fr; gap: 8px 16px; align-items: start; margin-top: 10px; font-size: calc(13.5px * var(--ts)); }
+.orow2 .k { color: var(--text2); padding-top: 9px; white-space: normal; }
+.orow2 .v { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 38px; }
+.orow2 .v .select { flex: 0 1 230px; min-width: 0; }
+.orow2 .v .seg { flex: none; }
+.orow2 .v textarea.notes { margin-top: 0; }
+.orow2 .plain { flex: 1 1 100%; font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text2); white-space: normal; }
+.orow2 .plain:empty { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .chipname { font-family: var(--mono); font-size: calc(12px * var(--ts)); }
+.chips .chipname[aria-pressed="true"] { background: var(--inv); color: var(--inv-text); }
+.oask { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); white-space: normal; }
+.oask > span { flex: 1 1 260px; }
+.oask .text-field { flex: 1 1 100%; height: 34px; }
+.small-btn.strong { background: var(--inv); color: var(--inv-text); }
+.small-btn.strong:hover { background: var(--inv); filter: brightness(1.12); }
+.small-btn:disabled { opacity: 0.5; cursor: default; }
+.olog { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); -webkit-user-select: text; user-select: text; }
+.olog > div { display: flex; gap: 12px; }
+.olog .at { flex: none; width: 112px; color: var(--text2); }
+.olog span:last-child { white-space: normal; }
+.text-field.wide { width: 100%; margin-top: 8px; }
+.text-field.mono { font-family: var(--mono); font-size: calc(13px * var(--ts)); }
+.text-field.short { width: 120px; }
+.why.left { text-align: left; }
+label.trust { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--ts)); color: var(--text2); white-space: normal; }
+
 /* ---------- accessibility ---------- */
 :root[data-contrast="more"] { --text2: var(--text); --line: var(--line2); }

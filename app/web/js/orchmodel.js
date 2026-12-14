@@ -13,6 +13,9 @@ export const MAX_TASKS = 12;
 const HOLDING = ['brief', 'starting', 'working'];
 /// A task that is in its working area: nothing else may be there.
 const IN_AREA = ['brief', 'starting', 'working', 'checking', 'testing'];
+/// A task whose working area nothing else may enter: it is there, or what it left there has
+/// not been looked at yet and waits for the person's word.
+const KEEPS_AREA = [...IN_AREA, 'ask'];
 /// A task that waits for the person.
 const NEEDS = ['brief', 'ask'];
 
@@ -28,7 +31,7 @@ export function newRun({ root, name = '', git = true, id = null } = {}) {
   const rid = id || 'r' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
   return {
     version: 1, id: rid, root, name: one(name, 80), git: !!git, state: 'draft', created: Date.now(),
-    limits: { agents: LIMITS.agents.def, attempts: LIMITS.attempts.def },
+    limits: { agents: LIMITS.agents.def, attempts: LIMITS.attempts.def, cost: null },
     askEach: true, trusted: [], testCommand: '', tasks: [], log: [],
   };
 }
@@ -60,6 +63,39 @@ export function chain(run, objective, pick = () => ({})) {
 }
 
 export const task = (run, id) => run.tasks.find((t) => t.id === id) || null;
+
+/// Changing a run that has not started. Each gives back the run; a run that is under way is not changed.
+export function add(run, fields = {}) {
+  if (run.state !== 'draft' || run.tasks.length >= MAX_TASKS) return run;
+  return { ...run, tasks: [...run.tasks, newTask(run, fields)] };
+}
+
+export function edit(run, id, fields) {
+  if (run.state !== 'draft') return run;
+  const keep = ['title', 'requirements', 'criteria', 'role', 'needs', 'agent', 'mode', 'model', 'effort', 'writes', 'area', 'tests', 'reviews'];
+  return { ...run, tasks: run.tasks.map((t) => {
+    if (t.id !== id) return t;
+    const next = { ...t };
+    for (const k of keep) if (k in fields) next[k] = fields[k];
+    next.title = one(next.title, 200); next.requirements = many(next.requirements, 4000); next.criteria = many(next.criteria, 2000);
+    next.needs = [...new Set(next.needs || [])].filter((n) => n !== id);
+    // A role sets what goes with it, unless the same change says otherwise.
+    if ('role' in fields && !('writes' in fields)) next.writes = !['plan', 'review', 'verify'].includes(fields.role);
+    if (('role' in fields || 'writes' in fields) && !('area' in fields) && run.git) {
+      if (next.writes && next.area === 'project') next.area = 'own';
+      if (!next.writes && next.area === 'own') next.area = 'project';
+    }
+    if (next.role !== 'review') next.reviews = null;
+    return next;
+  }) };
+}
+
+/// Takes a task out, and with it every mention of it in the others.
+export function drop(run, id) {
+  if (run.state !== 'draft') return run;
+  return { ...run, tasks: run.tasks.filter((t) => t.id !== id).map((t) => ({ ...t, needs: t.needs.filter((n) => n !== id),
+    reviews: t.reviews === id ? null : t.reviews, area: t.area === `with:${id}` ? (t.writes ? 'own' : 'project') : t.area })) };
+}
 
 /// The task whose working copy a task works in, or 'project' for the project's own folder.
 export function areaOf(run, t, seen = []) {
@@ -150,11 +186,18 @@ function conclude(run, id) {
   if (r.status === 'blocked') {
     return { ...change(run, id, () => ({ status: 'ask', why: 'The agent says it is blocked.' })), log: log(run, `${id}: the agent says it is blocked.`) };
   }
+  if (t.tests && r.test && !Number.isInteger(r.test.exit)) {
+    // Ended from outside, or never started: there is no result, so it is not called a failure.
+    return { ...change(run, id, () => ({ status: 'ask', why: 'The tests did not run to their end, so there is no result.' })), log: log(run, `${id}: the tests gave no result.`) };
+  }
   if (t.tests && r.test && r.test.exit !== 0) {
     return again(run, id, { kind: 'tests', command: r.test.command, exit: r.test.exit }, `the tests failed (exit status ${r.test.exit})`);
   }
   if (t.role === 'review' && t.reviews) {
-    if (r.verdict === 'approve') return { ...change(run, id, () => ({ status: 'done', why: '' })), log: log(run, `${id} approved ${t.reviews}'s work.`) };
+    if (r.verdict === 'approve') {
+      // A verdict the person gave in the review's place is said as theirs.
+      return { ...change(run, id, () => ({ status: 'done', why: r.decided ? 'Approved by you.' : '' })), log: log(run, r.decided ? `You approved ${t.reviews}'s work in ${id}'s place.` : `${id} approved ${t.reviews}'s work.`) };
+    }
     if (r.verdict === 'changes') return sendBack(run, t);
     return { ...change(run, id, () => ({ status: 'ask', why: 'The review gave no clear verdict.' })), log: log(run, `${id} gave no clear verdict.`) };
   }
@@ -199,7 +242,8 @@ export function apply(run, e) {
       out = { ...run, state: 'going', log: log(run, 'Scheduling goes on.') };
       break;
     case 'limits':
-      out = { ...run, limits: { agents: clamp(e.agents, { ...LIMITS.agents, def: run.limits.agents }), attempts: clamp(e.attempts, { ...LIMITS.attempts, def: run.limits.attempts }) } };
+      out = { ...run, limits: { agents: clamp(e.agents, { ...LIMITS.agents, def: run.limits.agents }), attempts: clamp(e.attempts, { ...LIMITS.attempts, def: run.limits.attempts }),
+        cost: 'cost' in e ? amount(e.cost) : run.limits.cost } };
       break;
     case 'picked':
       if (!on('ready') || run.state !== 'going') return run;
@@ -224,14 +268,23 @@ export function apply(run, e) {
         result: { started: e.at || Date.now() } })), log: log(run, `${t.id} started: attempt ${t.attempts + 1} of ${run.limits.attempts}.`) };
       break;
     case 'startFailed':
+      // `spent`: a session was started with the brief before it failed, so the start counts.
       if (!on('brief', 'starting')) return run;
-      out = { ...change(run, t.id, () => ({ status: 'ask', why: one(e.why, 300) || 'Its agent could not be started.', session: null })),
+      out = { ...change(run, t.id, (x) => ({ status: 'ask', why: one(e.why, 300) || 'Its agent could not be started.', session: null, attempts: x.attempts + (e.spent ? 1 : 0) })),
         log: log(run, `${t.id} could not start: ${one(e.why, 200) || 'its agent could not be started'}.`) };
       break;
-    case 'usage':
-      if (!on('working')) return run;
-      out = change(run, t.id, (x) => ({ result: { ...x.result, usage: e.usage } }));
+    case 'usage': {
+      // What a conversation's agent reports about itself. A cost that reaches the run's limit
+      // pauses scheduling; nothing that is working is ended.
+      if (!on('working', 'ask')) return run;
+      const u = e.usage || {};
+      const cost = u.cost && Number.isFinite(Number(u.cost.amount)) ? { amount: Number(u.cost.amount), currency: one(u.cost.currency, 8) } : null;
+      out = change(run, t.id, (x) => ({ result: { ...x.result, usage: { used: Number(u.used) || 0, size: Number(u.size) || 0, cost } } }));
+      if (out.state === 'going' && out.limits.cost !== null && spent(out).amount >= out.limits.cost) {
+        out = { ...out, state: 'paused', log: log(out, `The cost the agents report has reached this run's limit (${out.limits.cost}). Scheduling is paused.`) };
+      }
       break;
+    }
     case 'reported': {
       if (!on('working', 'ask')) return run;
       const read = parseReport(e.said || '');
@@ -243,24 +296,33 @@ export function apply(run, e) {
       // Its session ended, or its turn did, and there is no report: the person says what that means.
       if (!on('working')) return run;
       out = { ...change(run, t.id, (x) => ({ status: 'ask', session: e.how === 'exit' ? null : x.session,
-        why: e.how === 'exit' ? 'Its session ended without a report.' : 'It stopped without a report. It may be waiting for you in its conversation.' })),
+        why: one(e.why, 300) || (e.how === 'exit' ? 'Its session ended without a report.' : 'It stopped without a report. It may be waiting for you in its conversation.') })),
         log: log(run, `${t.id} stopped without a report.`) };
       break;
-    case 'checked':
+    case 'checked': {
       if (!on('checking')) return run;
-      out = change(run, t.id, (x) => ({ result: { ...x.result, files: (e.files || []).slice(0, 200), commits: e.commits || 0, outside: (e.outside || []).slice(0, 50), compared: e.compared !== false } }));
-      if (t.tests && run.testCommand) out = change(out, t.id, () => ({ status: 'testing' }));
+      // A report that was found only now (written late) is read like any other.
+      const late = e.said && !(t.result && t.result.said) ? parseReport(e.said) : null;
+      out = change(run, t.id, (x) => ({ result: { ...x.result, files: (e.files || []).slice(0, 200), commits: e.commits || 0, outside: (e.outside || []).slice(0, 50), compared: e.compared !== false,
+        ...(late ? { said: many(e.said, 8000), verdict: late.verdict, status: x.result && x.result.decided ? x.result.status : late.status } : {}) } }));
+      if (e.problem) {
+        // Its work could not be put on its branch (the copy is on another branch, say): nothing is assumed.
+        out = { ...change(out, t.id, () => ({ status: 'ask', why: one(e.problem, 300) })), log: log(out, `${t.id}: ${one(e.problem, 200)}`) };
+      } else if (t.tests && run.testCommand) out = change(out, t.id, () => ({ status: 'testing' }));
       else out = conclude(out, t.id);
       break;
+    }
     case 'tested':
       if (!on('testing')) return run;
-      out = change(run, t.id, (x) => ({ result: { ...x.result, test: { command: one(e.command, 300), exit: e.exit, seconds: e.seconds, at: e.at || Date.now() } } }));
+      out = change(run, t.id, (x) => ({ result: { ...x.result, test: { command: one(e.command, 300), exit: Number.isInteger(e.exit) ? e.exit : null, seconds: e.seconds, at: e.at || Date.now() } } }));
       out = conclude(out, t.id);
       break;
     case 'decide':
       // The person's word on a task that waits for them.
       if (!on('ask')) return run;
       if (e.as === 'finished') {
+        // Only work that was begun can be looked at.
+        if (!(t.result && t.result.started)) return run;
         out = change(run, t.id, (x) => ({ status: 'checking', why: '', result: { ...(x.result || {}), status: 'finished', decided: true, ended: Date.now() } }));
       } else if (e.as === 'approve' || e.as === 'changes') {
         if (t.role !== 'review') return run;
@@ -289,8 +351,10 @@ export function apply(run, e) {
       break;
     case 'interrupted':
       // Okkutsu was closed in the middle of the run. Nothing is started again by itself.
+      // `alive`: sessions that kept running (only the interface started over). Their tasks carry on.
       out = { ...run, state: run.state === 'going' ? 'paused' : run.state, tasks: run.tasks.map((x) => (
-        HOLDING.includes(x.status) ? { ...x, status: x.status === 'working' ? 'ask' : 'ready', session: null, why: x.status === 'working' ? 'Okkutsu was closed while it was working. Its working copy is as it left it.' : '' }
+        x.status === 'working' && (e.alive || []).includes(x.session) ? x
+        : HOLDING.includes(x.status) ? { ...x, status: x.status === 'working' ? 'ask' : 'ready', session: null, why: x.status === 'working' ? 'Okkutsu was closed while it was working. Its working copy is as it left it.' : '' }
           : x.status === 'checking' || x.status === 'testing' ? { ...x, status: 'ask', session: null, why: 'Okkutsu was closed before its work was checked.' } : x)) };
       if (out.state !== run.state) out = { ...out, log: log(out, 'Okkutsu was closed during the run. It is paused: nothing starts until you say so.') };
       break;
@@ -306,7 +370,7 @@ export function schedule(run) {
   if (run.state !== 'going') return { start, waits };
   let free = run.limits.agents - run.tasks.filter((t) => HOLDING.includes(t.status)).length;
   const taken = new Map();
-  for (const t of run.tasks) if (IN_AREA.includes(t.status)) taken.set(areaOf(run, t), [...(taken.get(areaOf(run, t)) || []), t]);
+  for (const t of run.tasks) if (KEEPS_AREA.includes(t.status)) taken.set(areaOf(run, t), [...(taken.get(areaOf(run, t)) || []), t]);
   for (const t of run.tasks) {
     if (t.status !== 'ready') continue;
     if (t.attempts >= run.limits.attempts) { waits[t.id] = 'It has used all its attempts.'; continue; }
@@ -321,6 +385,22 @@ export function schedule(run) {
     start.push(t.id);
   }
   return { start, waits };
+}
+
+const amount = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) || Number(n) < 0 ? null : Number(n));
+
+/// What the run's agents have reported as cost, added up: this attempt's and earlier ones'.
+/// Only a conversation's agent reports one, and not all do: it is what was reported, no more.
+export function spent(run) {
+  let total = 0, currency = '', any = false;
+  for (const t of run.tasks) {
+    for (const r of [...(t.past || []), t.result]) {
+      const c = r && r.usage && r.usage.cost;
+      if (!c || !Number.isFinite(c.amount)) continue;
+      total += c.amount; currency = c.currency || currency; any = true;
+    }
+  }
+  return { amount: total, currency, any };
 }
 
 /// The two words Okkutsu reads from a report. Anything else is "none", and goes to the person.
@@ -384,7 +464,7 @@ export function tidy(run) {
   return {
     version: 1, id: /^r[0-9a-f]{6}$/.test(run.id) ? run.id : newRun({}).id, root: String(run.root || ''), name: one(run.name, 80), git: !!run.git,
     state: states.includes(run.state) ? run.state : 'draft', created: Number(run.created) || Date.now(),
-    limits: { agents: clamp(run.limits && run.limits.agents, LIMITS.agents), attempts: clamp(run.limits && run.limits.attempts, LIMITS.attempts) },
+    limits: { agents: clamp(run.limits && run.limits.agents, LIMITS.agents), attempts: clamp(run.limits && run.limits.attempts, LIMITS.attempts), cost: amount(run.limits && run.limits.cost) },
     askEach: run.askEach !== false, trusted: (run.trusted || []).map((a) => one(a, 40)).slice(0, 12), testCommand: one(run.testCommand, 300),
     tasks: run.tasks.filter((t) => ids.includes(String(t.id))).slice(0, MAX_TASKS).map((t) => ({
       id: t.id, title: one(t.title, 200), requirements: many(t.requirements, 4000), criteria: many(t.criteria, 2000),

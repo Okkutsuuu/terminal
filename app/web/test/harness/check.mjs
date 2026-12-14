@@ -1326,6 +1326,274 @@ try {
   check('an address kept before profiles existed belongs to the main profile', old.length === 1, old);
   }
 
+  // ---------- Orchestration: a run of several agents, from writing it to staging its changes ----------
+  {
+  // Codex is given what a second subscription agent needs here: a place for a first message.
+  const three = agentsAll.map((a) => (a.id === 'codex' ? { ...a, signedIn: true, billing: 'subscription', account: 'ChatGPT Plus', native: { ...a.native, prompt: true } } : a));
+  const cmd = (id, args) => page.evaluate(async ([id, args]) => { const { command } = await import('/js/main.js'); command(id, args); }, [id, args]);
+  const openAgents = async () => { if (!(await page.locator('.agents-panel').count())) await cmd('agents.open'); await page.waitForSelector('.agents-panel'); };
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.agents-panel .otask.live')].map((r) => ({ id: r.dataset.task, status: r.dataset.status, line: r.querySelector('.os').textContent,
+    acts: [...r.querySelectorAll('.oacts button')].map((b) => b.textContent) })));
+  const run = () => page.evaluate(() => { const k = window.__host.orch['/Users/you/api']; return k && k.run ? { state: k.run.state, tasks: Object.fromEntries(k.run.tasks.map((t) => [t.id, [t.status, t.attempts]])), trusted: k.run.trusted, log: k.run.log.map((l) => l.text) } : null; });
+  const until = (f, arg) => page.waitForFunction(f, arg, { timeout: 8000 });
+  const status = (id, st) => until(([id, st]) => { const k = window.__host.orch['/Users/you/api']; const t = k && k.run && k.run.tasks.find((x) => x.id === id); return t && t.status === st; }, [id, st]);
+  const bar = () => page.locator('.bar .toggle.agents').textContent();
+  const tabs = () => page.locator('.bar .tab').allTextContents();
+  const act = (id, text) => page.evaluate(([id, text]) => { const b = [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] .oacts button`)].find((e) => e.textContent === text); if (b) b.click(); return !!b; }, [id, text]);
+  const taskSessions = () => page.evaluate(() => Object.entries(window.__host.sessions).filter(([, x]) => x.task).map(([id, x]) => ({ id: Number(id), task: x.task.task, cwd: x.cwd, prompt: x.prompt || null, agent: x.agent })));
+
+  page = await open({ agents: found, agentsAll: three });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'orch.get'));
+  check('the bar has an Agents control, and with no run it says only that', (await bar()) === 'Agents');
+  await openAgents();
+  const empty = await page.locator('.agents-panel').textContent();
+  check('with no run the panel says what a run is and how this folder will be treated', /A git repository on the branch main/.test(empty) && /working copy of its own/.test(empty) && /Nothing starts until you start it/.test(empty), empty.slice(0, 200));
+  await page.locator('.agents-panel textarea').fill('add a divide function');
+  await clickText(page, '.agents-panel .pill', 'Plan, build, test, review');
+  await page.waitForFunction(() => document.querySelectorAll('.agents-panel .otask').length === 5);
+  const draft1 = await page.evaluate(() => ({ titles: [...document.querySelectorAll('.agents-panel .otask .ohead input')].map((i) => i.value), folds: [...document.querySelectorAll('.agents-panel .otask > .fold')].map((f) => f.textContent),
+    start: document.querySelector('.agents-panel .sw-foot .pill.primary').disabled, why: document.querySelector('.agents-panel .sw-foot .why').textContent }));
+  check('the built-in order of work is five tasks to read and change, each with an agent', draft1.titles.length === 5 && draft1.titles[1] === 'Build: add a divide function' && /^Build · Claude Code/.test(draft1.folds[1]), draft1);
+  check('the review goes to another agent than the work where there are two', /^Review · Codex · after T3/.test(draft1.folds[3]), draft1.folds);
+  check('a run that asks for tests cannot start without a test command, and says so', draft1.start === true && /no test command/.test(draft1.why), draft1);
+  await page.locator('.agents-panel input[aria-label="Test command"]').fill('node test.js');
+  await page.waitForFunction(() => !document.querySelector('.agents-panel .sw-foot .pill.primary').disabled);
+  // Typing does not draw the panel again: the field keeps the caret where it is.
+  await page.locator('.agents-panel input[aria-label="T2: what is to be done"]').focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Now ');
+  const typed = await page.evaluate(() => { const i = document.activeElement; return { value: i.value, at: i.selectionStart }; });
+  check('typing in a task keeps the caret where it is', typed.value === 'Now Build: add a divide function' && typed.at === 4, typed);
+  // Three tasks are enough here: the plan and the final check are taken out, and with them every mention of them.
+  await page.locator('.agents-panel .otask[data-task="T1"] .ibtn').click();
+  await page.locator('.agents-panel .otask[data-task="T5"] .ibtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('.agents-panel .otask').length === 3);
+  // The review is given to Grok Build in a conversation, which is billed per use here.
+  await page.locator('.agents-panel .otask[data-task="T4"] > .fold').click();
+  await page.locator('.agents-panel select[aria-label="T4: agent"]').selectOption('grok');
+  await page.waitForFunction(() => /Review · Grok Build/.test(document.querySelector('.agents-panel .otask[data-task="T4"] > .fold').textContent));
+  await clickText(page, '.agents-panel .otask[data-task="T4"] .seg button', 'Unified');
+  const t4 = await page.locator('.agents-panel .otask[data-task="T4"]').textContent();
+  check('an agent that is paid per use says so where it is chosen', /API-billed: paid per use\. Each of its briefs is shown to you/.test(t4), t4.slice(0, 300));
+  await clickText(page, '.agents-panel .seg[aria-label="Attempts for a task"] button', '3');
+  await page.waitForTimeout(400);
+  const kept = await run();
+  check('the draft is kept by the host as it is written, and nothing has started', kept && kept.state === 'draft' && Object.keys(kept.tasks).join() === 'T2,T3,T4' && !(await logged(page, 'orch.brief')).length && !(await logged(page, 'spawn')).some((m) => m.handoff), kept);
+  await shot(page, 'agents-draft');
+
+  // Starting shows the first brief. Nothing is sent before the person sends it.
+  await page.evaluate(() => { window.__host.testExits = [1, 0]; });
+  await clickText(page, '.agents-panel .sw-foot .pill', 'Start run');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  const brief1 = await page.evaluate(() => ({ title: document.querySelector('.panel.handoff h2').textContent, head: document.querySelector('.panel.handoff .sw-head').textContent, go: document.querySelector('.panel.handoff .sw-foot .pill.primary').textContent,
+    parts: [...document.querySelectorAll('.panel.handoff .part textarea')].map((t) => t.value), trust: !!document.querySelector('.panel.handoff label.trust'), plain: [...document.querySelectorAll('.panel.handoff .sw-foot button')].map((b) => b.textContent) }));
+  check('starting a run shows the first task\'s brief, with where its agent will work', brief1.title === 'Brief for T2: Claude Code' && /Works in~\/\.okkutsu\/worktrees\/api-1a2b3c4d\/r[0-9a-f]{6}-t2, a working copy of its own on the branch okkutsu\/r[0-9a-f]{6}\/t2/.test(brief1.head) && /Subscription/.test(brief1.head), brief1);
+  check('the brief is the task, to read and change, and it tells the agent how to report', /^T2: Now Build: add a divide function/.test(brief1.parts[0]) && /OKKUTSU-REPORT-T2\.md/.test(brief1.parts[2]) && brief1.go.startsWith('Send to Claude Code') && !brief1.plain.includes('Start without a handoff'), brief1);
+  check('nothing was sent while the brief was only read', (await taskSessions()).length === 0 && (await run()).tasks.T2[0] === 'brief');
+  await shot(page, 'agents-brief');
+  await page.locator('.panel.handoff label.trust .switch').click();
+  await page.locator('.panel.handoff .sw-foot .pill.primary').click();
+  await status('T2', 'working');
+  await page.waitForFunction(() => !document.querySelector('.panel.handoff'));
+  let ts = await taskSessions();
+  check('the agent starts in its task\'s working copy, with the approved brief as its first message', ts.length === 1 && ts[0].agent === 'claude' && /\/\.okkutsu\/worktrees\/api-1a2b3c4d\/r[0-9a-f]{6}-t2$/.test(ts[0].cwd) && /T2: Now Build: add a divide function/.test(ts[0].prompt), ts);
+  check('its tab says which task it is for, and the bar says one is working', (await tabs()).some((t) => t === 'T2 · Claude Code') && (await bar()) === '1 working', { tabs: await tabs(), bar: await bar() });
+  check('the brief is kept, word for word, with the project\'s handoffs', await page.evaluate(() => { const h = window.__host.contexts['/Users/you/api'].handoffs; return h.length === 1 && h[0].from === 'Task T2' && /T2: Now Build/.test(h[0].text) && h[0].outcome === 'started'; }));
+
+  // Its report is read, git is asked what changed, and the tests run. They fail: the task goes back,
+  // with the reason, and because the person said not to ask again for this agent, it starts by itself.
+  await page.evaluate(() => window.__host.agentReports('T2', 'STATUS: finished\nAdded divide.'));
+  await page.waitForFunction(() => window.__host.orch['/Users/you/api'].starts.T2 === 2, null, { timeout: 8000 });
+  await status('T2', 'working');
+  let r = await run();
+  check('failing tests send the task back to its agent, with the reason, within its attempts', r.tasks.T2[1] === 2 && r.log.some((l) => /T2 goes back for another attempt: the tests failed \(exit status 1\)/.test(l)), r);
+  ts = await taskSessions();
+  check('an agent the person said not to ask about again is started with its next brief unasked, after the host looked at it', r.trusted.join() === 'claude' && /sent back: tests/.test(ts[ts.length - 1].prompt) && (await logged(page, 'handoff.compose')).length === 2, ts.map((x) => x.prompt));
+  check('the tests ran in a tab of their own; a failed run stays to be read', (await tabs()).filter((t) => t === 'T2 tests').length === 1, await tabs());
+  check('an earlier attempt\'s session is closed when the next one starts: one agent per task', ts.filter((x) => x.task === 'T2').length === 1 && (await tabs()).filter((t) => t === 'T2 · Claude Code').length === 1 && r.log.some((l) => /T2's earlier session was closed/.test(l)), { ts, tabs: await tabs() });
+  await page.evaluate(() => window.__host.agentReports('T2', 'STATUS: finished\nFixed.'));
+  // T3 writes the tests in the same working copy. It ends its session; its report is found then.
+  await status('T3', 'working');
+  r = await run();
+  check('passing tests finish the task, and the next one starts in the same working copy', r.tasks.T2[0] === 'done' && (await taskSessions()).filter((x) => x.task === 'T3')[0].cwd === ts[0].cwd, r);
+  await page.evaluate(() => { const H = window.__host; H.reports.T3 = 'STATUS: finished'; const id = Number(Object.keys(H.sessions).find((k) => H.sessions[k].task && H.sessions[k].task.task === 'T3')); delete H.sessions[id]; window.okk.exit(id, 0); });
+  await status('T4', 'brief');
+  check('a session that ends is asked for its report once more; then the review waits for its brief to be read', (await run()).tasks.T3[0] === 'done' && (await bar()) === '1 needs you', { run: await run(), bar: await bar() });
+
+  // The review: paid per use, so its brief is always shown. It asks for changes.
+  await openAgents();
+  let rw = await rows();
+  check('the panel lists each task with where it stands and what can be done now', rw.length === 3 && rw[0].status === 'done' && /Done, in 2 attempts/.test(rw[0].line) && rw[2].acts.join() === 'Read the brief,Stop', rw);
+  await shot(page, 'agents-run');
+  await page.evaluate(() => { window.__host.reports.T4 = 'STATUS: finished\nVERDICT: changes\nDividing by zero is not handled.'; });
+  await act('T4', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  const brief4 = await page.evaluate(() => ({ title: document.querySelector('.panel.handoff h2').textContent, go: document.querySelector('.panel.handoff .sw-foot .pill.primary').textContent, trust: !!document.querySelector('.panel.handoff label.trust'), foot: document.querySelector('.panel.handoff .sw-foot').textContent }));
+  check('a brief for an agent that is paid per use says so on its button, and cannot be waved through', brief4.title === 'Brief for T4: Grok Build' && /\(API-billed\)/.test(brief4.go) && !brief4.trust && /each brief is shown to you/.test(brief4.foot), brief4);
+  await page.locator('.panel.handoff .sw-foot .pill.primary').click();
+  // The review asks for changes: the work goes back (third attempt, unasked), and the review waits again.
+  await page.waitForFunction(() => window.__host.orch['/Users/you/api'].starts.T2 === 3, null, { timeout: 8000 });
+  await status('T2', 'working');
+  r = await run();
+  const talkIn = await page.evaluate(() => Object.values(window.__host.talks).map((t) => t.cwd));
+  check('a review that asks for changes sends the work back, and waits to look again', r.tasks.T2[1] === 3 && r.tasks.T4[0] === 'waiting' && r.log.some((l) => /T4 asks for changes: T2 goes back/.test(l)), r);
+  check('the reviewing conversation was opened in the working copy it reviews', talkIn.length === 1 && talkIn[0] === ts[0].cwd, talkIn);
+  await page.evaluate(() => window.__host.agentReports('T2', 'STATUS: finished'));
+  await status('T4', 'brief');
+  check('tasks between the work and its review are not done again', (await run()).tasks.T3.join() === 'done,1');
+  await page.evaluate(() => { window.__host.reports.T4 = 'VERDICT: approve\nSTATUS: finished'; });
+  await openAgents();
+  await act('T4', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  await page.locator('.panel.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => { const k = window.__host.orch['/Users/you/api']; return k.run && k.run.state === 'ended'; }, null, { timeout: 8000 });
+  check('when the review approves, every task is done and the run has ended', (await bar()) === 'Run ended' && Object.values((await run()).tasks).every(([s]) => s === 'done'), await run());
+
+  // The changes: shown before anything is brought in, never merged when they do not fit, staged and not committed.
+  await openAgents();
+  const copyRow = await page.evaluate(() => { const c = document.querySelector('.agents-panel .otask.copy'); return c ? { text: c.textContent, acts: [...c.querySelectorAll('.oacts button')].map((b) => b.textContent) } : null; });
+  check('the working copy is listed with its branch and what can be done with it', copyRow && /okkutsu\/r[0-9a-f]{6}\/t2/.test(copyRow.text) && /this run · 4 commits/.test(copyRow.text) && copyRow.acts.join() === 'Review changes,Remove the folder', copyRow);
+  await page.evaluate(() => { window.__host.merge = 'conflicts'; });
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Review changes');
+  await page.waitForSelector('.agents-panel pre.diff');
+  const conflict = await page.evaluate(() => ({ text: document.querySelector('.agents-panel .gd[data-merge]').textContent, stage: document.querySelector('.agents-panel .sw-foot .pill.primary').disabled }));
+  check('changes that do not fit are named and nothing offers to merge them', /They do not fit: src\/calc\.js was changed both here and on your folder's branch/.test(conflict.text) && conflict.stage === true, conflict);
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Back');
+  await page.evaluate(() => { window.__host.merge = 'programs'; });
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Review changes');
+  await page.waitForSelector('.agents-panel .gd[data-merge="programs"]');
+  check('a repository that names a merge program of its own is never merged by Okkutsu', /merge program of its own \(sneaky\)\. Okkutsu does not run it/.test(await page.locator('.agents-panel .gd[data-merge]').textContent()) && await page.locator('.agents-panel .sw-foot .pill.primary').isDisabled());
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Back');
+  await page.evaluate(() => { window.__host.merge = 'clean'; });
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Review changes');
+  await page.waitForSelector('.agents-panel .gd[data-merge="clean"]');
+  const review = await page.evaluate(() => ({ head: document.querySelector('.agents-panel h2').textContent, sub: document.querySelector('.agents-panel .sub').textContent, files: [...document.querySelectorAll('.agents-panel .chg')].map((e) => e.textContent),
+    add: [...document.querySelectorAll('.agents-panel pre.diff .add')].map((e) => e.textContent), del: [...document.querySelectorAll('.agents-panel pre.diff .del')].map((e) => e.textContent),
+    imgs: document.querySelectorAll('.agents-panel pre.diff img').length, pwned: window.__pwned === undefined, go: document.querySelector('.agents-panel .sw-foot .pill.primary').textContent, why: document.querySelector('.agents-panel .sw-foot .why').textContent }));
+  check('the review of changes shows the files and every line, as text', review.head === "Changes in T2's working copy" && /to go into main/.test(review.sub) && review.files.length === 2 && review.add.length === 2 && review.del.join() === '-const old = 1;' && review.imgs === 0 && review.pwned, review);
+  check('bringing them in is offered as staging, never as a commit', review.go === 'Stage in my folder (main)' && /Staged, never committed/.test(review.why), review);
+  await shot(page, 'agents-review');
+  await page.locator('.agents-panel .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => (window.__host.staged || []).length === 1);
+  await page.waitForFunction(() => /Staged in your folder\. Nothing was committed/.test(document.querySelector('.agents-panel .sw-foot .why').textContent));
+  const staged = await logged(page, 'orch.integrate');
+  check('staging names what the person was shown, and is not offered twice', staged.length === 1 && /^seen/.test(staged[0].seen) && await page.locator('.agents-panel .sw-foot .pill.primary').isDisabled(), staged);
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Back');
+  // A folder with a session still open in it is not removed.
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Remove the folder');
+  check('removing a folder is asked in place, and says its work is kept on its branch', /Remove this folder\? What is in it is committed to its branch first, and the branch stays\./.test(await page.locator('.agents-panel .otask.copy .oask').textContent()));
+  await clickText(page, '.agents-panel .otask.copy .oask button', 'Remove the folder');
+  await page.waitForSelector('.agents-panel .gd.err');
+  check('a working copy with a session still open in it is not removed', /A session is still open in this copy/.test(await page.locator('.agents-panel .gd.err').textContent()));
+  // Clearing the run closes what it opened, and leaves the working copy and its branch.
+  const openBefore = (await taskSessions()).length;
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Clear run');
+  const endAsk = await page.locator('.agents-panel .sw-foot .oask').textContent();
+  await clickText(page, '.agents-panel .sw-foot .oask button', 'Clear');
+  await page.waitForFunction(() => !window.__host.orch['/Users/you/api'].run && !Object.values(window.__host.sessions).some((x) => x.task));
+  check('clearing a run says what it closes, closes it, and keeps the working copy', openBefore === 2 && /2 sessions it opened are closed\. Working copies and their branches stay/.test(endAsk) && await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 1), { openBefore, endAsk });
+  await page.waitForFunction(() => document.querySelector('.agents-panel .otask.copy') && /an earlier run/.test(document.querySelector('.agents-panel .otask.copy').textContent));
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Remove the folder');
+  await clickText(page, '.agents-panel .otask.copy .oask button', 'Remove the folder');
+  await page.waitForFunction(() => /folder removed/.test((document.querySelector('.agents-panel .otask.copy') || {}).textContent || ''));
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Delete its branch');
+  await page.waitForFunction(() => !document.querySelector('.agents-panel .otask.copy'));
+  check('a folder, then its branch, are removed in two steps; staged work is not asked about again', await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 0));
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
+  // A task whose agent stops without a report waits for the person; so does one they stop.
+  page = await open({ agents: found, agentsAll: three });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await openAgents();
+  await page.locator('.agents-panel textarea').fill('rename the helper');
+  await clickText(page, '.agents-panel .pill', 'One task');
+  await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  await clickText(page, '.agents-panel .sw-foot .pill', 'Start run');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  // Closing the sheet sends nothing: the task waits.
+  await page.keyboard.press('Escape');
+  await tick(page, 150);
+  check('a brief that is closed unread sends nothing; its task waits for the person', (await run()).tasks.T1[0] === 'brief' && (await taskSessions()).length === 0 && (await bar()) === '1 needs you', await run());
+  await openAgents();
+  await act('T1', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  await page.locator('.panel.handoff .sw-foot .pill.primary').click();
+  await status('T1', 'working');
+  await page.evaluate(() => { const H = window.__host; const id = Number(Object.keys(H.sessions).find((k) => H.sessions[k].task)); delete H.sessions[id]; window.okk.exit(id, 1); });
+  await status('T1', 'ask');
+  await openAgents();
+  rw = await rows();
+  check('an agent that ends without a report is not called finished: the person decides', /Its session ended without a report/.test(rw[0].line) && rw[0].acts.join() === 'Check its work,Try again,Call it done,Stop', rw);
+  await act('T1', 'Try again');
+  await page.locator('.agents-panel .otask[data-task="T1"] .oask input').fill('Keep the old name as an alias.');
+  await clickText(page, '.agents-panel .otask[data-task="T1"] .oask button', 'Try again');
+  await status('T1', 'brief');
+  await act('T1', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  check('trying again is the person\'s choice, with a note of theirs for the agent', /sent back: person/.test(await page.locator('.panel.handoff .part textarea').first().inputValue()));
+  await page.locator('.panel.handoff .sw-foot .pill.primary').click();
+  await status('T1', 'working');
+  await openAgents();
+  await act('T1', 'Stop');
+  const stopAsk = await page.locator('.agents-panel .otask[data-task="T1"] .oask').textContent();
+  await clickText(page, '.agents-panel .otask[data-task="T1"] .oask button', 'Stop');
+  await status('T1', 'stopped');
+  await page.waitForFunction(() => !Object.values(window.__host.sessions).some((x) => x.task));
+  rw = await rows();
+  check('stopping a task asks first, ends its agent\'s session, and uses no more attempts', /Stop T1\? T1 · Claude Code is closed, which ends it/.test(stopAsk) && rw[0].status === 'stopped' && rw[0].acts.join() === 'Call it done', { stopAsk, rw });
+  await act('T1', 'Call it done');
+  await clickText(page, '.agents-panel .otask[data-task="T1"] .oask button', 'Call it done');
+  await page.waitForFunction(() => window.__host.orch['/Users/you/api'].run.state === 'ended');
+  rw = await rows();
+  check('a task the person calls done is said to be their call, not a checked result', /Called done by you/.test(rw[0].line), rw);
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
+  // After Okkutsu was closed in the middle of a run, nothing starts by itself.
+  const keptRun = { version: 1, id: 'r0000aa', root: '/Users/you/api', name: 'kept', git: true, state: 'going', created: 1, limits: { agents: 2, attempts: 2, cost: null }, trusted: ['claude'], testCommand: '', log: [],
+    tasks: [{ id: 'T1', title: 'one', role: 'build', needs: [], agent: 'claude', mode: 'native', writes: true, area: 'own', tests: false, reviews: null, status: 'working', attempts: 1, session: 99, result: { started: 1 }, past: [] },
+      { id: 'T2', title: 'two', role: 'other', needs: [], agent: 'claude', mode: 'native', writes: true, area: 'own', tests: false, reviews: null, status: 'ready', attempts: 0, session: null, result: null, past: [] }] };
+  page = await open({ agents: found, agentsAll: three, orch: { '/Users/you/api': { run: keptRun, areas: [], starts: { T1: 1 }, marks: {}, testCommand: '' } } });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await page.waitForFunction(() => { const k = window.__host.orch['/Users/you/api']; return k.run.state === 'paused'; }, null, { timeout: 8000 });
+  await tick(page, 300);
+  r = await run();
+  check('a run found going when Okkutsu opens is paused, and starts nothing by itself, trusted agent or not', r.state === 'paused' && r.tasks.T1[0] === 'ask' && r.tasks.T2[0] === 'ready' && !(await logged(page, 'orch.brief')).length && !(await logged(page, 'spawn')).some((m) => m.handoff), r);
+  await openAgents();
+  const paused = await page.evaluate(() => ({ sub: document.querySelector('.agents-panel .sub').textContent, line: document.querySelector('.agents-panel .otask.live .os').textContent, foot: [...document.querySelectorAll('.agents-panel .sw-foot button')].map((b) => b.textContent) }));
+  check('the panel says the run is paused and why the task waits', /Paused: nothing new starts/.test(paused.sub) && /Okkutsu was closed while it was working/.test(paused.line) && paused.foot.join() === 'Resume,End run', paused);
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
+  // A folder that is not a repository: said plainly, and one agent at a time in the folder itself.
+  page = await open({ agents: found, agentsAll: three, plain: true }, { width: 1000, height: 700 });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'orch.get'));
+  const small = await page.evaluate(() => { const b = document.querySelector('.bar .toggle.agents'); return { label: getComputedStyle(b.querySelector('.label')).display, w: b.offsetWidth, name: b.getAttribute('aria-label') }; });
+  check('on a small window the bar control is its mark alone, with its name for assistive technology', small.label === 'none' && small.w <= 36 && small.name === 'Agents', small);
+  await openAgents();
+  const plainText = await page.locator('.agents-panel').textContent();
+  const box = await page.evaluate(() => { const r = document.querySelector('.agents-panel').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  check('a folder that is not a repository is said plainly, with what that means and how to change it', /not a git repository with a commit/.test(plainText) && /one agent at a time/.test(plainText) && /git init/.test(plainText), plainText.slice(0, 300));
+  check('the panel fits a small window', box.left >= 8 && box.right <= 992 && box.bottom <= 700, box);
+  await page.locator('.agents-panel textarea').fill('tidy the notes');
+  await clickText(page, '.agents-panel .pill', 'One task');
+  await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  await page.locator('.agents-panel .otask[data-task="T1"] > .fold').click();
+  await page.locator('.agents-panel .otask[data-task="T1"] > .fold').click();
+  const noCopy = await page.evaluate(() => [...document.querySelectorAll('.agents-panel .otask[data-task="T1"] .orow2 .k')].map((e) => e.textContent));
+  check('without a repository no working copy is offered', !noCopy.includes('Works in') && noCopy.includes('Agent'), noCopy);
+  await shot(page, 'agents-small');
+  await page.keyboard.press('Escape');
+  await page.context().close();
+  }
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
   // ---------- Orbital Motion outside the orbit: what arrives, changes and leaves ----------
   {
