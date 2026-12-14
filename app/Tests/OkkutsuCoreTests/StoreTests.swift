@@ -21,6 +21,25 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.int("terminal.fontSize"), 14)
     }
 
+    func testTheAgentsARunMayStartAreNoneUntilNamed() {
+        let s = SettingsStore(url: nil)
+        XCTAssertEqual(s["orchestration.allowed"] as? [String], [])
+        XCTAssertTrue(s.set("orchestration.allowed", ["claude", "grok", "claude"]))
+        XCTAssertEqual(s["orchestration.allowed"] as? [String], ["claude", "grok"])
+        // Names only: nothing that could be read as a path, a flag with a value, or a sentence.
+        for bad in [["Claude"], ["../x"], ["a b"], [""], [String(repeating: "a", count: 41)], ["a;b"], ["a\nb"]] {
+            XCTAssertFalse(s.set("orchestration.allowed", bad), "\(bad)")
+        }
+        XCTAssertFalse(s.set("orchestration.allowed", "claude"))
+        XCTAssertFalse(s.set("orchestration.allowed", Array(repeating: "a", count: 33)))
+        XCTAssertEqual(s["orchestration.allowed"] as? [String], ["claude", "grok"])
+        XCTAssertEqual(s.int("orchestration.agents"), 2)
+        XCTAssertEqual(s.int("orchestration.attempts"), 2)
+        XCTAssertFalse(s.set("orchestration.agents", 5))
+        XCTAssertFalse(s.set("orchestration.attempts", 0))
+        XCTAssertTrue(s.set("orchestration.attempts", 5))
+    }
+
     func testShortcutsMustUseCommand() {
         let s = SettingsStore(url: nil)
         XCTAssertTrue(s.set("shortcuts", ["stage.toggle": "shift+cmd+s", "palette.open": ""]))

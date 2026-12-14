@@ -349,6 +349,10 @@ test('a draft can be changed task by task; a run under way cannot', () => {
   run = edit(edit(run, 'T3', { role: 'other', area: 'own' }), 'T3', { role: 'review', reviews: 'T1' });
   assert.deepEqual([task(run, 'T3').writes, task(run, 'T3').area, task(run, 'T3').needs], [false, 'with:T1', ['T1']]);
   assert.deepEqual(problems(run, AGENTS), []);
+  // Only agents the person allowed for runs: a task given to another one is named.
+  assert.deepEqual(problems(run, AGENTS, ['claude', 'codex', 'grok']), []);
+  assert.deepEqual(problems(run, AGENTS, ['claude', 'codex']), ["T3's agent is not among the agents you allowed runs to start."]);
+  assert.equal(problems(run, AGENTS, []).length, 3);
   // Said in the same change, the place is the person's.
   assert.equal(task(edit(run, 'T3', { reviews: 'T2', area: 'project' }), 'T3').area, 'project');
   // The work of a task that shares a working copy is reviewed in that copy.

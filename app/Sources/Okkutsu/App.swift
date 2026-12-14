@@ -127,6 +127,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             : Storage.worktrees
         orchestration = OrchestrationHost(store: OrchestrationStore(directory: test ? nil : Storage.orchestration), continuity: continuity, base: copies)
         orchestration.push = { [weak self] event in self?.js("okk.orch(e)", ["e": event]) }
+        orchestration.allowedAgents = { [weak self] in self?.settings["orchestration.allowed"] as? [String] ?? [] }
         orchestration.sessionAlive = { [weak self] id in
             guard let self else { return false }
             return self.sessions.entries[id] != nil || self.unified.entries[id] != nil

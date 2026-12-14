@@ -1342,6 +1342,9 @@ try {
   const act = (id, text) => page.evaluate(([id, text]) => { const b = [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] .oacts button`)].find((e) => e.textContent === text); if (b) b.click(); return !!b; }, [id, text]);
   const taskSessions = () => page.evaluate(() => Object.entries(window.__host.sessions).filter(([, x]) => x.task).map(([id, x]) => ({ id: Number(id), task: x.task.task, cwd: x.cwd, prompt: x.prompt || null, agent: x.agent })));
 
+  // Which agents a run may start, as the person would have said in Settings or in the panel.
+  const allow = (ids) => page.evaluate(async (ids) => { const { setSetting } = await import('/js/main.js'); await setSetting('orchestration.allowed', ids); }, ids);
+
   page = await open({ agents: found, agentsAll: three });
   await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
@@ -1350,6 +1353,18 @@ try {
   await openAgents();
   const empty = await page.locator('.agents-panel').textContent();
   check('with no run the panel says what a run is and how this folder will be treated', /A git repository on the branch main/.test(empty) && /working copy of its own/.test(empty) && /Nothing starts until you start it/.test(empty), empty.slice(0, 200));
+  // No agent is started by a run until the person says which may be: asked here, once.
+  const none = await page.evaluate(() => ({ off: [...document.querySelectorAll('.agents-panel .pill')].map((b) => b.disabled), why: (document.querySelector('.agents-panel .row2 .why') || {}).textContent,
+    fold: document.querySelector('.agents-panel .fold[data-focus="allow:fold"]').textContent, open: document.querySelector('.agents-panel .fold[data-focus="allow:fold"]').getAttribute('aria-expanded'),
+    rows: [...document.querySelectorAll('.agents-panel .allow .switch-row')].map((r) => `${r.querySelector('.sw-text').textContent}|${r.querySelector('.switch').getAttribute('aria-checked')}`) }));
+  check('a run can start no agent until the person says which ones it may', none.off.join() === 'true,true' && /Say which agents a run may start first/.test(none.why) && /none yet/.test(none.fold) && none.open === 'true', none);
+  check('each agent is listed with its provider and who pays', none.rows.join(';') === 'Claude CodeAnthropic. Subscription|false;CodexOpenAI. Subscription|false;Grok BuildxAI. API-billed: paid per use|false', none.rows);
+  for (const name of ['Claude Code', 'Codex', 'Grok Build']) {
+    await page.locator(`.agents-panel .allow .switch[aria-label="Runs may start ${name}"]`).click();
+    await page.waitForFunction((name) => document.querySelector(`.agents-panel .allow .switch[aria-label="Runs may start ${name}"]`).getAttribute('aria-checked') === 'true', name);
+  }
+  const some = await page.evaluate(() => ({ off: [...document.querySelectorAll('.agents-panel .pill')].map((b) => b.disabled), fold: document.querySelector('.agents-panel .fold[data-focus="allow:fold"]').textContent, kept: window.__host.settings['orchestration.allowed'] }));
+  check('allowing agents is kept as a setting, and a run can then be written', some.off.join() === 'false,false' && /Claude Code, Codex, Grok Build/.test(some.fold) && some.kept.join() === 'claude,codex,grok', some);
   await page.locator('.agents-panel textarea').fill('add a divide function');
   await clickText(page, '.agents-panel .pill', 'Plan, build, test, review');
   await page.waitForFunction(() => document.querySelectorAll('.agents-panel .otask').length === 5);
@@ -1504,10 +1519,51 @@ try {
   await page.keyboard.press('Escape');
   await page.context().close();
 
+  // An agent taken off the list is not started: not by the panel, and not by the host if it were asked.
+  page = await open({ agents: found, agentsAll: three });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await allow(['claude']);
+  await openAgents();
+  await page.locator('.agents-panel textarea[aria-label="What should be done"]').fill('rename the helper');
+  await clickText(page, '.agents-panel .pill', 'One task');
+  await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  const offered = await page.evaluate(() => [...document.querySelectorAll('.agents-panel select[aria-label="T1: agent"] option')].map((o) => o.value));
+  check('a task can be given only to an agent the person allowed for runs', offered.join() === 'claude', offered);
+  await clickText(page, '.agents-panel .sw-foot .pill', 'Start run');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  await page.keyboard.press('Escape');
+  await status('T1', 'brief');
+  await allow([]);
+  const asked = (await logged(page, 'orch.brief')).length;
+  const hostSays = await page.evaluate(async () => { const { native } = await import('/js/main.js'); return native('orch.brief', { root: '/Users/you/api', task: 'T1' }).then(() => 'made', (e) => String(e && e.message ? e.message : e)); });
+  await openAgents();
+  await act('T1', 'Read the brief');
+  await status('T1', 'ask');
+  rw = await rows();
+  check('an agent taken off the list is not started, and the task says why', /Claude Code is not among the agents you allowed runs to start/.test(rw[0].line) && (await taskSessions()).length === 0 && (await logged(page, 'orch.brief')).length === asked + 1
+    && /not among the agents you allowed runs to start/.test(hostSays), { rw, hostSays });
+  await page.keyboard.press('Escape');
+  // The same list is in Settings, with the limits a new run begins with.
+  await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('settings', { section: 'agents' }); });
+  await page.waitForSelector('.panel.settings .allow .switch');
+  const inSettings = await page.evaluate(() => ({ text: document.querySelector('.panel.settings').textContent, rows: [...document.querySelectorAll('.panel.settings .allow .switch')].map((b) => `${b.getAttribute('aria-label')}|${b.getAttribute('aria-checked')}`) }));
+  check('Settings lists the agents a run may start, none of them on until the person says so', /Runs of several agents/.test(inSettings.text) && inSettings.rows.join(';') === 'Runs may start Claude Code|false;Runs may start Codex|false;Runs may start Grok Build|false', inSettings.rows);
+  await page.locator('.panel.settings .allow .switch[aria-label="Runs may start Codex"]').click();
+  await page.waitForFunction(() => document.querySelector('.panel.settings .allow .switch[aria-label="Runs may start Codex"]').getAttribute('aria-checked') === 'true');
+  await page.locator('.panel.settings [data-focus="orchestration.attempts=4"]').click();
+  await page.waitForFunction(() => window.__host.settings['orchestration.attempts'] === 4);
+  await page.locator('.panel.settings [data-focus="orchestration.agents=1"]').click();
+  await page.waitForFunction(() => window.__host.settings['orchestration.agents'] === 1);
+  check('what is switched in Settings is the setting the host goes by', await page.evaluate(() => window.__host.settings['orchestration.allowed'].join() === 'codex'));
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
   // A task whose agent stops without a report waits for the person; so does one they stop.
   page = await open({ agents: found, agentsAll: three });
   await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await allow(['claude', 'codex', 'grok']);
   await openAgents();
   await page.locator('.agents-panel textarea').fill('rename the helper');
   await clickText(page, '.agents-panel .pill', 'One task');
@@ -1575,6 +1631,7 @@ try {
   await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
   await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'orch.get'));
+  await allow(['claude', 'codex', 'grok']);
   const small = await page.evaluate(() => { const b = document.querySelector('.bar .toggle.agents'); return { label: getComputedStyle(b.querySelector('.label')).display, w: b.offsetWidth, name: b.getAttribute('aria-label') }; });
   check('on a small window the bar control is its mark alone, with its name for assistive technology', small.label === 'none' && small.w <= 36 && small.name === 'Agents', small);
   await openAgents();
@@ -1582,9 +1639,12 @@ try {
   const box = await page.evaluate(() => { const r = document.querySelector('.agents-panel').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
   check('a folder that is not a repository is said plainly, with what that means and how to change it', /not a git repository with a commit/.test(plainText) && /one agent at a time/.test(plainText) && /git init/.test(plainText), plainText.slice(0, 300));
   check('the panel fits a small window', box.left >= 8 && box.right <= 992 && box.bottom <= 700, box);
+  await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('orchestration.attempts', 4); await setSetting('orchestration.agents', 1); });
   await page.locator('.agents-panel textarea').fill('tidy the notes');
   await clickText(page, '.agents-panel .pill', 'One task');
   await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  await page.waitForFunction(() => { const k = window.__host.orch['/Users/you/api']; return k && k.run; });
+  check('a new run begins with the limits set in Settings', await page.evaluate(() => { const l = window.__host.orch['/Users/you/api'].run.limits; return l.agents === 1 && l.attempts === 4 && l.cost === null; }), await run());
   await page.locator('.agents-panel .otask[data-task="T1"] > .fold').click();
   await page.locator('.agents-panel .otask[data-task="T1"] > .fold').click();
   const noCopy = await page.evaluate(() => [...document.querySelectorAll('.agents-panel .otask[data-task="T1"] .orow2 .k')].map((e) => e.textContent));

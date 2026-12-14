@@ -27,6 +27,9 @@ final class OrchestrationHost {
     /// report, or its tests ended.
     var push: (([String: Any]) -> Void)?
     var sessionAlive: ((Int) -> Bool)?
+    /// The agents the person allowed runs to start (the setting `orchestration.allowed`).
+    /// Not set, nothing is allowed.
+    var allowedAgents: (() -> [String])?
     /// Starts a command in a terminal session of its own that ends with it.
     var runCommand: ((_ command: String, _ folder: String, _ cols: Int, _ rows: Int) -> (id: Int, shell: String)?)?
 
@@ -88,6 +91,10 @@ final class OrchestrationHost {
     /// Why a task may not be started now, in words for the person. Nil when it may.
     private func refusal(root: String, run: OrchRun, task: String, record: OrchRecord) -> String? {
         guard run.state == "going" else { return "This run is not going, so nothing is started." }
+        // Only an agent the person named in Settings is ever started by a run.
+        guard let agent = run.task(task)?.agent, allowedAgents?().contains(agent) == true else {
+            return "\(task)'s agent is not among the agents you allowed runs to start. Allow it in Settings, under Agents."
+        }
         let most = min(run.limits.attempts, OrchRun.maxAttempts)
         if record.started(run.id, task) >= most {
             return "\(task) has been started \(most) \(most == 1 ? "time" : "times"), which is this run's limit for a task."

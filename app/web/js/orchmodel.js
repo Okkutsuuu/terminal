@@ -115,7 +115,8 @@ export function areaOf(run, t, seen = []) {
 }
 
 /// Why the run cannot start as it is written. Empty when it can.
-export function problems(run, agents = null) {
+/// `allowed`: the ids of the agents the person said a run may start, when that is known.
+export function problems(run, agents = null, allowed = null) {
   const out = [];
   if (!run.tasks.length) out.push('Add a task first.');
   if (run.tasks.length > MAX_TASKS) out.push(`A run holds ${MAX_TASKS} tasks at most.`);
@@ -124,6 +125,7 @@ export function problems(run, agents = null) {
     if (!t.title) out.push(`${t.id} has no objective.`);
     if (!t.agent) out.push(`${t.id} has no agent.`);
     else if (agents && !agents.some((a) => a.id === t.agent && a.installed !== false)) out.push(`${t.id}'s agent is not installed on this Mac.`);
+    else if (allowed && !allowed.includes(t.agent)) out.push(`${t.id}'s agent is not among the agents you allowed runs to start.`);
     for (const n of t.needs) if (!ids.has(n) || n === t.id) out.push(`${t.id} depends on ${n}, which is not a task of this run.`);
     const m = /^with:(T\d+)$/.exec(t.area || '');
     if (m) {

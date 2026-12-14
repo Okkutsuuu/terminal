@@ -1666,6 +1666,14 @@ export async function run(ctx) {
       await openPanel();
       check('run_panel_says_how_the_folder_is_treated', await until(() => /A git repository on the branch okk-main, with 2 uncommitted changes that stay as they are/.test(panelText()) && /Nothing starts until you start it/.test(panelText()), 8000), panelText().slice(0, 400));
 
+      // No agent is started by a run until the person allows it, which is asked in the panel
+      // itself. Only the stand-in is allowed here, so the host itself would start no other.
+      const pills = () => [...document.querySelectorAll('.agents-panel .pill')];
+      check('run_cannot_be_written_before_an_agent_is_allowed', pills().length === 2 && pills().every((b) => b.disabled) && (S.settings['orchestration.allowed'] || []).length === 0 && /none yet/.test(panelText()), pills().map((b) => b.disabled));
+      const allowIt = q('.allow .switch[aria-label="Runs may start Fake Agent"]');
+      if (allowIt) allowIt.click();
+      check('run_allowing_an_agent_is_kept_as_a_setting', await until(() => (S.settings['orchestration.allowed'] || []).join() === 'fake' && pills().length === 2 && pills().every((b) => !b.disabled), 5000), S.settings['orchestration.allowed']);
+
       // Two tasks, written with the panel's controls: the work, with the tests after it, and its review.
       put(q('textarea[aria-label="What should be done"]'), 'Write the two files');
       clickText('.agents-panel .pill', 'One task');
@@ -1710,6 +1718,11 @@ export async function run(ctx) {
       check('run_working_copy_made_before_anything_is_sent', made.areas.length === 1 && made.areas[0].task === 'T1' && made.areas[0].there === true && /^okkutsu\/r[0-9a-f]{6}\/t1$/.test(made.areas[0].branch)
         && Object.keys(made.starts || {}).length === 0 && mine().length === 0, [made.areas, made.starts]);
       check('run_persons_folder_untouched_by_the_working_copy', made.head === start.head && made.branch === 'okk-main' && made.changes === 2 && (await folder()) === '?? notes.txt,M tracked.txt', [made.head, made.changes, await folder()]);
+      // The host goes by the same list: with the agent taken off it, it puts no brief together.
+      await setSetting('orchestration.allowed', []);
+      const refused = await native('orch.brief', { root: start.root, task: 'T1' }).then(() => 'made', (e) => String(e && e.message ? e.message : e));
+      await setSetting('orchestration.allowed', ['fake']);
+      check('run_host_starts_no_agent_that_is_not_allowed', /not among the agents you allowed runs to start/.test(refused) && Object.keys((await get()).starts || {}).length === 0, refused);
       await snap('agents-brief');
 
       // Sent, with "do not ask again for this agent in this run". From here nobody presses

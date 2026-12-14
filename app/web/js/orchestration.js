@@ -6,7 +6,7 @@
 // Nothing here types into an agent or answers one. An agent is started with a brief the person
 // read, or said they need not read again for that agent in that run; what an agent wrote is
 // shown as text and read only for the two words orchmodel.js knows.
-import { S, sessions, overlays, native, shortPath, agentName, label, focusSession } from './main.js';
+import { S, sessions, overlays, native, shortPath, agentName, label, focusSession, setSetting } from './main.js';
 import { h, frag } from './dom.js';
 import { ico, presence } from './icons.js';
 import * as M from './orchmodel.js';
@@ -36,6 +36,10 @@ function choiceFor(a, want = {}) {
   return other.mode && other.mode !== c.mode && SW.takesHandoff(a, other.mode) ? other : { ...c, mode: null };
 }
 const usable = () => (S.agentsAll || []).filter((a) => a.installed && choiceFor(a).mode);
+/// Of those, the ones the person said a run may start (Settings, Agents). The host goes by the
+/// same list and starts no other.
+const named = () => S.settings['orchestration.allowed'] || [];
+const allowed = () => usable().filter((a) => named().includes(a.id));
 
 // ---------- keeping a run ----------
 
@@ -147,6 +151,7 @@ function starter(b, id) {
   const fail = (why) => { act(b, { type: 'startFailed', task: id, why }); return null; };
   if (!w) return fail('Its project is not open in a workspace.');
   if (!a || !a.installed) return fail(`${agentName(t.agent)} is not found on this Mac.`);
+  if (!named().includes(a.id)) return fail(`${a.name} is not among the agents you allowed runs to start. Allow it in Settings, under Agents.`);
   const choice = choiceFor(a, t);
   if (!choice.mode) return fail(`${a.name} cannot be started with a first message here.`);
   const prepare = async () => { await saved(b); return native('orch.brief', { root: b.root, task: id }); };
@@ -395,6 +400,19 @@ const fold = (text, body, openNow = false, { onfold, ...attrs } = {}) => {
 /// A fold that stays as the person left it while the panel is drawn again.
 const kept = (P, key, text, body) => fold(text, body, P.opened.has(key), { 'data-focus': `${key}:fold`, onfold: (on) => { if (on) P.opened.add(key); else P.opened.delete(key); } });
 
+/// One switch for each agent that can be given a task: whether a run may start it. Shown in
+/// the Agents panel and in Settings; both change the one setting the host goes by.
+export function allowControl(after = () => {}) {
+  const box = h('div.allow', { role: 'group', 'aria-label': 'Agents a run may start' });
+  for (const a of usable()) {
+    const bill = SW.billing(a);
+    box.append(h('div.switch-row', {}, h('div.sw-text', {}, h('div', {}, a.name), h('span', {}, `${a.vendor}. ${bill.word}${bill.kind === 'api' ? ': paid per use' : ''}`)),
+      switchBtn(named().includes(a.id), `Runs may start ${a.name}`, (on) => { setSetting('orchestration.allowed', on ? [...named(), a.id] : named().filter((x) => x !== a.id)).then(after); }, { 'data-focus': `allow:${a.id}` })));
+  }
+  if (!box.childNodes.length) box.append(h('div.gd', {}, 'No coding agent that takes a task as its first message was found on this Mac.'));
+  return box;
+}
+
 const STATE = { waiting: 'idle', ready: 'idle', brief: 'needs', starting: 'working', working: 'working', checking: 'working', testing: 'working', ask: 'needs', done: 'done', failed: 'idle', stopped: 'idle' };
 
 /// Open the Agents panel for a workspace's project.
@@ -451,15 +469,23 @@ function head(P, b, title, sub) {
 function drawEmpty(P, b) {
   head(P, b, 'Agents');
   P.body.append(h('div.gd', {}, where(b)));
-  const agents = usable();
-  if (!agents.length) {
+  const agents = allowed();
+  if (!usable().length) {
     P.body.append(h('div.group', {}, h('div.gt', {}, 'No agent can be given a task here'),
       h('div.gd', {}, 'A run starts each agent with its task as a first message. No coding agent that takes one was found on this Mac.')));
   } else {
+    // Which agents a run may start is the person's to say, once: open until one is named.
+    const may = h('div.obody');
+    may.append(h('div.gd', {}, 'A task goes to its agent as a first message, so what is in it goes to that agent\'s provider. A run starts only the agents you switch on here. The same list is in Settings, under Agents.'),
+      allowControl(() => { if (panel === P) P.draw(); }));
+    if (!agents.length) P.opened.add('allow');
+    P.body.append(h('div.group', {}, kept(P, 'allow', agents.length ? `Agents a run may start: ${agents.map((a) => a.name).join(', ')}` : 'Agents a run may start: none yet', may), may));
     const text = area(P.objective, { 'aria-label': 'What should be done', placeholder: 'What should be done? One or two sentences.', 'data-focus': 'objective', maxlength: '2000' }, (v) => { P.objective = v; });
     const make = (kind) => {
       const said = P.objective.trim();
-      const base = { ...M.newRun({ root: b.root, name: said.slice(0, 80), git: !!b.info.git }), testCommand: b.info.testCommand || '' };
+      // A new run begins with the limits set in Settings; they are changed for the run below.
+      const base = M.apply({ ...M.newRun({ root: b.root, name: said.slice(0, 80), git: !!b.info.git }), testCommand: b.info.testCommand || '' },
+        { type: 'limits', agents: S.settings['orchestration.agents'], attempts: S.settings['orchestration.attempts'] });
       // The work and its review go to different agents where there are two. Which agent is
       // better at what is not something Okkutsu knows: the person changes these as they see fit.
       const pick = (role) => { const a = role === 'review' && agents.length > 1 ? agents[1] : agents[0]; const c = choiceFor(a); return { agent: a.id, mode: c.mode }; };
@@ -469,7 +495,9 @@ function drawEmpty(P, b) {
     };
     P.body.append(h('div.group', {}, h('div.gt', {}, 'Start a run'),
       h('div.gd', {}, 'A run is a list of tasks, each given to one agent, with the order they go in and what counts as done. You read it and change it before anything starts.'), text,
-      h('div.row2.gap', {}, h('button.pill.primary', { onclick: () => make('chain') }, 'Plan, build, test, review'), h('button.pill', { onclick: () => make('one') }, 'One task'))));
+      h('div.row2.gap', {}, h('button.pill.primary', { disabled: !agents.length || null, onclick: () => make('chain') }, 'Plan, build, test, review'),
+        h('button.pill', { disabled: !agents.length || null, onclick: () => make('one') }, 'One task'),
+        agents.length ? null : h('span.why.left', { role: 'status' }, 'Say which agents a run may start first.'))));
   }
   copies(P, b);
   P.foot.append(h('div.grow'), h('div.why', {}, 'Nothing starts until you start it.'));
@@ -479,7 +507,7 @@ function drawEmpty(P, b) {
 
 function drawDraft(P, b) {
   const run = b.run;
-  const agents = usable();
+  const agents = allowed();
   const edit = (id, f, redraw = true) => { set(b, M.edit(b.run, id, f), { later: !redraw, quiet: !redraw }); if (!redraw) drawFoot(); };
   head(P, b, 'A new run', `${shortPath(b.root)} · not started`);
   P.body.append(h('div.gd', {}, where(b)));
@@ -502,7 +530,7 @@ function drawDraft(P, b) {
 
   function drawFoot() {
     P.foot.textContent = '';
-    const wrong = M.problems(b.run, S.agentsAll || []);
+    const wrong = M.problems(b.run, S.agentsAll || [], named());
     const go = h('button.pill.primary', { 'data-focus': 'start', onclick: async () => {
       await saved(b);
       if (!act(b, { type: 'start' })) return;
@@ -532,7 +560,8 @@ function taskEditor(P, b, t, agents, edit) {
   body.append(row('Kind', sel(M.ROLES.map((r) => [r, M.ROLE_WORDS[r]]), t.role, (v) => edit(t.id, v === 'review' ? { role: v, reviews: (run.tasks.find((x) => x.id !== t.id && x.writes) || {}).id || null } : { role: v }), { 'aria-label': `${t.id}: kind of task`, 'data-focus': `${t.id}:role` })));
   // The agent, and how it is started. Only what this Mac has is offered.
   const modes = a ? SW.modes(a).filter((m) => m.ok && SW.takesHandoff(a, m.id)) : [];
-  const agentRow = [sel([...(a && a.installed ? [] : [['', t.agent ? `${agentName(t.agent)} (not found)` : 'Choose an agent', true]]), ...agents.map((x) => [x.id, x.name])], a && a.installed ? t.agent : '',
+  const listed = agents.some((x) => x.id === t.agent);
+  const agentRow = [sel([...(listed ? [] : [['', !t.agent ? 'Choose an agent' : `${agentName(t.agent)} (${a && a.installed ? 'not allowed for runs' : 'not found'})`, true]]), ...agents.map((x) => [x.id, x.name])], listed ? t.agent : '',
     (v) => { const x = agentOf(v); edit(t.id, { agent: v, mode: choiceFor(x).mode, model: '', effort: '' }); }, { 'aria-label': `${t.id}: agent`, 'data-focus': `${t.id}:agent` })];
   if (modes.length > 1) agentRow.push(seg(`${t.id}: mode`, modes.map((m) => [m.id, m.name]), t.mode, (v) => edit(t.id, { mode: v, model: '', effort: '' })));
   if (a) {
@@ -701,8 +730,8 @@ function taskRow(P, b, t, waits) {
   body.append(kv);
   // A task that has not begun, or stopped, can be given to another agent.
   if (!['brief', 'starting', 'working', 'checking', 'testing', 'done'].includes(t.status)) {
-    const agents = usable();
-    body.append(h('div.orow2', {}, h('div.k', {}, 'Give it to'), h('div.v', {}, sel([...(agents.some((x) => x.id === t.agent) ? [] : [['', `${name} (not found)`, true]]), ...agents.map((x) => [x.id, x.name])], agents.some((x) => x.id === t.agent) ? t.agent : '',
+    const agents = allowed();
+    body.append(h('div.orow2', {}, h('div.k', {}, 'Give it to'), h('div.v', {}, sel([...(agents.some((x) => x.id === t.agent) ? [] : [['', `${name} (${a && a.installed ? 'not allowed for runs' : 'not found'})`, true]]), ...agents.map((x) => [x.id, x.name])], agents.some((x) => x.id === t.agent) ? t.agent : '',
       (v) => act(b, { type: 'reassign', task: t.id, agent: v, mode: choiceFor(agentOf(v)).mode }), { 'aria-label': `Give ${t.id} to`, 'data-focus': `${t.id}:give` }))));
   }
   return row;

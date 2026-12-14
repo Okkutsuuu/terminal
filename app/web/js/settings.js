@@ -5,6 +5,7 @@ import { LIGHT, DARK, TERMINAL_THEMES } from './tokens.js';
 import { h, frag } from './dom.js';
 import { ico, kbd } from './icons.js';
 import { capKeys, fromEvent, parse } from './keys.js';
+import { allowControl } from './orchestration.js';
 
 const SECTIONS = [
   ['general', 'General'], ['appearance', 'Appearance'], ['terminal', 'Terminal'], ['stage', 'Stage'],
@@ -258,6 +259,12 @@ function agents() {
   return [
     group('Coding agents', `Agents are found by looking for their programs on your PATH. ${APP()} runs them unmodified and never edits their configuration.`, rows,
       h('div', { style: { marginTop: '12px' } }, small('Look again', async () => { await native('agents.refresh'); setTimeout(() => redraw && redraw(), 1500); }))),
+    group('Runs of several agents', `A run gives each task to an agent as its first message, so what is in a task goes to that agent's provider. A run starts only the agents you switch on here; ${APP()} starts no other, whatever a run says. Open a project's run with ${keyLabel('agents.open')}.`,
+      allowControl(() => redraw && redraw()),
+      h('div', { style: { marginTop: '14px' } }, fields(
+        field('Agents at work at once, in a new run', seg('orchestration.agents', [1, 2, 3, 4].map((n) => [n, String(n)]), 'Agents at work at once, in a new run')),
+        field('Attempts for a task, in a new run', seg('orchestration.attempts', [1, 2, 3, 4, 5].map((n) => [n, String(n)]), 'Attempts for a task, in a new run')))),
+      h('div.gd', { style: { marginTop: '10px' } }, 'A run can lower or raise these for itself before it starts, never past 4 agents and 5 attempts. Each brief for an agent that is paid per use is shown to you before it is sent.')),
     group('Modes and models', 'The Switch shows, for each agent, whether it is signed in, who pays for its use, its models, and what works in each mode.',
       h('div', { style: { marginTop: '12px' } }, small('Open the Switch', () => { overlays.close(); command('switch.open'); }))),
     group('Hooks', `${APP()} does not install hooks in this version. Agents that report their status to the terminal need none, and others fall back to the bell.`),
@@ -331,6 +338,7 @@ function privacy() {
       ['Resumable sessions', 'Which agent ran in which folder, the last title it gave its terminal, and when it stopped.'],
       ['Model choices', 'The models you marked as favourites, and the agent, mode, model and reasoning level you last started sessions with.'],
       ['Project context', 'For each project: your notes and tasks, which agent sessions worked there, and every handoff you approved. From a Unified conversation, also your last few messages and its last reply, with anything that looks like a secret taken out. Only while it is switched on below.'],
+      ['Runs of several agents', 'For each project, the run you last wrote: its tasks, what each agent reported, what git said changed, how the tests ended, and where its working copies are. The working copies themselves are folders under ~/.okkutsu/worktrees, each on a branch of its own in your repository.'],
       ['Stage website data', 'Sign-ins and storage of the sites you watch, in the Stage\'s own stores: one for each profile.'],
       ['Stage profiles', 'The names you gave them.'],
     ])),

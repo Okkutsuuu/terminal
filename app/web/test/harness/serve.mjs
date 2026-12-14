@@ -29,6 +29,7 @@ export function settingsDefaults() {
   for (const m of src.matchAll(/^\s*"([\w.]+)": \((.+), \.\w+/gm)) {
     const raw = m[2].trim();
     if (raw === '[String: String]()') out[m[1]] = {};
+    else if (raw === '[String]()') out[m[1]] = [];
     else out[m[1]] = /^[A-Za-z_]\w*$/.test(raw) && !['true', 'false'].includes(raw) ? named(raw) : JSON.parse(raw);
   }
   return out;

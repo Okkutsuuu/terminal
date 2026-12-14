@@ -139,6 +139,11 @@
     return { k, run: k.run, t };
   };
   const placeOf = (k, run, id, root) => { const o = ownerOf(run, id); const a = o && k.areas.find((x) => x.run === run.id && x.task === o); return a ? a.real : root; };
+  /// Only an agent the person named in Settings is started by a run, as the host has it.
+  const notAllowed = (run, id) => {
+    const t = run.tasks.find((x) => x.id === id);
+    return t && (H.settings['orchestration.allowed'] || []).includes(t.agent) ? null : `${id}'s agent is not among the agents you allowed runs to start. Allow it in Settings, under Agents.`;
+  };
   /// Why a brief's agent may not start: the limits the interface cannot lift.
   const refusal = (token) => {
     const d = H.handoffs[token];
@@ -146,6 +151,8 @@
     const k = book(d.brief.root);
     if (!k.run || k.run.id !== d.brief.run) return "That task is no longer in this project's run.";
     if (k.run.state !== 'going') return 'This run is not going, so nothing is started.';
+    const no = notAllowed(k.run, d.brief.task);
+    if (no) return no;
     const most = Math.min(k.run.limits.attempts, 5);
     return (k.starts[d.brief.task] || 0) >= most ? `${d.brief.task} has been started ${most} ${most === 1 ? 'time' : 'times'}, which is this run's limit for a task.` : null;
   };
@@ -471,6 +478,7 @@
         const { k, run, t } = named(m);
         if (t.status !== 'brief') throw new Error('That task is not waiting to start.');
         if (run.state !== 'going') throw new Error('This run is not going, so nothing is started.');
+        if (notAllowed(run, t.id)) throw new Error(notAllowed(run, t.id));
         if (H.briefFails) throw new Error(H.briefFails);
         const owner = ownerOf(run, t.id);
         let a = owner && k.areas.find((x) => x.run === run.id && x.task === owner), made = false;
