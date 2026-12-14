@@ -139,11 +139,15 @@ Environment variables are looked at by name only.
 - **Sessions** `--session-id <uuid>`, `-r/--resume <id>`, `-c/--continue`, `--fork-session`
   [ran] [mac]. Okkutsu gives each new Claude Code session an id of its own, so that exact session
   can be returned to. A first message is the last argument.
-- **Images, Native Mode** the TUI reads the clipboard itself on Ctrl+V and turns a pasted or
-  dropped image path into an `[Image #N]` chip [doc
-  https://code.claude.com/docs/en/interactive-mode]. PNG, JPEG, GIF, WebP.
-  Whether a bracketed-pasted path becomes a chip inside Okkutsu is [unverified] until tested on
-  the Mac.
+- **Images, Native Mode** three documented ways [doc: Claude Code documentation, "Work with
+  images", read 14 Dec 2026, and https://code.claude.com/docs/en/interactive-mode]: "Drag and
+  drop an image into the Claude Code window", "Copy an image and paste it into the CLI with
+  `Ctrl+V`", and "Provide an image path to Claude". An image it took shows as `[Image #1]`.
+  PNG, JPEG, GIF, WebP. Okkutsu uses the third: a pasted, dropped or chosen picture becomes a
+  private PNG or JPEG file and its path is pasted as text (D-039). Claude Code's own Control-V
+  still works inside Okkutsu's terminal, because Okkutsu passes the key through and Claude Code
+  reads the clipboard itself. Whether a pasted path becomes an `[Image #N]` chip inside Okkutsu
+  is [unverified] until tested on the Mac.
 - **Status** OSC 7501 (verified in Phase 0), OSC 9;4 progress, OSC 133, title.
 - **Usage** In Native Mode only what Claude Code draws itself (`/usage`). Shown as unavailable in
   Okkutsu.
@@ -165,8 +169,13 @@ Environment variables are looked at by name only.
   `codex debug models --bundled` [mac].
 - **Sessions** `codex resume --last`, `codex resume <id>`, `codex fork` [mac]. Codex takes no id
   for a new session, so Okkutsu can return to "the last session in this folder", not to one by id.
-- **Images, Native Mode** `-i/--image <path>` attaches to the first prompt [ran]. In the TUI,
-  Ctrl+V reads the clipboard [ran: binary text]. Pasted paths: [unverified].
+- **Images, Native Mode** `-i/--image <path>` attaches to the first prompt [ran]; the
+  documentation also says to "paste an image into the interactive composer" [doc
+  https://learn.chatgpt.com/docs/codex/cli, read 14 Dec 2026]. In the TUI, Ctrl+V reads the
+  clipboard [ran: binary text]. Okkutsu pastes the path of a private file (D-039) and does not
+  use `--image`, which exists only for a first prompt. What Codex does with a pasted image path
+  is [unverified]: its documentation does not say, so the capability note promises only that
+  the path is put in the terminal.
 - **Status** OSC 7501 (verified in Phase 0), OSC 9 notifications.
 - **Notes** `--full-auto` no longer exists; Okkutsu never passes approval-bypass flags.
 
@@ -199,7 +208,12 @@ Environment variables are looked at by name only.
 - **Native Mode flags, 2.0.21** `-m/--model`, `--reasoning-effort`, `-r/--resume <id>`,
   `-c/--continue`, `-s/--session-id <id>` [mac]. A first message is the last argument.
 - **Images, Native Mode** Ctrl+V pastes a clipboard image; a dragged or pasted image file becomes
-  an `[Image #N]` chip [doc: bundled user guide, 03].
+  an `[Image #N]` chip [doc: bundled user guide, 03]. An `--image` flag exists for prompts given
+  on the command line (since 1.0.94) [doc: Grok Build changelog, read 14 Dec 2026]; Okkutsu does
+  not use it. A pasted path inside Okkutsu: [unverified].
+- **Images, Unified Mode** image blocks in the prompt, the protocol's own way, when `initialize`
+  says `promptCapabilities.image` (true on 2.0.21 [mac]). Okkutsu sends PNG or JPEG only (D-038).
+  A full turn with a real picture inside the app: [unverified], in the acceptance run.
 - **Status** OSC 7501 only if the terminal answers the support query (Okkutsu does), else
   OSC 9 / 99 / 777 or BEL by terminal.
 
@@ -237,10 +251,32 @@ reason; nothing is simulated. In general terms:
 | Change model mid-session | No: a new session is started (the old one stays resumable) | Yes where the option exists |
 | Create / resume session | Yes / the agent's own resume command | Yes / `session/load` or `session/resume` where advertised |
 | Permissions | The agent's own prompts; Okkutsu never answers | `session/request_permission`, answered by the person |
-| Images | Clipboard image saved to a private temporary file and its path pasted (verified per agent) | Image content blocks where `promptCapabilities.image` |
+| Images | A pasted, dropped or chosen picture is saved to a private file and its path is pasted as text for the person to send. What the agent makes of the path is the agent's own (documented for Claude Code and Grok Build) | Image content blocks where `promptCapabilities.image`; else the same private file and its path in the message, with a note |
 | Streaming, tool activity, plan | The TUI draws it | Yes |
 | Usage and limits | Not available | Only what the agent reports (`usage_update`); else unavailable |
 | Cancel | The agent's own key | `session/cancel` |
+
+## Images (Okkutsu Vision)
+
+How a picture reaches an agent is decided by who takes it, not by which agent it is (D-039):
+
+- **Unified Mode, agent says it takes images:** ACP image blocks (`type: "image"`, `mimeType`,
+  base64 `data`) in `session/prompt`. Okkutsu says "received" once the agent took the turn.
+- **Unified Mode, agent takes no images:** a private file, its plain path in the message, and a
+  note that names the agent. The agent reads the file with its own tools if it can.
+- **Native Mode, and any other program in a terminal:** a private file, its path pasted as
+  text. Okkutsu says where the picture was saved, never that the agent has it.
+
+Every picture is redrawn before it goes anywhere (D-038): PNG, or JPEG when the PNG would be
+over 3.75 MB, longest side at most 3072 px. Okkutsu opens PNG, JPEG, GIF, WebP, TIFF, BMP, HEIC
+and AVIF where the Mac's WebKit does; not SVG, not PDF. These bounds are Okkutsu's own and sit
+inside what the agents document (Claude Code: PNG, JPEG, GIF, WebP; OpenCode: up to 20 MiB).
+No provider's per-model limits are hardcoded: a model that cannot read a picture says so
+itself, and its answer is shown.
+
+Not used, on purpose: an agent's own paste key typed by Okkutsu (it never sends keystrokes for
+the person), start-up flags such as `--image` (first prompt only), inline-image escape
+sequences (picture bytes in a terminal).
 
 ## Still to verify on a signed-in Mac
 
@@ -250,6 +286,9 @@ Kept here so nobody mistakes them for facts.
    cancel, an image, and loading the conversation again after a restart.
 2. The agent checks (`AgentProbe`) against the three installed agents, inside the app.
 3. `codex login status` wording when signed in.
-4. Native image attach by pasted path, per agent, inside Okkutsu.
+4. Native image attach by pasted path, per agent, inside Okkutsu: does Claude Code, Codex and
+   Grok Build each show its own image mark for a pasted path, with and without spaces in it.
+   Also: a real screenshot (`⌃⇧⌘4`) pasted with `⌘V`, a file dragged from Finder, and what
+   "Copy Image" in Safari and Chrome puts on the clipboard.
 5. Whether Claude Code and Codex emit OSC 7501 unchanged in their current versions.
 6. OpenCode 2 end to end (needs it installed).

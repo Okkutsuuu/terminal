@@ -22,10 +22,11 @@
 // FAKE_ACP_STATE=<folder> (or the arguments `--state <folder>`) keeps sessions there so
 // session/load can replay them; FAKE_ACP_PROTOCOL=<n> answers initialize with that protocol version.
 //
-// Two files in the state folder let a test ask for a start that goes wrong, without restarting
+// Files in the state folder let a test ask for a start that is different, without restarting
 // whatever starts the agent: `fail-next-start` (the agent stops at once; the file is removed
-// first, so the start after it is a normal one) and `sign-in-expired` (the saved sign-in is
-// refused for as long as the file is there).
+// first, so the start after it is a normal one), `sign-in-expired` (the saved sign-in is
+// refused for as long as the file is there) and `no-images` (the agent says it takes no images,
+// as FAKE_ACP_IMAGES=no does, for as long as the file is there).
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -179,7 +180,7 @@ function handle(m) {
       send({ method: '_fake/settings/update', params: { ready: true } });
       return reply(id, {
         protocolVersion: Number(env.FAKE_ACP_PROTOCOL || 1),
-        agentCapabilities: { loadSession: true, promptCapabilities: { image: env.FAKE_ACP_IMAGES !== 'no', audio: false, embeddedContext: true },
+        agentCapabilities: { loadSession: true, promptCapabilities: { image: env.FAKE_ACP_IMAGES !== 'no' && !told('no-images'), audio: false, embeddedContext: true },
           mcpCapabilities: { http: false, sse: false }, sessionCapabilities: { close: {}, list: {} } },
         authMethods: [{ id: 'fake-token', name: 'Saved sign-in', description: 'Use the saved test sign-in' },
           { id: 'fake-terminal', name: 'Sign in in a terminal', type: 'terminal', args: ['login'] }],

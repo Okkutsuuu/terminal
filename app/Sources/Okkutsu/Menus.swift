@@ -41,8 +41,9 @@ final class Menus: NSObject, NSMenuItemValidation {
             .separator(), command("session.close"), command("workspace.close"),
         ]))
         main.addItem(submenu("Edit", [
-            editItem("Cut", "cut", "x"), editItem("Copy", "copy", "c"), editItem("Paste", "paste", "v"),
+            editItem("Cut", "cut", "x"), editItem("Copy", "copy", "c"), pasteItem(),
             editItem("Select All", "selectAll", "a"),
+            .separator(), command("session.attachImage", "Attach an Image…"),
             .separator(), command("terminal.find", "Find…"), command("terminal.clear"),
         ]))
         main.addItem(submenu("View", [
@@ -144,6 +145,16 @@ final class Menus: NSObject, NSMenuItemValidation {
         mi.representedObject = op
         return mi
     }
+
+    /// Paste carries the standard `paste:` action, so the system knows the reading of the
+    /// pasteboard that follows was the person's own paste.
+    private func pasteItem() -> NSMenuItem {
+        let mi = NSMenuItem(title: "Paste", action: #selector(paste(_:)), keyEquivalent: "v")
+        mi.target = self
+        return mi
+    }
+
+    @objc func paste(_ sender: Any?) { edit?("paste") }
 
     private func servicesItem() -> NSMenuItem {
         let mi = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")

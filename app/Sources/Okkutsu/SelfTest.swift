@@ -147,21 +147,80 @@ final class SelfTest {
             reply(Self.makeRepository(dir.appendingPathComponent("repo")), nil)
         case "test.fakeNext":
             // How the stand-in agent's next start goes: "fail" (it stops at once), "signIn" (its
-            // saved sign-in is refused), anything else for a normal start.
+            // saved sign-in is refused), "noImages" (it says it takes no images), anything else
+            // for a normal start.
             let state = dir.appendingPathComponent("fake-state")
             try? FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
             let how = b["how"] as? String ?? ""
-            for (name, wanted) in [("fail-next-start", how == "fail"), ("sign-in-expired", how == "signIn")] {
+            for (name, wanted) in [("fail-next-start", how == "fail"), ("sign-in-expired", how == "signIn"), ("no-images", how == "noImages")] {
                 let file = state.appendingPathComponent(name)
                 if wanted { try? Data().write(to: file) } else { try? FileManager.default.removeItem(at: file) }
             }
             reply(nil, nil)
+        case "test.paste":
+            // A paste, from a pasteboard of this run's own: the person's clipboard is never
+            // touched. `what`: "picture" (a drawn PNG, as a screenshot is), "text", "junk" (bytes
+            // that claim to be a PNG and are not), "file" (a picture file, as copied in Finder).
+            let pb = NSPasteboard.withUniqueName()
+            pb.clearContents()
+            switch b["what"] as? String ?? "" {
+            case "picture": if let png = Self.picture() { pb.setData(png, forType: .png) }
+            case "junk": pb.setData(Data("this only claims to be a picture".utf8), forType: .png)
+            case "file": if let url = pictureFile() { pb.writeObjects([url as NSURL]) }
+            default: pb.setString(b["text"] as? String ?? "", forType: .string)
+            }
+            app.edit("paste", from: pb)
+            reply(nil, nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { pb.releaseGlobally() }
+        case "test.drop":
+            // As if these had just been dropped on the window: a picture file and, with
+            // `other`, a file that is no picture and has a space in its name.
+            var urls: [URL] = []
+            if let url = pictureFile() { urls.append(url) }
+            if b["other"] as? Bool == true {
+                let other = dir.appendingPathComponent("scratch").appendingPathComponent("some notes.txt")
+                try? FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? Data("notes\n".utf8).write(to: other)
+                urls.append(other)
+            }
+            app.web.pretendDrop(urls)
+            reply(["paths": urls.map { $0.path }], nil)
+        case "test.images":
+            reply(app.images.report(), nil)
         case "test.done":
             finish()
             reply(nil, nil)
         default:
             reply(nil, "unknown test message")
         }
+    }
+
+    // MARK: Pictures for the Vision checks
+
+    /// A 640 by 400 picture drawn here, as PNG: two colours and a see-through corner.
+    static func picture() -> Data? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 400, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        NSColor(red: 0.13, green: 0.25, blue: 0.5, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 640, height: 400).fill()
+        NSColor(red: 0.94, green: 0.75, blue: 0.25, alpha: 1).setFill()
+        NSRect(x: 160, y: 100, width: 320, height: 200).fill()
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: 40, height: 40).fill(using: .copy)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// The same picture as a file in the run's own folder.
+    private func pictureFile() -> URL? {
+        let url = dir.appendingPathComponent("scratch").appendingPathComponent("a picture.png")
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let png = Self.picture(), (try? png.write(to: url)) != nil else { return nil }
+        return url
     }
 
     // MARK: A repository for the project context checks

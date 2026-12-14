@@ -22,6 +22,7 @@
   { "id": "session.goto7", "title": "Go to session 7", "group": "Sessions", "key": "cmd+7", "menu": "Window" },
   { "id": "session.goto8", "title": "Go to session 8", "group": "Sessions", "key": "cmd+8", "menu": "Window" },
   { "id": "session.goto9", "title": "Go to session 9", "group": "Sessions", "key": "cmd+9", "menu": "Window" },
+  { "id": "session.attachImage", "title": "Attach an image", "group": "Sessions", "key": "", "menu": "Edit" },
   { "id": "terminal.find", "title": "Find in the terminal", "group": "Sessions", "key": "cmd+f", "menu": "Edit" },
   { "id": "terminal.clear", "title": "Clear the terminal", "group": "Sessions", "key": "cmd+k", "menu": "Edit" },
   { "id": "terminal.bigger", "title": "Bigger terminal text", "group": "Workspace", "key": "cmd+=", "menu": "View" },

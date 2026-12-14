@@ -1,7 +1,7 @@
 # Security
 
 Last updated 14 December 2026. Applies to v0.1.1 and to the v0.2 work in progress (agents in two
-modes, project context, handoffs). The audit behind the v0.1.1 changes is
+modes, project context, handoffs, pictures). The audit behind the v0.1.1 changes is
 [AUDIT-V0.1.md](AUDIT-V0.1.md). Verification status of each control is in
 [FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md).
 
@@ -22,6 +22,8 @@ between them is the most important boundary in the product.
 | Agent sign-ins (subscription logins, tokens, API keys) | With each agent, where the agent keeps them. Okkutsu holds none, reads none and passes none on |
 | A Unified conversation (messages, tool reports) | Host memory, for redrawing; the agent's own store, on the agent's terms |
 | Project context (notes, tasks, session list, handoffs; CONTINUITY.md) | `~/Library/Application Support/Okkutsu/continuity/`, one file per project, the person's account only (0700 / 0600) |
+| A picture waiting to be sent with a message (D-039) | Host memory only, until it is sent, removed or its conversation ends |
+| A picture saved for a terminal (D-040) | A private folder for this run in the person's temporary folder (0700 / 0600), removed with the picture, the session or the run |
 
 ## Trust zones
 
@@ -57,6 +59,10 @@ between them is the most important boundary in the product.
    permission rules, exactly as it does in its terminal.
 5. **A repository on disk** (untrusted input). Its settings and file names are data. Git is run
    in it read-only, with the programs it can name switched off (D-033).
+6. **The picture helper** (untrusted, holds nothing). A third web view, in no window, with no
+   message handler, no stored data and an empty page that may load nothing. Pictures are opened
+   there and nowhere else. Only one function's return value comes back from it, and the host
+   checks that like a stranger's (D-038).
 
 ## Rules
 
@@ -174,6 +180,35 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
   switches.
 - The repository never contains credentials, tokens, personal paths or private machine details.
 
+### Pictures (v0.2, Okkutsu Vision; D-038 to D-040)
+
+- The clipboard is read once, by the host, when the person pastes. Nothing watches it, and
+  nothing is ever written to it by Vision.
+- A picture stays on the Mac until the person sends it: with their message in a conversation,
+  or by pressing Return on a path in a terminal. Okkutsu has no server and uploads nothing.
+- No picture is decoded in the host or in the interface. It is opened in the picture helper
+  (zone 6), drawn afresh as PNG or JPEG, and only that new picture is used. What the helper
+  gives back is checked: kind, plain base64, first bytes, weight, sides. A picture that fails
+  any check, takes too long or ends the helper's process is refused.
+- What a file is, is told from its first bytes. SVG and PDF are never opened as pictures.
+- A picture's bytes never go into a terminal. A terminal gets a path as text, escaped the way
+  Terminal escapes a dropped file. A path with a control character in it is not typed at all:
+  a new line in a file's name would arrive as the Return key.
+- The path goes through the terminal's ordinary paste, so a program that asked for bracketed
+  paste gets it as one paste, and Okkutsu never presses Return.
+- Okkutsu says "received" only when an agent took the message the picture went with. For a
+  terminal it says the picture was saved and where its path is, never that it was attached.
+- The interface names pictures by ids the host made. It holds previews, never a path and never
+  a waiting picture's bytes. The files it can cause to be read are only those the person
+  dropped, chose in the system's file panel, or had on the clipboard when they pasted. Dropped
+  paths stay in the host and are given once.
+- Picture files are private (0700 folder, 0600 files, made new, never through a link), named
+  by Okkutsu, and removed with the picture, the session or the run. What a run that was ended
+  without warning left behind is removed at the next launch, and only that (D-040).
+- The Stage has no part in any of this. Every `images.` message comes through the interface's
+  bridge, which takes messages only from the main frame of `okkutsu://app`; a site in the Stage
+  has no handler to call and no way to learn that a picture exists.
+
 ## Known risks to watch
 
 | Risk | Mitigation |
@@ -197,6 +232,13 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 | An agent's reply or plan, or a file's name, carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent earlier; nobody checked it" on the sheet and in the sent text, are quoted or written on one line so they cannot pass for a part of their own, can be switched off, and the opening and closing tell the new agent that they are data and to trust the repository over the note. This lowers the risk; it cannot remove it |
 | Agents run as the person, with the person's files and network | Okkutsu does not sandbox an agent: that is the agent's own job and its provider's. Okkutsu never answers an agent's permission request (D-029) |
 | A file git ignores changes during a switch and is not noticed | Said in CONTINUITY.md; the comparison covers what git reports as changed |
+| A malformed picture attacks the decoder | It is decoded only in the picture helper, a WebKit process with no bridge, no files and no data of Okkutsu's (D-038). If that process were taken over it would still sit in WebKit's sandbox beside WebKit's network process, holding one picture: keep macOS updated |
+| A picture carries hidden notes (location, device, a thumbnail of the uncropped original) | Only the redrawn picture goes on; nothing but pixels survives the redraw |
+| A picture saved for a terminal can be read by the person's other programs while it exists | It holds only what the person chose to give an agent. It is removed with the picture, the session or the run |
+| An agent given a path has read the picture before the person removes it | Removing takes the file away, not what was read. The strip says only that the file was removed |
+| A file's name is made to type something into the terminal when dropped | Every character a shell could read is escaped; names with control characters are left out and the person is told |
+| A picture in a browser is copied together with a link, and the link was what the person meant to paste | In a session the picture is taken. The rule is narrow (text that is empty, or a link beside a picture) and to be checked with Safari and Chrome in the v0.2 acceptance run |
+| An agent in a terminal treats a pasted path differently than its documents say | The strip never claims the agent took it; the agent's own `[Image #N]` mark is the confirmation. Per agent: PROVIDERS.md, to verify on the Mac |
 
 ## Checked on every self-test run
 
@@ -204,7 +246,12 @@ From the Stage page's own world, where a site's scripts run: no `okkutsu` or `st
 handler is visible, Okkutsu's `__okk` controls are not defined, and `okkutsu://app/` cannot be
 fetched (TESTING.md, A-2). Bridge messages from anywhere but the interface's main frame are
 refused and counted (`rejected_messages`). The Stage page asking for the microphone is refused.
-A paste containing an end-of-paste marker reaches the program as one paste.
+A paste containing an end-of-paste marker reaches the program as one paste. Since v0.2: bytes
+that only claim to be a picture are refused; a picture pasted into a terminal arrives there as
+a path and never as bytes; its file is a real picture, private (0700 / 0600), and gone when
+removed or when its session closes; a picture waiting for a conversation is in memory, not in
+a file, and nothing is held after it is sent; "received" appears only after the stand-in agent
+took the message, and a refused message says "Not sent."
 
 ## Reporting
 

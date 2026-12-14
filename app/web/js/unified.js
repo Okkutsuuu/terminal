@@ -4,6 +4,7 @@
 import { h, frag } from './dom.js';
 import { ico } from './icons.js';
 import { parse, render } from './markdown.js';
+import { thumb } from './pictures.js';
 
 const TOOL_ICON = { read: 'file', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'prompt', fetch: 'globe', think: 'focus' };
 const STATUS = { pending: 'Waiting', in_progress: 'Running', completed: 'Done', failed: 'Did not finish' };
@@ -19,10 +20,11 @@ export function optionSummary(options) {
 
 export class UnifiedView {
   /// `shorten(path)` gives a path as it is shown: inside the project, from the project's folder.
-  /// `attach` says whether images can be attached here at all (the host's part of it exists).
   /// `caution()` gives a sentence when sending now deserves a second thought, or ''.
-  constructor({ id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten, caution, attach = false, attachments }) {
-    Object.assign(this, { id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten: shorten || ((p) => p), caution: caution || (() => ''), canAttach: attach });
+  /// `onAttach()` asks for pictures to be chosen; `onInspect(a)` shows one that waits to be sent.
+  constructor({ id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, onAttach, onInspect, shorten, caution }) {
+    Object.assign(this, { id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, onAttach: onAttach || (() => {}), onInspect: onInspect || (() => {}),
+      shorten: shorten || ((p) => p), caution: caution || (() => '') });
     this.kind = 'unified';
     this.opened = true;
     this.cell = null;
@@ -31,7 +33,9 @@ export class UnifiedView {
     this.early = [];
     this.loaded = false;
     this.seq = 0;
-    this.pending = attachments || [];   // images waiting to be sent: [{ id, name, thumb }]
+    // Pictures given to this conversation: [{ id, name, thumb, file? }]. The host holds the pictures
+    // themselves. One marked `file` is not sent as an image: its path is in the message as text.
+    this.pending = [];
     this.dirty = new Set();
 
     this.col = h('div.conv-col', { role: 'log', 'aria-label': `Conversation with ${name}`, 'aria-live': 'off' });
@@ -40,10 +44,11 @@ export class UnifiedView {
     this.input = h('textarea', { rows: '1', spellcheck: 'true', 'aria-label': `Message ${name}` });
     this.tray = h('div.tray', { role: 'list', 'aria-label': 'Images to send' });
     this.optionsBtn = h('button.opt', { 'aria-haspopup': 'dialog', onclick: () => this.onOptions(this) });
-    this.attachBtn = h('button.ibtn', { 'aria-label': 'Attach an image', title: 'Attach an image', onclick: () => this.native('attach.choose', { id }) }, frag(ico('attach')));
+    this.attachBtn = h('button.ibtn', { 'aria-label': 'Attach an image', title: 'Attach an image', onclick: () => this.onAttach() }, frag(ico('attach')));
     this.sendBtn = h('button.send', { onclick: () => (this.state.phase === 'working' ? this.stop() : this.send()) });
     this.cautionEl = h('div.caution', { role: 'status' });
-    this.composer = h('div.composer', {}, this.cautionEl, this.tray, this.input, h('div.crow', {}, this.attachBtn, this.optionsBtn, h('div.grow'), this.sendBtn));
+    this.noteEl = h('div.caution', { role: 'status' });
+    this.composer = h('div.composer', {}, this.cautionEl, this.noteEl, this.tray, this.input, h('div.crow', {}, this.attachBtn, this.optionsBtn, h('div.grow'), this.sendBtn));
     this.el = h('div.conv', {}, this.scroll, h('div.conv-foot', {}, this.composer));
 
     this.input.addEventListener('input', () => this.grow());
@@ -283,18 +288,16 @@ export class UnifiedView {
     this.optionsBtn.textContent = '';
     this.optionsBtn.append(h('span', {}, summary || this.name), frag(ico('chevron', 14)));
     this.optionsBtn.setAttribute('aria-label', summary ? `Model and reasoning level: ${summary}. Change` : `${this.name}. Switch agent`);
-    this.attachBtn.style.display = this.canAttach && live && st.images ? '' : 'none';
+    // Shown only where the agent says it takes images. Where it does not, a pasted or dropped
+    // picture is still of use: its path goes into the message (the host says so each time).
+    this.attachBtn.style.display = live && st.images ? '' : 'none';
     this.drawTray();
   }
 
   drawTray() {
     this.tray.textContent = '';
     this.tray.style.display = this.pending.length ? '' : 'none';
-    for (const a of this.pending) {
-      const x = h('button.x', { 'aria-label': `Remove ${a.name}`, onclick: () => this.removeAttachment(a.id) }, frag(ico('close', 12)));
-      this.tray.append(h('div.thumb', { role: 'listitem' },
-        h('button.pic', { 'aria-label': `Look at ${a.name}`, onclick: () => this.native('attach.inspect', { attachment: a.id }) }, h('img', { src: a.thumb, alt: a.name })), x));
-    }
+    for (const a of this.pending) this.tray.append(thumb(a, { look: (p) => this.onInspect(p), remove: (p) => this.removeAttachment(p.id) }));
   }
 
   addAttachments(list) {
@@ -303,11 +306,19 @@ export class UnifiedView {
     this.focus();
   }
 
+  /// The pictures the host holds for this conversation, after the interface started over.
+  setAttachments(list) { this.pending = [...(list || [])]; this.drawTray(); }
+
   removeAttachment(aid) {
+    const was = this.pending.find((a) => a.id === aid);
     this.pending = this.pending.filter((a) => a.id !== aid);
-    this.native('attach.remove', { attachment: aid });
+    this.native('images.remove', { attachment: aid });
+    this.note(was && was.file ? 'The file was removed. If its path is still in your message, take it out before you send.' : '');
     this.drawTray();
   }
+
+  /// A sentence about pictures just given: one that could not be opened, or where a path went.
+  note(text) { this.noteEl.textContent = text || ''; }
 
   grow() {
     const t = this.input;
@@ -319,7 +330,7 @@ export class UnifiedView {
   async send() {
     if (this.state.phase !== 'ready' || this.sending) return;
     const text = this.input.value;
-    const images = this.pending.map((a) => a.id);
+    const images = this.pending.filter((a) => !a.file).map((a) => a.id);
     if (!text.trim() && !images.length) return;
     // Said once; sending again, with nothing changed, goes ahead. The choice is the person's.
     const warn = this.caution();
@@ -332,10 +343,11 @@ export class UnifiedView {
     if (r && r.ok) {
       this.input.value = '';
       this.pending = [];
+      this.note('');
       this.grow();
       this.drawTray();
       this.toEnd(true);
-    }
+    } else if (images.length) this.note(`Not sent: ${this.name} could not be given the message just now. It is still here, with its images.`);
   }
 
   calm() { if (this.warned) { this.warned = null; this.cautionEl.textContent = ''; } }

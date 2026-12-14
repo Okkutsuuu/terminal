@@ -681,6 +681,123 @@ export async function run(ctx) {
     check('context_nothing_recorded_after_clearing', (await get()).context.sessions.length === 0);
   });
 
+  // ---------- pictures: a paste and a drop, into a conversation and into a terminal ----------
+  // Pastes come from a pasteboard of the run's own (test.paste): the person's clipboard is not
+  // touched. The pictures are opened by the real helper and saved by the real host.
+  if (A && opts.fakeAgent) await step('vision', async () => {
+    const report = () => native('test.images');
+    const poll = async (fn, ms = 6000) => { const t0 = performance.now(); for (;;) { const v = await fn(); if (v || performance.now() - t0 > ms) return v; await sleep(100); } };
+    const thumbs = (u) => [...u.view.tray.querySelectorAll('.thumb img')];
+    const dropOn = (el) => {
+      const dt = new DataTransfer();
+      for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    };
+    // The page cannot make a drag that carries files, so the two listeners are told it does.
+    const asFiles = (on) => { DataTransfer.prototype.__okkTypes = on; };
+    const realTypes = Object.getOwnPropertyDescriptor(DataTransfer.prototype, 'types');
+    Object.defineProperty(DataTransfer.prototype, 'types', { configurable: true, get() { return DataTransfer.prototype.__okkTypes ? ['Files'] : realTypes.get.call(this); } });
+
+    const U = await startAgent({ agent: 'fake', mode: 'unified', model: '', effort: '' }, { dir: opts.scratch });
+    check('vision_conversation_opens', !!U && !!await until(() => phase(U) === 'ready', 15000), U && phase(U));
+    if (!U) return;
+    check('vision_attach_button_where_the_agent_takes_images', U.view.state.images === true && U.view.attachBtn.style.display !== 'none', U.view.state.images);
+
+    await native('test.paste', { what: 'picture' });
+    const first = await until(() => thumbs(U)[0], 20000);
+    check('vision_pasted_picture_waits_in_the_message', !!first && first.getAttribute('src').startsWith('data:image/jpeg;base64,') && U.view.input.value === '', first ? first.getAttribute('src').slice(0, 30) : U.view.noteEl.textContent);
+    check('vision_preview_draws', !!first && !!await until(() => first.naturalWidth > 0 && first.naturalWidth <= 256, 4000), first && first.naturalWidth);
+    let rep = await report();
+    check('vision_waiting_picture_is_held_in_memory_not_in_a_file', rep.held === 1 && rep.files.length === 0, rep);
+    await snap('vision-tray');
+
+    U.view.tray.querySelector('.thumb .pic').click();
+    const look = await until(() => overlays.kind === 'dialog' && document.querySelector('.look'), 5000);
+    const big = look && look.querySelector('.look-pic img');
+    check('vision_picture_can_be_looked_at', !!look && /640 × 400/.test(look.textContent) && /PNG/.test(look.textContent) && !!await until(() => big.naturalWidth === 640 && big.naturalHeight === 400, 4000), look && look.textContent);
+    await snap('vision-look');
+    clickText('.look .pill', 'Done');
+    await until(() => !overlays.open, 2000);
+
+    await native('test.paste', { what: 'text', text: 'image of what' });
+    check('vision_text_still_pastes_as_text', !!await until(() => U.view.input.value === 'image of what', 4000) && thumbs(U).length === 1, U.view.input.value);
+    await native('test.paste', { what: 'junk' });
+    check('vision_bytes_that_are_no_picture_are_refused', !!await until(() => /not an image Okkutsu can open/.test(U.view.noteEl.textContent), 8000) && thumbs(U).length === 1, U.view.noteEl.textContent);
+    await native('test.paste', { what: 'file' });
+    check('vision_copied_picture_file_waits_too', !!await until(() => thumbs(U).length === 2, 20000), U.view.noteEl.textContent);
+    U.view.tray.querySelectorAll('.thumb .x')[1].click();
+    check('vision_removed_picture_is_let_go', !!await poll(async () => thumbs(U).length === 1 && (await report()).held === 1, 3000), await report());
+
+    await U.view.send();
+    check('vision_agent_received_the_picture', !!await until(() => /Images received: 1 \(image\/png \d+ bytes\)/.test(said(U)), 10000), said(U).slice(-200));
+    const note = [...U.view.col.querySelectorAll('.item.user .sent-note')].pop();
+    check('vision_received_is_said_once_the_agent_took_it', !!note && note.textContent === 'Fake Agent received the image.' && thumbs(U).length === 0, note && note.textContent);
+    check('vision_sent_picture_keeps_its_preview', U.view.col.querySelectorAll('.item.user .sent-images img').length === 1);
+    rep = await report();
+    check('vision_nothing_is_held_after_sending', rep.held === 0 && rep.files.length === 0, rep);
+
+    // A drop on the conversation: the host reads the dropped file itself.
+    await until(() => phase(U) === 'ready', 8000);
+    await native('test.drop', {});
+    asFiles(true); dropOn(U.view.scroll); asFiles(false);
+    check('vision_dropped_picture_waits_in_the_message', !!await until(() => thumbs(U).length === 1, 20000), U.view.noteEl.textContent);
+    await ask(U, 'refuse it');
+    const refused = await until(() => { const n = [...U.view.col.querySelectorAll('.item.user .sent-note')].pop(); return n && n.textContent === 'Not sent.' && n; }, 8000);
+    check('vision_refused_message_says_not_sent', !!refused);
+
+    // A terminal: the picture becomes a private file and only its path is typed.
+    command('session.focus', { id: A.id });
+    await until(() => focused() === A, 2000);
+    type(A, 'clear\r'); await sleep(400);
+    await native('test.paste', { what: 'picture' });
+    const line = () => tail(A, A.view.term.rows).replace(/\n/g, '');
+    const typedPath = await until(() => { const m = /(\/\S*okkutsu-images\/run-[0-9a-f]+\/image-\d+\.png)/.exec(line()); return m && m[1]; }, 20000);
+    check('vision_terminal_gets_a_path_not_a_picture', !!typedPath, line().slice(-200));
+    const strip = A.sheet.querySelector('.saved');
+    check('vision_terminal_says_saved_never_attached', !!strip && /Saved to a private file/.test(strip.textContent) && !/attached/i.test(strip.textContent) && strip.querySelectorAll('.thumb img').length === 1, strip && strip.textContent);
+    rep = await report();
+    check('vision_saved_file_is_private', rep.files.length === 1 && rep.present === 1 && rep.fileModes.join() === '600' && rep.folderMode === '700' && rep.inTemporary === true, rep);
+    await snap('vision-terminal');
+    // The shell is asked what the file is: it is a real PNG of the size drawn.
+    type(A, '\x15'); await sleep(150);
+    if (typedPath) type(A, `file ${typedPath} | sed 's/^.*: /okk-kind: /'\r`);
+    check('vision_saved_file_is_a_real_picture', !!await until(() => /okk-kind: PNG image data, 640 x 400/.test(line()), 6000), line().slice(-240));
+
+    type(A, 'clear\r'); await sleep(300);
+    const drop = await native('test.drop', { other: true });
+    asFiles(true); dropOn(A.view.el); asFiles(false);
+    check('vision_files_dropped_on_a_terminal_are_typed_as_paths', !!await until(() => line().includes('a\\ picture.png') && line().includes('some\\ notes.txt'), 6000), { line: line().slice(-300), drop });
+    rep = await report();
+    check('vision_dropped_files_are_not_copied', rep.files.length === 1, rep);
+    type(A, '\x15'); await sleep(150);
+
+    // An agent that says it takes no images: the path goes into the message, said plainly.
+    await native('test.fakeNext', { how: 'noImages' });
+    const N = await startAgent({ agent: 'fake', mode: 'unified', model: '', effort: '' }, { dir: opts.scratch });
+    await until(() => N && phase(N) === 'ready', 15000);
+    await native('test.fakeNext', { how: '' });
+    check('vision_no_attach_button_where_the_agent_takes_none', !!N && N.view.state.images === false && N.view.attachBtn.style.display === 'none', N && N.view.state.images);
+    if (N) {
+      await native('test.paste', { what: 'picture' });
+      check('vision_path_in_the_message_where_images_are_not_taken', !!await until(() => /okkutsu-images\/run-[0-9a-f]+\/image-\d+\.png $/.test(N.view.input.value), 20000) && /does not take images/.test(N.view.noteEl.textContent), [N.view.input.value, N.view.noteEl.textContent]);
+      N.view.input.value = '';
+    }
+
+    // Ending a session removes what was saved for it.
+    for (const x of [U, N]) {
+      if (!x || !sessions.has(x.id)) continue;
+      command('session.focus', { id: x.id }); await sleep(80);
+      command('session.close');
+      if (await until(() => overlays.kind === 'dialog', 600)) document.querySelector('.dialog .pill.primary').click();
+      await until(() => !sessions.has(x.id), 5000);
+    }
+    rep = await report();
+    check('vision_closing_a_conversation_removes_its_file', rep.files.length === 1 && rep.present === 1 && rep.held === 0, rep);
+    command('session.focus', { id: A.id });
+    A.sheet.querySelector('.saved .thumb .x').click();
+    check('vision_removing_a_saved_picture_removes_its_file', !!await poll(async () => (await report()).files.length === 0, 3000), await report());
+    Object.defineProperty(DataTransfer.prototype, 'types', realTypes);
+  });
+
   // ---------- agents (optional): their own status reports reach the tab ----------
   if (opts.testAgents && A) await step('agents', async () => {
     const res = {};

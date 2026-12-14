@@ -480,3 +480,136 @@ gone from the agent's environment.
 Rejected: writing the handoff to a file and telling the agent to read it (the agent's first
 action would then depend on a file Okkutsu must clean up, and an `@file` argument means
 different things to different agents), and typing it into the terminal (D-034).
+
+## D-038 A picture is opened in a web view of its own that can reach nothing (accepted, 14 Dec 2026, v0.2)
+
+Okkutsu Vision takes pictures from the clipboard, from files dropped on the window and from a
+file panel. Opening a picture means running a decoder over bytes that came from anywhere (a
+web page's image, a file someone sent), and decoders are where malformed files do their damage.
+So the question was where that happens.
+
+- In the host: a decoder fault would be a fault in the process that owns every terminal and
+  file. Refused.
+- In the interface's web view: WebKit keeps that process in its sandbox, but the interface can
+  type into every terminal, so a picture that takes over that process has a keyboard. Refused.
+- A helper program of Okkutsu's own with its own sandbox: right in principle, and a new
+  signed program, a profile and a protocol to maintain for one function.
+- A third web view with nothing in it: chosen.
+
+The helper (`ImageWorker.swift`) is a WKWebView that is in no window, keeps no data
+(`nonPersistent`), has no message handler in any world, and shows one empty page that may load
+nothing (`default-src 'none'`). Every navigation except to an `about:` address is cancelled.
+One function is handed to it with each picture (`web/js/imagework.js`). It decodes the bytes,
+draws them on a canvas and writes them out again as a new PNG, or as a JPEG on white when the
+PNG would weigh too much, making the picture smaller until it fits. Only that function's return
+value comes back.
+
+The host treats what comes back as a stranger's (`ImageWorker.checked`): the type is PNG or
+JPEG, the address is plain base64 and nothing else, the bytes begin as that type, the weight
+and the sides are within the bounds, and the preview is a small JPEG. Anything else and the
+picture is refused. One picture at a time; a picture that takes more than 30 seconds, or ends
+its process, is refused and the web view is thrown away. The web view is let go after a minute
+with no work.
+
+What this buys besides containment: what goes on to an agent or into a file is never the bytes
+that came in. Location, device and other notes inside a photograph are not carried along
+(checked in the browser harness with a JPEG that carried a note). Kinds an agent may not read
+(HEIC, TIFF, BMP, AVIF, WebP, GIF) arrive as PNG or JPEG. A moving GIF arrives as its first
+picture.
+
+Bounds, Okkutsu's own (`Pictures`): longest side 3072 px, at most 3.75 MB as sent, a preview
+of at most 256 px, a source of at most 40 MB, at most 8 pictures waiting at a time.
+
+What kind a file is, is told from its first bytes, never from its name or a declared type.
+SVG and PDF are not opened as pictures: both are documents that can ask for other files.
+
+What this does not do: if a picture took over the helper's process, that process would still
+be inside WebKit's sandbox with WebKit's network process beside it. It holds one picture and
+nothing of Okkutsu's, and it cannot reach the bridge, a terminal or a file. That is the same
+standing the Stage has, with far less in it.
+
+Rejected: ImageIO in the host (above), the interface's own canvas (above), and passing the
+original bytes on unopened (an agent's decoder would then be the first to meet them, and
+metadata would travel with them).
+
+## D-039 A picture goes with a message, or becomes a private file and its path (accepted, 14 Dec 2026, v0.2)
+
+Three kinds of session can be given a picture, and each gets what it can really take:
+
+| Who | What happens | What Okkutsu says |
+|---|---|---|
+| A Unified conversation whose agent says it takes images (`promptCapabilities.image`) | The picture waits in the host's memory and is sent with the person's next message as an image block, the protocol's own way | A preview above the message box. On the sent message: "Sending…", then "<agent> received the image." once the agent took the turn, or "Not sent." if it did not |
+| A Unified conversation whose agent takes no images | The picture is saved to a private file (D-040) and the file's plain path is put in the message box | A note naming the agent: it does not take images in a conversation, the path is in the message instead |
+| A terminal (any program, any Native Mode agent) | The picture is saved to a private file and its path is pasted as text, escaped the way Terminal escapes a dropped file | A strip above the terminal: "Saved to a private file. Its path is in the terminal for you to send." |
+
+For a terminal Okkutsu never says "attached". It cannot see what the program does with a path,
+and the person still has to press Return. The agents that read image paths (Claude Code and
+Grok Build document it) then show their own `[Image #1]` mark, which is the agent's
+confirmation, not Okkutsu's. Claude Code's own Control-V, which reads the clipboard itself,
+is untouched and is named in its capability note.
+
+A file dropped on or copied for a terminal is not opened or copied at all: its own path is
+pasted, as Terminal does, whatever kind of file it is. A picture file given to a conversation
+is opened through the helper like any other picture (D-038).
+
+**Paste.** The clipboard is read once, in the host, when the person pastes (the Paste menu
+item, `⌘V`), and never otherwise. Files win over text, text wins over a picture (cells copied
+from a spreadsheet come with both, and the text is what was meant), and a picture wins when
+there is no text or when the text is only the picture's address (a picture copied in a
+browser). Text paste is unchanged. The interface is told only the kind of thing on offer; if a
+session has the keyboard it answers with that session and the host gives the picture to it.
+With an overlay open or a text field of Okkutsu's own in focus, a picture is not taken.
+
+**Drop.** The web view's own drop handling tells the page that files were dropped and where.
+Their paths stay in the host (`InterfaceWebView.takeDrop`, once, within five seconds) and go
+to the session under the pointer. **Choose.** "Attach an image" in the palette, the Edit menu
+and the conversation's message box opens the system's file panel (DESIGN.md section 17 gave
+attachments a place as a palette command).
+
+The interface names pictures by ids the host made, and never holds a path or a picture's
+bytes; it is given previews, and one full picture when the person asks to look at it.
+`unified.prompt` takes ids, and each must be waiting for that very conversation.
+
+"Received" is only said when the agent took the turn (its first sign of work on it, or its
+answer). A message that could not be handed to the agent at all stays in the box with its
+pictures. One the agent refused is marked "Not sent." with its previews; the pictures are no
+longer held then, so sending again means giving them again.
+
+A model that cannot see pictures behind an agent that says it takes them is not something the
+protocol reports. What the agent answers is shown as it is.
+
+Rejected: typing an agent's own paste key into its terminal (Okkutsu never sends keystrokes on
+the person's behalf, AGENTS.md); putting anything on the system clipboard; start-up flags such
+as `codex --image` (they exist only for a first prompt, and a running session cannot be given
+one); inline-image escape sequences or base64 in a paste (picture bytes in a terminal, which
+the directive forbids and no agent documents).
+
+## D-040 Picture files live in a private folder for one run, and are swept up (accepted, 14 Dec 2026, v0.2)
+
+A picture for a terminal has to be a file the agent can read, so it cannot stay in memory.
+
+- **Where.** `okkutsu-images/run-<random>/image-<n>.png|jpg` in the person's own temporary
+  folder (`FileManager.temporaryDirectory`, which macOS already keeps per user). The folders are
+  0700 and the files 0600. The base folder must be a real folder of the person's own: a link or
+  anything else in its place means nothing is saved, and the person is told the picture could
+  not be saved.
+- **How.** Each file is made new (`O_EXCL`, `O_NOFOLLOW`), so nothing is ever written through a
+  link or over a file. Only PNG and JPEG that came back from the helper are written. Names are
+  Okkutsu's own, never the source file's.
+- **How long.** A file is removed when the person removes the picture from the strip, when its
+  session ends, and when Okkutsu quits (the whole folder). A picture that waits in memory for a
+  conversation is dropped when it is sent, removed, or its conversation ends.
+- **After a crash.** A run holds a lock on its folder for as long as it lives (`O_EXLOCK` on a
+  `.lock` file, closed in every program Okkutsu starts). At launch, folders whose lock nobody
+  holds are removed; a folder another Okkutsu has open is left alone, and so is one without a
+  lock that is less than a minute old (it may be being made). Links are never followed.
+- **What is not promised.** A file exists until it is removed, and any program of the same
+  user can read it, as with every temporary file. An agent that was given the path may have
+  read the picture already; removing the file does not take that back, and the strip says only
+  that the file was removed.
+
+Rejected: the Caches or Application Support folders (they are backed up or kept; a picture for
+one prompt should not be), names taken from the source file (they can carry characters a
+terminal reads as keys, and they tell an agent more than the person chose to), and keeping
+files until the next launch so an agent can read them later (the person can drop the file
+itself for that).

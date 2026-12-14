@@ -261,6 +261,32 @@ final class UnifiedSessionTests: XCTestCase {
         XCTAssertEqual((items(s, "user")[0]["images"] as? [[String: Any]])?.count, 2)
     }
 
+    func testAPictureThatWasRefusedIsSaidNotToHaveBeenSent() throws {
+        let (s, _) = try make()
+        ready(s)
+        XCTAssertTrue(s.prompt("refuse", images: [.init(name: "one.png", mimeType: "image/png", data: Data([0x89, 0x50, 0x4E, 0x47]))]))
+        wait("turn over") { s.phase == .ready }
+        XCTAssertEqual(items(s, "user")[0]["sent"] as? String, "no")
+    }
+
+    func testASentPictureKeepsItsPreviewAndNothingElse() throws {
+        let (s, _) = try make()
+        ready(s)
+        let small = "data:image/jpeg;base64,/9j/4AAQ"
+        XCTAssertTrue(s.prompt("image", images: [.init(name: "one.png", mimeType: "image/png", data: Data([0x89, 0x50, 0x4E, 0x47]), thumb: small),
+                                                 .init(name: "two.png", mimeType: "image/png", data: Data([0x89, 0x50, 0x4E, 0x47]))]))
+        wait("turn over") { s.phase == .ready }
+        let shown = try XCTUnwrap(items(s, "user")[0]["images"] as? [[String: Any]])
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertEqual(shown[0]["name"] as? String, "one.png")
+        XCTAssertEqual(shown[0]["thumb"] as? String, small)
+        XCTAssertEqual(Set(shown[0].keys), ["name", "thumb"], "the picture's own bytes are not kept in the conversation")
+        XCTAssertEqual(Set(shown[1].keys), ["name"])
+        // What the interface is given when it draws the conversation again holds the same.
+        let again = try XCTUnwrap((s.snapshot()["items"] as? [[String: Any]])?.first { $0["kind"] as? String == "user" })
+        XCTAssertEqual((again["images"] as? [[String: Any]])?.first?["thumb"] as? String, small)
+    }
+
     func testAnAgentThatTakesNoImagesIsNotSentAny() throws {
         let (s, _) = try make(env: ["FAKE_ACP_IMAGES": "no"])
         ready(s)

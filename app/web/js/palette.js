@@ -13,6 +13,7 @@ const ICON = {
   'terminal.smaller': 'prompt', 'terminal.actualSize': 'prompt', 'stage.toggle': 'stage', 'stage.float': 'float',
   'stage.openLink': 'external', 'stage.openInBrowser': 'window', 'workspace.new': 'plus', 'workspace.open': 'folder',
   'workspace.close': 'close', 'settings': 'sliders', 'switch.open': 'swap', 'continuity.open': 'file',
+  'session.attachImage': 'attach',
 };
 const GROUPS = ['Sessions', 'Stage', 'Workspace'];
 

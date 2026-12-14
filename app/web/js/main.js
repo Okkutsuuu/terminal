@@ -11,6 +11,7 @@ import { renderStage, stageChip } from './stageui.js';
 import { openPalette } from './palette.js';
 import { openSettings } from './settings.js';
 import { UnifiedView } from './unified.js';
+import { SAVED, takes, pasteTarget, thumb, lookPanel } from './pictures.js';
 import { openSwitch, openOptions } from './switch.js';
 import { openContinuity, openHandoff } from './continuity.js';
 import { billing as billingOf } from './switchmodel.js';
@@ -317,6 +318,8 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh', kind = 'terminal' 
       onOptions: () => ((s.view.state.options || []).length ? openOptions(s, { onSwitch: () => command('switch.open') }) : command('switch.open')),
       onNative: () => newSession({ agent }),
       onSignIn: () => signIn(agent),
+      onAttach: () => choosePictures(s),
+      onInspect: (a) => lookAt(s, a),
       shorten: (p) => (s.cwd && p.startsWith(s.cwd + '/') ? p.slice(s.cwd.length + 1) : shortPath(p)),
       caution: () => { const o = busyHere(s.cwd, s); return o ? `${label(o)} is working in this folder too. ${TOGETHER}` : ''; },
     });
@@ -345,6 +348,112 @@ function loadConversation(s) {
     s.view.load(snap || {});
   }, () => {});
 }
+
+// ---------- pictures (Okkutsu Vision) ----------
+// A picture reaches a session three ways: a paste, a drop, or the "Attach an image" command.
+// Each time the host does the work (ImageHost.swift) and answers with
+// { added: [{ id, name, thumb }], text, notes }: previews of what it now holds for the session,
+// text to put where the person types (a path), and sentences about anything left out.
+
+/// Put the host's answer where it belongs. A conversation gets previews in its message; a
+/// terminal gets the path as a paste, never the picture, and a strip that says what was saved.
+function gave(s, r) {
+  if (!r || !sessions.has(s.id)) return;
+  const added = r.added || [], notes = (r.notes || []).join(' ');
+  if (r.text) s.view.paste(r.text);
+  if (s.kind === 'unified') {
+    if (added.length) s.view.addAttachments(added);
+    s.view.note(notes);
+  } else if (added.length || notes) {
+    s.saved = [...(s.saved || []), ...added];
+    s.savedNote = notes;
+    s.savedHidden = false;
+    drawSaved(s);
+  }
+  if (notes) live.textContent = notes; else if (added.length && s.kind !== 'unified') live.textContent = SAVED;
+  if (r.text || added.length) touched(s);
+}
+
+/// The strip on a terminal's sheet: the pictures saved for it, each to look at or remove.
+function drawSaved(s) {
+  if (s.savedEl) { s.savedEl.remove(); s.savedEl = null; }
+  const list = s.saved || [];
+  if (s.savedHidden || (!list.length && !s.savedNote)) return;
+  const row = h('div.tray', { role: 'list', 'aria-label': 'Images saved for this session' });
+  for (const a of list) row.append(thumb(a, { look: (p) => lookAt(s, p), remove: (p) => removePicture(s, p) }));
+  const hide = h('button.ibtn', { 'aria-label': 'Hide', title: 'Hide', onclick: () => { s.savedHidden = true; drawSaved(s); s.view.focus(); } }, frag(ico('close')));
+  const say = [list.length ? SAVED : '', s.savedNote || ''].filter(Boolean).join(' ');
+  s.savedEl = h('div.saved', { role: 'group', 'aria-label': 'Images' }, list.length ? row : null, h('div.say', { role: 'status' }, say), hide);
+  s.sheet.append(s.savedEl);
+}
+
+function removePicture(s, a) {
+  if (s.kind === 'unified') { s.view.removeAttachment(a.id); return; }
+  native('images.remove', { attachment: a.id });
+  s.saved = (s.saved || []).filter((x) => x.id !== a.id);
+  // The file is gone; a path already in the terminal is the person's to take out.
+  s.savedNote = s.saved.length ? '' : 'The file was removed. If its path is still in the terminal, take it out before you send.';
+  drawSaved(s);
+}
+
+async function lookAt(s, a) {
+  const info = await native('images.inspect', { attachment: a.id });
+  if (!info || !info.url) return;
+  overlays.show('dialog', (close) => {
+    const p = lookPanel(a, info, { close, remove: (x) => removePicture(s, x) });
+    center(p, 640, 72);
+    return p;
+  });
+}
+
+async function choosePictures(s) {
+  if (!takes(s)) return;
+  gave(s, await native('images.choose', { id: s.id }));
+}
+
+/// The pictures the host still holds for a session, after the interface started over.
+async function heldPictures(s) {
+  const r = await native('images.list', { id: s.id });
+  if (!r || !r.list || !r.list.length || !sessions.has(s.id)) return;
+  if (s.kind === 'unified') s.view.setAttachments(r.list);
+  else { s.saved = r.list; drawSaved(s); }
+}
+
+// Files dragged over the window. A dropped file never opens in the window, wherever it lands.
+// The files themselves are read by the host, from the drop itself: nothing here sees a path.
+const carriesFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+const sheetUnder = (e) => {
+  const el = e.target instanceof Element ? e.target.closest('.sheet') : null;
+  if (!el || overlays.open) return null;
+  for (const s of sessions.values()) if (s.sheet === el) return takes(s) ? s : null;
+  return null;
+};
+let dropMark = null, dropTimer = 0;
+function markDrop(s) {
+  clearTimeout(dropTimer);
+  if (dropMark && dropMark !== s) dropMark.sheet.classList.remove('drop');
+  dropMark = s;
+  if (!s) return;
+  s.sheet.classList.add('drop');
+  // Drags that leave the window do not always say so.
+  dropTimer = setTimeout(() => markDrop(null), 900);
+}
+document.addEventListener('dragover', (e) => {
+  if (!carriesFiles(e)) return;
+  e.preventDefault();
+  const s = sheetUnder(e);
+  e.dataTransfer.dropEffect = s ? 'copy' : 'none';
+  markDrop(s);
+});
+document.addEventListener('drop', async (e) => {
+  if (!carriesFiles(e)) return;
+  e.preventDefault();
+  const s = sheetUnder(e);
+  markDrop(null);
+  if (!s) return;
+  if (ws() && ws().ids.includes(s.id) && ws().focused !== s.id) focusSession(s.id);
+  gave(s, await native('images.drop', { id: s.id }));
+});
 
 /// Take up a session that kept running while the interface started over.
 function adopt(w, l) {
@@ -1011,6 +1120,7 @@ export function command(id, args) {
     case 'session.focusUp': moveFocus('up'); break;
     case 'session.focusDown': moveFocus('down'); break;
     case 'session.focus': focusSession(args.id); break;
+    case 'session.attachImage': if (inWs && focused()) choosePictures(focused()); break;
     case 'terminal.find': if (inWs) openFind(); break;
     case 'terminal.clear': if (focused()) focused().view.clear(); break;
     case 'switch.open': openSwitcher(args || {}); break;
@@ -1146,6 +1256,7 @@ async function restore(json, live = []) {
   for (const l of live) {
     const s = sessions.get(l.id);
     if (!s) continue;
+    heldPictures(s);
     if (s.kind === 'unified') { loadConversation(s); continue; }
     const r = await native('attach', { id: l.id });
     if (r && r.text) s.view.write(r.text); else if (r && r.binary) s.view.write(decode(r.binary));
@@ -1171,6 +1282,8 @@ window.okk = {
     const s = sessions.get(id);
     if (!s) return;
     s.exited = code;
+    // The host removed the pictures it had saved for this session when the session ended.
+    if (s.saved || s.savedNote) { s.saved = []; s.savedNote = ''; drawSaved(s); }
     // A sign-in that ended may have changed what the agent says about itself.
     if (s.signIn) native('agents.refresh');
     if (code === 0 || s.closing) { removeSession(id); return; }
@@ -1235,10 +1348,16 @@ window.okk = {
     if (w.active && S.screen === 'workspace' && ws()) native('focus', { id: ws().focused });
     if (S.screen === 'workspace') sendBarRegions(); else render();
   },
-  edit(op, text) {
+  /// `kind` says the clipboard holds more than text: 'files' or 'picture'. A session takes
+  /// those from the host: this answers { session } and the host sends them on (`pictures`).
+  edit(op, text, kind) {
     const a = document.activeElement;
     const field = a && ((a.tagName === 'INPUT' && a.type === 'text') || a.tagName === 'TEXTAREA') && !a.classList.contains('xterm-helper-textarea');
     const s = S.screen === 'workspace' ? focused() : null;
+    if (op === 'paste') {
+      const to = pasteTarget({ kind, session: s, field: !!field, own: !!(field && s && s.kind === 'unified' && a === s.view.input), overlay: overlays.open });
+      if (to !== null) return { session: to };
+    }
     if (field) {
       const sel = a.value.slice(a.selectionStart, a.selectionEnd);
       // With nothing selected in the field, copy takes what is selected in the conversation.
@@ -1253,6 +1372,8 @@ window.okk = {
     if (op === 'selectAll') s.view.selectAll();
     return null;
   },
+  /// What the host made of the files or the picture a paste gave a session.
+  pictures(id, r) { const s = sessions.get(id); if (s) gave(s, r); },
 };
 
 function write(id, data, n) {

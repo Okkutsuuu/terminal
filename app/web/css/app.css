@@ -108,6 +108,20 @@ input, select { font: inherit; color: inherit; }
   position: absolute; top: 10px; right: 12px; z-index: 4; height: 38px; padding: 0 4px 0 12px; border-radius: 10px;
   background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); display: flex; align-items: center; gap: 6px;
 }
+/* pictures saved for a terminal session (Okkutsu Vision) */
+.saved {
+  position: absolute; top: 10px; right: 12px; z-index: 4; max-width: min(420px, calc(100% - 24px)); padding: 10px 6px 10px 12px; border-radius: 12px;
+  background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); display: flex; align-items: flex-start; gap: 10px;
+}
+.sheet:has(.find) .saved { top: 58px; }
+.saved .tray { padding: 4px 0 0 0; flex: none; max-width: 190px; }
+.saved .say { flex: 1; min-width: 120px; font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text); white-space: normal; padding-top: 2px; }
+.saved .ibtn { flex: none; }
+.sheet.drop { box-shadow: inset 0 0 0 2px var(--signal); }
+.look { padding: 16px 24px 20px; }
+.look-pic { display: flex; align-items: center; justify-content: center; min-height: 120px; margin: 0 -8px 8px; border-radius: 12px; background: var(--tonal); overflow: hidden; }
+.look-pic img { display: block; max-width: 100%; max-height: 56vh; object-fit: contain; }
+.look h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find input { width: 220px; height: 30px; border: 0; outline: 0; background: transparent; font-size: calc(14px * var(--ts)); -webkit-user-select: text; user-select: text; }
 .find .count { font-size: calc(13px * var(--ts)); color: var(--text2); font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; }
 

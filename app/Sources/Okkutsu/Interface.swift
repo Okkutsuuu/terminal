@@ -54,4 +54,24 @@ final class InterfaceWebView: WKWebView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The files of the last drop on the window, and when. The page learns that files were
+    /// dropped and where; their paths stay here, for the host to take once (`takeDrop`).
+    private var dropped: (urls: [URL], at: TimeInterval)?
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        dropped = urls.isEmpty ? nil : (urls: urls, at: ProcessInfo.processInfo.systemUptime)
+        return super.performDragOperation(sender)
+    }
+
+    /// The files just dropped, once, and only for a few seconds after the drop.
+    func takeDrop() -> [URL]? {
+        defer { dropped = nil }
+        guard let d = dropped, ProcessInfo.processInfo.systemUptime - d.at < 5 else { return nil }
+        return d.urls
+    }
+
+    /// For the self-test, which cannot drag: as if these files had just been dropped.
+    func pretendDrop(_ urls: [URL]) { dropped = (urls: urls, at: ProcessInfo.processInfo.systemUptime) }
 }

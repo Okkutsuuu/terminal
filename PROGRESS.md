@@ -19,15 +19,16 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 | Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world, microphone refused. YouTube pause, mute, suspension verified signed out. Not verified: signed-in YouTube, Instagram, floating over full-screen apps |
 | Settings | Verified: all eight sections open and the dark appearance applies. Built, not checked automatically: shortcut rebinding, privacy actions |
 | Agents | Claude Code, Codex, Grok Build and OpenCode are recognised when installed. Grok Build was added in v0.1.1 |
-| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), and Continuity with the safe switch (CONTINUITY.md). Verified in CI on macOS with a stand-in agent. Not yet verified with real agents on the development Mac |
+| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), and Vision (pictures by paste, drop or file panel; D-038 to D-040). Verified in CI on macOS with a stand-in agent, except Vision, whose first macOS run is the CI run of the latest commit. Not yet verified with real agents on the development Mac |
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image, from the lock file. Ad-hoc signed; not notarized |
 
 ## Next
 
-1. v0.2 Unification, what is left, in this order: Vision; Stage improvements; the documents for
-   v0.2 (ARCHITECTURE.md, TESTING.md, CHANGELOG.md, RELEASE-READINESS.md); the acceptance run on
-   a real Mac with Grok Build and Claude Code.
+1. v0.2 Unification, what is left, in this order: Vision's macOS result and its own security
+   review; Stage improvements; the documents for v0.2 (ARCHITECTURE.md, TESTING.md,
+   CHANGELOG.md, RELEASE-READINESS.md); the acceptance run on a real Mac with Grok Build and
+   Claude Code.
 2. Then v0.2.1 Orbital Motion and v0.3 Orchestration.
 3. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
@@ -49,3 +50,8 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
   with that test in CI.
 - Anything that reads a repository goes through `Git.read`. Do not add a git call beside it:
   the safeguards (D-033) live there.
+- A picture someone gave Okkutsu is opened only by `ImageWorker` (D-038). Do not decode one
+  with `NSImage` or ImageIO in the host, or in the interface's page, however convenient. The
+  self-test draws its own picture; that is making one, not opening one.
+- Vision says "received" only from `UnifiedSession`'s own sign that the agent took the turn,
+  and never says "attached" for a terminal (D-039). Keep new wording inside those two rules.

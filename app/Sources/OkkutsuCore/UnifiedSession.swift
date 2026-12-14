@@ -42,7 +42,11 @@ public final class UnifiedSession {
         public let name: String
         public let mimeType: String
         public let data: Data
-        public init(name: String, mimeType: String, data: Data) { self.name = name; self.mimeType = mimeType; self.data = data }
+        /// A small preview as a `data:` address, kept with the message so it can be shown again.
+        public let thumb: String?
+        public init(name: String, mimeType: String, data: Data, thumb: String? = nil) {
+            self.name = name; self.mimeType = mimeType; self.data = data; self.thumb = thumb
+        }
     }
 
     public struct Turn {
@@ -271,7 +275,11 @@ public final class UnifiedSession {
         let id = newID()
         var item: [String: Any] = ["kind": "user", "id": id, "text": text]
         if !images.isEmpty {
-            item["images"] = images.map { ["name": $0.name] }
+            item["images"] = images.map { i -> [String: Any] in
+                var shown: [String: Any] = ["name": i.name]
+                if let t = i.thumb { shown["thumb"] = t }
+                return shown
+            }
             item["sent"] = "pending"
         }
         put(item)

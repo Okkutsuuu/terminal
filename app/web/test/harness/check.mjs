@@ -815,6 +815,219 @@ try {
   await page.keyboard.press('Escape');
   await page.context().close();
 
+  // ---------- pictures (Okkutsu Vision) ----------
+  const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const converse = async (host = {}) => {
+    const pg = await open({ agents: found, agentsAll, ...host });
+    await pg.evaluate(async () => { const m = await import('/js/main.js'); await m.openWorkspace('/Users/you/api', { start: { agent: 'grok', mode: 'unified', model: '', effort: '' } }); });
+    await pg.waitForFunction(async () => { const { focused } = await import('/js/main.js'); const s = focused(); return s && s.kind === 'unified' && s.view.state.phase === 'ready'; }, null, { timeout: 8000 });
+    return pg;
+  };
+  const tray = (pg) => pg.evaluate(async () => {
+    const { focused } = await import('/js/main.js');
+    const v = focused().view;
+    return { thumbs: [...v.tray.querySelectorAll('.thumb img')].map((i) => i.getAttribute('src').slice(0, 15)), names: [...v.tray.querySelectorAll('.thumb .pic')].map((b) => b.getAttribute('aria-label')),
+      shown: v.tray.style.display !== 'none', text: v.input.value, note: v.noteEl.textContent, attach: v.attachBtn.style.display !== 'none' };
+  });
+  const bring = (pg, list) => pg.evaluate((list) => { window.__host.bring = list; }, list);
+  const hostPaste = (pg, kind, text = '') => pg.evaluate(([kind, text]) => window.__host.paste(kind, text), [kind, text]);
+
+  page = await converse();
+  await bring(page, [{ name: 'shot.png', kind: 'picture' }]);
+  let pasted = await hostPaste(page, 'picture');
+  await tick(page);
+  let tr = await tray(page);
+  check('a pasted picture goes to the conversation that has the keyboard, and waits in its message', pasted && pasted.session === (await talk(page)).id && tr.thumbs.length === 1 && tr.thumbs[0] === 'data:image/png;' && tr.shown && tr.text === '' && tr.attach, { pasted, tr });
+  check('nothing is sent by pasting', (await logged(page, 'unified.prompt')).length === 0);
+  pasted = await hostPaste(page, '', 'plain words');
+  await tick(page);
+  tr = await tray(page);
+  check('pasting text is as it was: the text, and no picture', pasted === null && tr.text === 'plain words' && tr.thumbs.length === 1, { pasted, tr });
+  await page.locator('.composer textarea').fill('');
+  await page.locator('.composer .thumb .pic').click();
+  await page.waitForSelector('.look');
+  const look = await page.locator('.look').textContent();
+  check('a waiting picture can be looked at, with its size and what was done to it', /640 × 400 · 4 KB · PNG\. Made smaller from 1280 × 800\./.test(look) && /Sent with your next message/.test(look) && (await page.locator('.look-pic img').getAttribute('src')).startsWith('data:image/'), look);
+  await tick(page, 400);
+  await shot(page, 'picture-look');
+  await clickText(page, '.look .pill', 'Done');
+  await tick(page);
+  await page.locator('.composer .thumb .x').click();
+  await tick(page);
+  tr = await tray(page);
+  check('a waiting picture can be removed, and the host lets go of it', tr.thumbs.length === 0 && !tr.shown && (await logged(page, 'images.remove')).length === 1 && (await page.evaluate(() => Object.keys(window.__host.pictures).length)) === 0, tr);
+
+  await bring(page, [{ name: 'one.png', kind: 'picture' }, { name: 'two.jpg', kind: 'picture' }]);
+  await hostPaste(page, 'files');
+  await tick(page);
+  tr = await tray(page);
+  check('several pictures wait together', tr.thumbs.length === 2 && tr.names.join('|') === 'Look at one.png|Look at two.jpg', tr);
+  await shot(page, 'picture-tray');
+  await page.locator('.composer textarea').fill('image what do you see');
+  await page.keyboard.press('Enter');
+  await ready(page);
+  await tick(page, 150);
+  const sentWith = (await logged(page, 'unified.prompt')).pop();
+  const sentItem = await page.evaluate(() => { const e = [...document.querySelectorAll('.item.user')].pop(); return { imgs: e.querySelectorAll('.sent-images img').length, note: e.querySelector('.sent-note').textContent, text: e.querySelector('.bubble').textContent }; });
+  tr = await tray(page);
+  t = await talk(page);
+  check('pictures are sent with the message, by the ids the host gave them', sentWith.images.length === 2 && sentWith.images.every((x) => /^p\d+$/.test(x)) && sentWith.text === 'image what do you see' && tr.thumbs.length === 0, { sentWith, tr });
+  check('they are called received only once the agent has taken the message', sentItem.imgs === 2 && sentItem.note === 'Grok Build received 2 images.' && t.agent.pop() === 'Images received: 2.', { sentItem, agent: t.agent });
+
+  // A drop: the interface says where it landed; the host reads the files from the drop itself.
+  await bring(page, [{ name: 'diagram.png', kind: 'picture' }, { name: 'notes.pdf', kind: 'bad' }]);
+  const dropOn = (pg, sel) => pg.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    const dt = new DataTransfer();
+    dt.items.add(new File(['x'], 'diagram.png', { type: 'image/png' }));
+    const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(over);
+    const marked = !!document.querySelector('.sheet.drop');
+    const drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(drop);
+    return { marked, overStopped: over.defaultPrevented, dropStopped: drop.defaultPrevented };
+  }, sel);
+  let dropped = await dropOn(page, '.sheet.talk .conv-scroll');
+  await tick(page);
+  tr = await tray(page);
+  check('a dropped picture waits in the message, and the sheet shows where it will land', dropped.marked && dropped.overStopped && dropped.dropStopped && tr.thumbs.length === 1 && (await logged(page, 'images.drop')).length === 1, { dropped, tr });
+  check('a file that is no picture is left out, and said to be', /“notes\.pdf” could not be opened as an image\./.test(tr.note) && (await page.locator('.sheet.drop').count()) === 0, tr.note);
+  await page.locator('.composer textarea').fill('refuse this');
+  await page.keyboard.press('Enter');
+  await ready(page);
+  await tick(page, 150);
+  check('a message the agent did not take says its pictures were not sent', (await page.evaluate(() => [...document.querySelectorAll('.item.user .sent-note')].pop().textContent)) === 'Not sent.');
+
+  // Where the keyboard is elsewhere, a paste is an ordinary one.
+  await bring(page, [{ name: 'shot.png', kind: 'picture' }]);
+  await page.evaluate(() => window.okk.command('palette'));
+  await page.waitForSelector('.palette input');
+  pasted = await hostPaste(page, 'picture');
+  check('with a panel open, a picture on the clipboard goes nowhere', pasted === null && (await tray(page)).thumbs.length === 0, pasted);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.okk.command('session.attachImage'));
+  await tick(page);
+  check('"Attach an image" asks the host to let the person choose, for the session in front', (await logged(page, 'images.choose')).length === 1 && (await logged(page, 'images.choose'))[0].id === t.id && (await tray(page)).thumbs.length === 1);
+  await page.context().close();
+
+  // An agent that says it takes no images: the picture is still of use, as a path in the message.
+  page = await converse({ noImages: ['grok'] });
+  await bring(page, [{ name: 'shot.png', kind: 'picture' }]);
+  await hostPaste(page, 'picture');
+  await tick(page);
+  tr = await tray(page);
+  check('where the agent takes no images, there is no attach button and the picture\'s path goes into the message', !tr.attach && tr.thumbs.length === 1 && /^\/private\/tmp\/okkutsu-images\/run\/image-1\.png $/.test(tr.text) && /does not take images/.test(tr.note), tr);
+  await page.locator('.composer textarea').press('Enter');
+  await ready(page);
+  const asText = (await logged(page, 'unified.prompt')).pop();
+  check('such a picture is sent as its path only, never as an image the agent did not ask for', asText.images.length === 0 && asText.text.includes('/image-1.png') && (await tray(page)).thumbs.length === 0, asText);
+  await page.context().close();
+
+  // A terminal: the path is pasted, never the picture.
+  page = await open({ agents: found, agentsAll });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  const inputs = (pg, from) => pg.evaluate((from) => window.__host.log.slice(from).filter((m) => m.type === 'input').map((m) => m.data).join(''), from);
+  let mark = await page.evaluate(() => { const H = window.__host; H.echo = false; H.output(1, '\x1b[?2004h'); return H.log.length; });
+  await tick(page, 150);
+  await bring(page, [{ name: 'shot.png', kind: 'picture' }]);
+  pasted = await hostPaste(page, 'picture');
+  await tick(page, 200);
+  let typed = await inputs(page, mark);
+  const strip = () => page.evaluate(() => { const e = document.querySelector('.sheet .saved'); return e ? { thumbs: e.querySelectorAll('.thumb img').length, say: e.querySelector('.say').textContent } : null; });
+  let st = await strip();
+  check('a picture pasted into a terminal arrives as the path of a private file, as a paste', pasted && pasted.session === 1 && typed === '\x1b[200~/private/tmp/okkutsu-images/run/image-1.png \x1b[201~', JSON.stringify(typed));
+  check('the terminal says what was saved, and never that it was attached', st && st.thumbs === 1 && /^Saved to a private file\. Its path is in the terminal for you to send\.$/.test(st.say) && !/attached/i.test(st.say), st);
+  await shot(page, 'picture-terminal');
+  mark = await page.evaluate(() => window.__host.log.length);
+  await bring(page, [{ name: 'my notes.txt', kind: 'file' }, { name: 'b.png', kind: 'file' }]);
+  dropped = await dropOn(page, '.sheet .term');
+  await tick(page, 200);
+  typed = await inputs(page, mark);
+  st = await strip();
+  check('files dropped on a terminal are typed as their paths, and nothing is opened or saved', dropped.dropStopped && typed === '\x1b[200~/Users/you/Desktop/my\\ notes.txt /Users/you/Desktop/b.png \x1b[201~' && st.thumbs === 1, { typed, st });
+  await page.locator('.saved .thumb .x').click();
+  await tick(page);
+  st = await strip();
+  check('removing a saved picture removes its file and says the path may still be typed', (await logged(page, 'images.remove')).length === 1 && st.thumbs === 0 && /The file was removed/.test(st.say), st);
+  await page.locator('.saved .ibtn').click();
+  await tick(page);
+  check('the strip can be put away', (await strip()) === null);
+  await bring(page, [{ name: 'again.png', kind: 'picture' }]);
+  await hostPaste(page, 'picture');
+  await tick(page, 200);
+  await page.evaluate(() => window.okk.exit(1, 3));
+  await tick(page);
+  check('when the session ends, what was saved for it is no longer shown', (await strip()) === null);
+  await page.context().close();
+
+  // The interface starts over: the host still holds what was waiting.
+  page = await open({
+    launch: 'restore', workspaces: JSON.stringify(savedTalk), agents: found, agentsAll,
+    live: [{ id: 5, kind: 'unified', agent: 'grok', shell: 'Grok Build', agentSession: 'abc-123', presence: idleNow }, { id: 6, shell: 'zsh', cols: 80, rows: 24, presence: idle }],
+    pictures: { p7: { id: 'p7', session: 5, name: 'held.png', thumb: DOT, width: 10, height: 10, bytes: 70, kind: 'PNG', file: false },
+      p8: { id: 'p8', session: 6, name: 'saved.png', thumb: DOT, width: 10, height: 10, bytes: 70, kind: 'PNG', file: true } },
+  });
+  await page.waitForFunction(() => window.__host.log.filter((m) => m.type === 'images.list').length === 2, null, { timeout: 8000 });
+  await tick(page, 300);
+  tr = await tray(page);
+  check('after an interface restart, pictures that were waiting are shown again', tr.thumbs.length === 1 && tr.names[0] === 'Look at held.png', tr);
+  await page.context().close();
+
+  // The function that opens a picture, run here as the app runs it: in a page that has nothing else.
+  page = await browser.newPage();
+  page.on('pageerror', (e) => errors.push(String(e.message)));
+  const source = fs.readFileSync(new URL('../../js/imagework.js', import.meta.url), 'utf8');
+  await page.setContent('<!doctype html><title>worker</title>');
+  const work = await page.evaluate(async (source) => {
+    const AsyncFunction = (async () => {}).constructor;
+    const prepare = new AsyncFunction('b64', 'type', 'limits', source + '\nreturn await prepareImage(b64, type, limits);');
+    const limits = { edge: 3072, bytes: 3750000, thumb: 256 };
+    const b64 = (url) => url.slice(url.indexOf(',') + 1);
+    const bytesOf = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+    const paint = (w, h, how) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); how(g, w, h); return c; };
+    const shapes = (g, w, h) => { g.fillStyle = '#204080'; g.fillRect(0, 0, w, h); g.fillStyle = '#f0c040'; g.fillRect(w / 4, h / 4, w / 2, h / 2); };
+    const noise = (g, w, h) => { const d = g.createImageData(w, h); let x = 12345; for (let i = 0; i < d.data.length; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; d.data[i] = i % 4 === 3 ? 255 : x >> 16 & 255; } g.putImageData(d, 0, 0); };
+    const opened = async (url) => { const bm = await createImageBitmap(await (await fetch(url)).blob()); return { w: bm.width, h: bm.height }; };
+    const size = (url) => bytesOf(b64(url)).length;
+    const out = {};
+
+    const plain = await prepare(b64(paint(800, 500, shapes).toDataURL('image/png')), 'image/png', limits);
+    out.plain = { type: plain.type, w: plain.width, h: plain.height, real: await opened(plain.data), thumb: await opened(plain.thumb), thumbType: plain.thumb.slice(0, 23), source: [plain.sourceWidth, plain.sourceHeight] };
+
+    const big = await prepare(b64(paint(4000, 3000, noise).toDataURL('image/jpeg', 0.95)), 'image/jpeg', limits);
+    out.big = { type: big.type, w: big.width, h: big.height, bytes: size(big.data), real: await opened(big.data), source: [big.sourceWidth, big.sourceHeight] };
+
+    const clear = await prepare(b64(paint(40, 40, (g) => { g.fillStyle = '#f00'; g.fillRect(0, 0, 20, 40); }).toDataURL('image/png')), 'image/png', limits);
+    const back = await createImageBitmap(await (await fetch(clear.data)).blob());
+    const probe = paint(40, 40, (g) => g.drawImage(back, 0, 0)).getContext('2d');
+    out.clear = { type: clear.type, left: [...probe.getImageData(5, 5, 1, 1).data], right: [...probe.getImageData(35, 5, 1, 1).data] };
+
+    // A JPEG that carries a note in its metadata, as a camera writes a place: the note must not come out.
+    const jpeg = bytesOf(b64(paint(64, 48, shapes).toDataURL('image/jpeg', 0.9)));
+    const note = new TextEncoder().encode('Exif\0\0SECRET-PLACE-12.3456,-98.7654');
+    const tagged = new Uint8Array(jpeg.length + note.length + 4);
+    tagged.set(jpeg.slice(0, 2), 0); tagged.set([0xff, 0xe1, (note.length + 2) >> 8, (note.length + 2) & 255], 2); tagged.set(note, 6); tagged.set(jpeg.slice(2), 6 + note.length);
+    let bin = ''; for (const v of tagged) bin += String.fromCharCode(v);
+    const clean = await prepare(btoa(bin), 'image/jpeg', limits);
+    out.meta = { carried: bin.includes('SECRET-PLACE'), type: clean.type, kept: atob(b64(clean.data)).includes('SECRET-PLACE') || atob(b64(clean.thumb)).includes('SECRET-PLACE'), w: clean.width };
+
+    const gif = await prepare('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'image/gif', limits);
+    out.gif = { type: gif.type, w: gif.width, h: gif.height };
+    out.junk = await prepare(btoa('this is not a picture at all, whatever its name says'), 'image/png', limits);
+    out.tiny = await prepare(b64(paint(600, 600, noise).toDataURL('image/png')), 'image/png', { edge: 3072, bytes: 300, thumb: 256 });
+    out.reached = typeof window.webkit;
+    return out;
+  }, source);
+  check('a picture is drawn again as a fresh PNG of the same size, with a small preview', work.plain.type === 'image/png' && work.plain.w === 800 && work.plain.h === 500 && work.plain.real.w === 800 && work.plain.real.h === 500
+    && work.plain.thumb.w === 256 && work.plain.thumb.h === 160 && work.plain.thumbType === 'data:image/jpeg;base64,' && work.plain.source.join() === '800,500', work.plain);
+  check('a picture too big is made smaller, and a JPEG where a PNG would be too large', work.big.type === 'image/jpeg' && Math.max(work.big.w, work.big.h) <= 3072 && work.big.bytes <= 3750000 && work.big.real.w === work.big.w && work.big.source.join() === '4000,3000', work.big);
+  check('what was see-through stays see-through in a PNG', work.clear.type === 'image/png' && work.clear.left.join() === '255,0,0,255' && work.clear.right[3] === 0, work.clear);
+  check('what a picture carried besides its pixels is not carried on', work.meta.carried && !work.meta.kept && work.meta.w === 64, work.meta);
+  check('other kinds of picture come out as PNG', work.gif.type === 'image/png' && work.gif.w === 1 && work.gif.h === 1, work.gif);
+  check('bytes that are no picture are refused', work.junk.error === 'unreadable' && work.tiny.error === 'tooLarge', { junk: work.junk, tiny: work.tiny });
+  await page.close();
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
 } finally {
   await browser.close();

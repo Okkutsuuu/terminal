@@ -13,6 +13,9 @@
     git: { branch: 'main', head: 'abc123def456', upstream: null, ahead: 0, behind: 0, worktree: false, count: 2, truncated: false,
       changes: [{ path: 'src/retry.ts', code: ' M' }, { path: 'notes.txt', code: '??' }] },
     contexts: {}, handoffs: {}, moved: [], startAs: {}, nativeUp: true,
+    // Pictures: what the host holds, what the next drop, choice or paste brings ([{ name, kind }],
+    // kind 'picture', 'file' or 'bad'), and the agents that say they take no images.
+    pictures: {}, bring: [], noImages: [],
     a11y: { reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false },
     echo: true, nextID: 1, sessions: {}, log: [], acked: {}, sent: {}, settings: { ...C.settings },
     ...JSON.parse(sessionStorage.getItem('okk-host') || '{}'),
@@ -35,7 +38,7 @@
     { id: 'effort', name: 'Reasoning', category: 'thought_level', type: 'select', value: t.effort, choices: LEVELS.map(([value, name]) => ({ value, name })) },
     { id: 'web', name: 'Web search', category: 'other', type: 'boolean', value: t.web },
   ];
-  const talkState = (t) => ({ phase: t.phase, agent: t.name, images: true, options: t.phase === 'asleep' ? [] : talkOptions(t), problem: t.problem || '', detail: '',
+  const talkState = (t) => ({ phase: t.phase, agent: t.name, images: !H.noImages.includes(t.agent), options: t.phase === 'asleep' ? [] : talkOptions(t), problem: t.problem || '', detail: '',
     signingIn: false, canReopen: !!t.agentSession, ...(t.usage ? { usage: t.usage } : {}) });
   // A change is copied as it stands when it is sent, the way the real host hands it over.
   const emit = (t, e) => { t.seq++; const batch = [{ id: t.id, seq: t.seq, e: JSON.parse(JSON.stringify(e)) }]; setTimeout(() => window.okk.unified(batch), 0); };
@@ -84,10 +87,15 @@
     d.taken = true;
     return d.text;
   };
-  const talkPrompt = (t, text) => {
-    putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
+  const talkPrompt = (t, text, images = []) => {
+    const user = { kind: 'user', id: 'i' + (++t.n), text, ...(images.length ? { images: images.map((p) => ({ name: p.name, thumb: p.thumb })), sent: 'pending' } : {}) };
+    putItem(t, user);
     setPhase(t, 'working'); presence(t, 'working');
     const [word, ...rest] = text.trim().split(/\s+/);
+    // Like the app: the pictures count as received when the agent first shows it took the turn.
+    if (images.length && word !== 'slow') setTimeout(() => putItem(t, { ...user, sent: word === 'refuse' ? 'no' : 'yes' }), 0);
+    if (word === 'refuse') { putItem(t, { kind: 'notice', id: 'i' + (++t.n), text: 'The agent did not take the message.', tone: 'error' }); endTurn(t); return; }
+    if (word === 'image') { agentSays(t, `Images received: ${images.length}.`); endTurn(t); return; }
     if (word === 'edit') {
       const tool = { kind: 'tool', id: 'i' + (++t.n), tool: 'edit', title: `Edit ${rest[0]}`, status: 'pending',
         changes: [{ path: `/Users/you/api/${rest[0]}`, added: 1, removed: 0, created: true, exact: true, lines: [['+', 'a new line']] }] };
@@ -104,6 +112,36 @@
       agentSays(t, word === 'md' ? '**Bold** and `code`, a [link](https://example.com/x).\n\n```js\nlet a = 1;\n```\n\n- one\n- two\n\n<img src=x onerror="window.__pwned = 1">' : rest.join(' ') || 'ok');
       endTurn(t);
     }
+  };
+
+  // ----- Pictures: a small stand-in for ImageHost -----
+  const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  /// What the host answers when a session is given files or a picture: see ImageHost.give.
+  const give = (id, list) => {
+    const t = H.talks[id], out = { added: [], text: '', notes: [] };
+    if (!t && !H.sessions[id]) return {};
+    const paths = [];
+    const mode = !t ? 'terminal' : H.noImages.includes(t.agent) ? 'plain' : 'message';
+    for (const f of list) {
+      if (f.kind === 'bad') { out.notes.push(`“${f.name}” could not be opened as an image.`); continue; }
+      if (f.kind === 'file' && mode !== 'message') { paths.push(mode === 'terminal' ? `/Users/you/Desktop/${f.name}`.replace(/ /g, '\\ ') : `/Users/you/Desktop/${f.name}`); continue; }
+      if (f.kind !== 'picture' && f.kind !== 'file') { paths.push(`/Users/you/Desktop/${f.name}`); continue; }
+      const pid = 'p' + (++H.pictureCount);
+      const pic = H.pictures[pid] = { id: pid, session: id, name: f.name, thumb: DOT, width: 640, height: 400, bytes: 4096, kind: 'PNG', file: mode !== 'message' };
+      out.added.push({ id: pid, name: f.name, thumb: DOT, ...(pic.file ? { file: true } : {}) });
+      if (pic.file) paths.push(`/private/tmp/okkutsu-images/run/image-${H.pictureCount}.png`);
+    }
+    if (mode === 'plain' && list.some((f) => f.kind === 'picture')) out.notes.push(`${t.name} does not take images in a conversation. The image was saved to a private file and its path is in your message.`);
+    if (paths.length) out.text = paths.join(' ') + ' ';
+    return out;
+  };
+  H.pictureCount = 0;
+  /// A paste, as the app does it: the interface is asked first, and a session that wants what
+  /// the clipboard holds is given it. `text` is the clipboard's text, if it has any.
+  H.paste = (kind, text = '') => {
+    const r = window.okk.edit('paste', text, kind);
+    if (r && r.session !== undefined) setTimeout(() => window.okk.pictures(r.session, give(r.session, H.bring)), 0);
+    return r;
   };
 
   // Conversations that were running when the interface started over (`live` entries of kind 'unified').
@@ -176,9 +214,13 @@
           return new Promise((ok) => setTimeout(() => ok({ ok: true, sent: true, signIn: false }), H.takeDelay || 20));
         }
         if (!t || t.phase !== 'ready') return { ok: false };
+        // Pictures are named by the ids this host gave: all of them must be this conversation's.
+        const pics = (m.images || []).map((pid) => H.pictures[pid]);
+        if (pics.some((p) => !p || p.session !== m.id || p.file) || (pics.length && H.noImages.includes(t.agent))) return { ok: false };
+        for (const p of pics) delete H.pictures[p.id];
         const rec = on() && context(t.cwd).sessions.find((x) => x.key === (H.sessions[m.id] || {}).record);
         if (rec) rec.asked = [...rec.asked, m.text].slice(-5);
-        talkPrompt(t, m.text);
+        talkPrompt(t, m.text, pics);
         return { ok: true };
       }
       case 'unified.cancel': {
@@ -242,9 +284,13 @@
         return null;
       case 'ack': H.acked[m.id] = (H.acked[m.id] || 0) + m.n; return null;
       case 'attach': return H.replay[m.id] ? { text: H.replay[m.id] } : {};
+      case 'images.drop': case 'images.choose': return give(m.id, H.bring);
+      case 'images.remove': delete H.pictures[m.attachment]; return { ok: true };
+      case 'images.inspect': { const p = H.pictures[m.attachment]; return p ? { url: p.thumb, name: p.name, width: p.width, height: p.height, bytes: p.bytes, kind: p.kind, file: p.file, sourceWidth: 1280, sourceHeight: 800 } : {}; }
+      case 'images.list': return { list: Object.values(H.pictures).filter((p) => p.session === m.id).map((p) => ({ id: p.id, name: p.name, thumb: p.thumb, ...(p.file ? { file: true } : {}) })) };
       case 'resize': if (H.sessions[m.id]) Object.assign(H.sessions[m.id], { cols: m.cols, rows: m.rows }); return null;
       case 'info': return { running: !!(H.talks[m.id] && H.talks[m.id].phase === 'working'), cwd: (H.sessions[m.id] || {}).cwd || '/Users/you' };
-      case 'close': delete H.sessions[m.id]; delete H.talks[m.id]; setTimeout(() => window.okk.exit(m.id, 0), 0); return null;
+      case 'close': delete H.sessions[m.id]; delete H.talks[m.id]; for (const p of Object.values(H.pictures)) if (p.session === m.id) delete H.pictures[p.id]; setTimeout(() => window.okk.exit(m.id, 0), 0); return null;
       case 'settings.set': H.settings[m.key] = m.value; return { ok: true, settings: H.settings };
       case 'settings.reset': H.settings[m.key] = C.settings[m.key]; return { settings: H.settings };
       case 'history': case 'project.opened': return { recents: H.recents, resumables: [] };

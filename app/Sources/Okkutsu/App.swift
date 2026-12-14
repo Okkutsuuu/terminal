@@ -60,6 +60,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private var unifiedPending: [[String: Any]] = []
     private var unifiedFlushScheduled = false
     private(set) var smartFocus: SmartFocus!
+    /// Pictures given to sessions (Okkutsu Vision).
+    private(set) var images: ImageHost!
     private var menus: Menus!
     private(set) var window: NSWindow!
     private(set) var web: InterfaceWebView!
@@ -105,6 +107,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // A self-test keeps project context in memory only, never in the person's own files.
         continuity = ContinuityHost(store: ContinuityStore(directory: test ? nil : Storage.continuity), settings: settings)
         continuity.exportFolder = test ? options.results : nil
+        images = ImageHost(script: config.webRoot.appendingPathComponent("js/imagework.js"),
+                           base: FileManager.default.temporaryDirectory.appendingPathComponent("okkutsu-images", isDirectory: true))
+        images.taker = { [weak self] id in self?.pictureTaker(id) }
+        images.takeDrop = { [weak self] in self?.web.takeDrop() }
         smartFocus = SmartFocus(settings: settings) { [weak self] in self?.stageController }
         smartFocus.nameOf = { [weak self] id in self?.sessionName(id) ?? "A session" }
         smartFocus.onChange = { [weak self] in self?.pushStage() }
@@ -122,6 +128,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         settings.onChange = { [weak self] key in self?.settingChanged(key) }
         buildWindow()
         continuity.window = window
+        images.window = window
         applyAppearanceSetting()
         if test {
             // The self-test drives the app without anyone at the keyboard: keep it from being napped.
@@ -317,6 +324,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             self.detached.remove(id)
             self.smartFocus.sessionClosed(id)
             self.continuity.sessionEnded(id)
+            self.images.sessionEnded(id)
             self.js("okk.exit(id, code)", ["id": id, "code": Int(code)])
         }
         sessions.onPresence = { [weak self] id, before, after in
@@ -556,7 +564,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 return
             }
             let text = String((b["text"] as? String ?? "").prefix(1 << 20))
-            reply(["ok": unified.prompt(id, text: text, images: [])], nil)
+            // Pictures are named by the ids the host gave them: each must be waiting for this
+            // very conversation. Once handed to the agent they are no longer held here.
+            let named = b["images"] as? [String] ?? []
+            guard let pictures = images.take(named, for: id) else { reply(["ok": false], nil); return }
+            let sent = unified.prompt(id, text: text, images: pictures)
+            if sent { images.sent(named) }
+            reply(["ok": sent], nil)
         case "unified.cancel":
             unified.cancel(id)
             reply(nil, nil)
@@ -596,6 +610,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 unified.close(id)
                 smartFocus.sessionClosed(id)
                 continuity.sessionEnded(id)
+                images.sessionEnded(id)
                 js("okk.exit(id, code)", ["id": id, "code": 0])
             } else {
                 sessions.close(id)
@@ -682,8 +697,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(nil, nil)
         default:
             if type.hasPrefix("continuity.") || type.hasPrefix("handoff.") { continuity.message(type, b, reply) }
+            else if type.hasPrefix("images.") { images.message(type, b, reply) }
             else if type.hasPrefix("test.") { selfTest?.message(type, b, reply) } else { reply(nil, "unknown") }
         }
+    }
+
+    /// Who a session is when it is given a picture: a conversation whose agent takes images, one
+    /// whose agent does not, or a terminal. Nil for a session that cannot be given one now.
+    private func pictureTaker(_ id: Int) -> ImageHost.Taker? {
+        if let e = unified.entries[id] {
+            guard let s = e.session, s.phase == .ready || s.phase == .working else { return nil }
+            return s.acceptsImages ? .message : .plain(e.name)
+        }
+        return sessions.entries[id] != nil ? .terminal : nil
     }
 
     /// A model or reasoning level as chosen in the Switch: a short plain word, or nothing.
@@ -834,7 +860,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             return inWorkspace && n <= (interfaceState["sessionCount"] as? Int ?? 0)
         }
         switch id {
-        case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown",
+        case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown", "session.attachImage",
              "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close", "continuity.open":
             return inWorkspace && !overlay
         case "terminal.find", "terminal.clear":
@@ -850,12 +876,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     /// Cut, copy, paste and select all. The terminal's selection is not a page selection, so the
     /// interface answers first and the pasteboard is handled here.
-    private func edit(_ op: String) {
-        let pb = NSPasteboard.general
+    ///
+    /// The pasteboard is read here and only here: once, when the person pastes. Text is pasted
+    /// as it always was. Files or a picture are offered to the interface by kind alone; if a
+    /// session has the keyboard it asks for them, and the host gives them to it (`ImageHost`).
+    /// The self-test pastes from a pasteboard of its own, never the person's.
+    func edit(_ op: String, from pb: NSPasteboard = .general) {
         switch op {
         case "paste":
             let text = pb.string(forType: .string) ?? ""
-            web.callAsyncJavaScript("return okk.edit(op, text)", arguments: ["op": op, "text": text], in: nil, in: .page) { _ in }
+            let offer = ImageHost.offer(pb, text: text)
+            web.callAsyncJavaScript("return okk.edit(op, text, kind)", arguments: ["op": op, "text": text, "kind": offer?.kind ?? ""], in: nil, in: .page) { [weak self] result in
+                guard let self, let offer, case .success(let value) = result,
+                      let answer = value as? [String: Any], let id = answer["session"] as? Int else { return }
+                self.images.give(offer.source, to: id) { r in self.js("okk.pictures(id, r)", ["id": id, "r": r]) }
+            }
         default:
             web.callAsyncJavaScript("return okk.edit(op, null)", arguments: ["op": op], in: nil, in: .page) { result in
                 if case .success(let v) = result, let s = v as? String, !s.isEmpty {
@@ -1011,6 +1046,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         if !options.selfTest || options.testRestore != nil { appState.setWorkspaces(enrichedWorkspaces()) }
         sessions.hangUpAll()
         unified.closeAll()
+        images.quit()
     }
 
     /// The interface's description of the open workspaces, with each session's current folder,
