@@ -74,7 +74,8 @@ web/                     the interface: index.html, css/app.css, js/*.js (ES mod
                          Since v0.2: switch.js and switchmodel.js (the Switch), unified.js and
                          markdown.js (conversations), continuity.js and continuitymodel.js (project
                          context and the handoff sheet), pictures.js (previews), imagework.js (the
-                         one function the picture helper runs)
+                         one function the picture helper runs). Since v0.2.1: motion.js (what
+                         arrives, changes and leaves), and orbit.js now answers
 web/test/                Node tests for the pure interface modules
 web/test/harness/        the interface in a browser with a stand-in host (Playwright), for CI
 ../design/brand/         the brand package: logo SVGs and PNGs, the app icon (.icns)
@@ -91,7 +92,8 @@ scripts/                 build.sh (app bundle, optional DMG), selftest.sh and it
 - **xterm.js** is the most widely deployed open-source terminal emulator for agent TUIs. It supports
   synchronized output (DECSET 2026), bracketed paste, OSC handlers and a WebGL renderer.
 - **Web interface** lets the approved Zero Gravity design (HTML/CSS tokens, Geist, JetBrains Mono)
-  carry over directly, and leaves room for Orbital Motion later.
+  carry over directly. Orbital Motion (v0.2.1) is CSS and about a hundred lines of script on
+  top of it, with no animation library.
 - **Plain ES modules, no bundler.** The interface is a few thousand lines; WebKit loads modules
   from the bundle directly, so there is no build step to keep in sync (D-019).
 
@@ -202,7 +204,36 @@ restarted; their resumable sessions show on the Launchpad (D-014).
   sessions the same way, each in a working tree of its own.
 - `Git.read` is the one place git is run. Anything that will change a repository (v0.3's
   worktrees) gets its own, separately reviewed, path beside it and never widens `Git.read`.
-- The Launchpad orbit lives in its own module (`orbit.js`, a canvas; D-024) for Orbital Motion.
+
+## Motion (v0.2.1, D-046)
+
+The interface draws its bar, tabs, Launchpad and Stage column again from nothing on every
+change, so nothing on the page knows by itself that it is new or that it changed. Three small
+things carry the motion across that, all in `web/js/motion.js`:
+
+- `mark(element, key, value, class)` remembers the value last drawn under a key. A drawing
+  with another value gets the class, which is a CSS animation; a drawing with the same value
+  inside the animation's time gets the class with a negative delay, so the animation carries
+  on from where it was instead of starting over. `forget(prefix)` drops the keys of something
+  closed.
+- `fadeAway(element)` is how anything leaves. The element is moved, in the same turn, out of
+  the page into a closed shadow tree that is inert and hidden from assistive technology, and
+  fades there for 120 ms. The page's own lookups (is a panel open, which button has the
+  keyboard) are true from the moment of closing. The tree has its own copy of the style sheet
+  and of the root's appearance attributes, so what fades looks as it did.
+- `easeLayout()` puts a class on the terminal area for one layout change made in a single
+  step. With it, sheets ease their width and height (never their corner), dividers ease their
+  place, and the host is told that the Stage's view may fade in. A drag, a window resize and a
+  change of tab do not ask for it.
+
+The orbit (`web/js/orbit.js`, a canvas cropped to the orbit; D-024) is a closed formula of
+time and of at most three things acting on it (pointer, agent, ripple), so any frame can be
+skipped. `OrbitView` draws ten times a second by a timer when left alone and with the
+display's frames only while something acts on it.
+
+The native side has one part in it: `StageHost` fades the Stage's web view in where it lands.
+The view is never moved or resized in steps. `AppController` adds Low Power Mode to what it
+tells the interface about the system's accessibility settings.
 
 ## Build and packaging
 

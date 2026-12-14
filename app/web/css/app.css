@@ -10,7 +10,8 @@
   --ts: 1;
   --in: cubic-bezier(0.2, 0, 0, 1);
   --out: cubic-bezier(0.4, 0, 1, 1);
-  --t-press: 120ms; --t-arrive: 180ms; --t-layout: 240ms;
+  --spring: cubic-bezier(0.2, 1.3, 0.3, 1);
+  --t-press: 120ms; --t-arrive: 180ms; --t-layout: 240ms; --t-travel: 320ms;
   color-scheme: light;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -38,6 +39,42 @@ input, select { font: inherit; color: inherit; }
 .presence .spin { transform-origin: 8px 8px; animation: zg-spin 2.2s linear infinite; }
 :root[data-motion="reduced"] .presence .spin { animation: none !important; }
 :root[data-motion="reduced"] * { transition-duration: 0ms !important; }
+/* The working arc does not turn at one pace: it gathers speed and eases off, once a turn. */
+.presence .spin { animation-timing-function: cubic-bezier(0.45, 0.12, 0.55, 0.88); }
+/* What changed since it was last drawn (js/motion.js, mark): each carries on from --since-*. */
+@keyframes tab-in { from { opacity: 0; transform: scale(0.92); } }
+@keyframes tab-front { from { background: var(--tonal); box-shadow: 0 0 0 1px transparent; } }
+@keyframes tab-notice { from { background: var(--tonal2); color: var(--text); } }
+@keyframes turn-pop { from { transform: scale(0.55); opacity: 0.4; } }
+.tab.new { animation: tab-in var(--t-arrive) var(--in) backwards; animation-delay: var(--since-new, 0ms); }
+.tab.turned.focused { animation: tab-front var(--t-arrive) var(--in) backwards; animation-delay: var(--since-turned, 0ms); }
+.tab.turned.notice { animation: tab-notice var(--t-arrive) var(--in) backwards; animation-delay: var(--since-turned, 0ms); }
+.presence.turned { transform-origin: 50% 50%; animation: turn-pop 260ms var(--spring) backwards; animation-delay: var(--since-turned, 0ms); }
+/* Another project, or the first after the Launchpad: its name and its tabs come in together. */
+@keyframes bar-in { from { opacity: 0; transform: translateY(3px); } }
+.project.turned, .tabs.turned { animation: bar-in var(--t-arrive) var(--in) backwards; animation-delay: var(--since-turned, 0ms); }
+/* A choice that changed in the Switch: the mark moves on to it. */
+@keyframes chosen { from { background-color: var(--tonal); box-shadow: 0 0 0 1px transparent; } }
+.mrow.turned, .seg button.turned, .switch-panel nav button.turned { animation: chosen var(--t-press) var(--in) backwards; animation-delay: var(--since-turned, 0ms); }
+.sw-head.turned { animation: fade var(--t-arrive) var(--in) backwards; animation-delay: var(--since-turned, 0ms); }
+/* A layout changed in one step eases to its new place (js/main.js, layout). Terminal text does
+   not move or fade: it is at its new size and place at once, and only the sheet's far edge
+   moves over it. So a sheet eases its width and height and never its origin; one whose origin
+   changes (`jump`) goes to its place at once; a new one is uncovered from its own origin; and
+   a conversation, which would wrap its text again at every width on the way, is not eased. */
+.area.easing .sheet { transition: width var(--t-layout) var(--in), height var(--t-layout) var(--in); }
+.area.easing .sheet.jump, .area.easing .sheet.talk { transition: none; }
+.area.easing .divider, .area.easing .stage-grip { transition: left var(--t-layout) var(--in), top var(--t-layout) var(--in), width var(--t-layout) var(--in), height var(--t-layout) var(--in); }
+@keyframes sheet-open { from { clip-path: inset(-40px 100% -40px -40px); } to { clip-path: inset(-40px); } }
+@keyframes sheet-open-down { from { clip-path: inset(-40px -40px 100% -40px); } to { clip-path: inset(-40px); } }
+.area.easing .sheet.fresh { animation: sheet-open var(--t-layout) var(--in) backwards; }
+.area.easing .sheet.fresh.down { animation-name: sheet-open-down; }
+@keyframes stage-in { from { opacity: 0; transform: translateX(var(--dx, 16px)); } }
+.stage.arriving { animation: stage-in var(--t-layout) var(--in) backwards; }
+/* Light to dark and back: the window's own colours cross over. The terminal's change at once. */
+:root[data-shift] body, :root[data-shift] .bar *, :root[data-shift] .launchpad *, :root[data-shift] .stage * { transition: background-color var(--t-arrive) var(--in), color var(--t-arrive) var(--in), box-shadow var(--t-arrive) var(--in), fill var(--t-arrive) var(--in), stroke var(--t-arrive) var(--in) !important; }
+/* Under reduced motion what arrives is a cross-fade of 120 ms and nothing else moves. */
+:root[data-motion="reduced"] .veil, :root[data-motion="reduced"] .panel, :root[data-motion="reduced"] .menu { animation: fade var(--t-press) linear; }
 
 /* ---------- key caps ---------- */
 .kbd {
@@ -175,6 +212,14 @@ input, select { font: inherit; color: inherit; }
 /* ---------- Launchpad ---------- */
 .launchpad { position: absolute; inset: 0; }
 .orbit { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* Orbital Motion on the Launchpad (DESIGN.md 12). Everything here is usable from its first frame. */
+@keyframes lp-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes lp-leave { to { opacity: 0; transform: scale(1.012); } }
+@keyframes sat-pop { from { opacity: 0; transform: scale(0.86); } }
+.launchpad.arriving .lp-col > * { animation: lp-rise var(--t-travel) var(--in) backwards; animation-delay: calc(var(--i, 0) * 26ms + var(--since, 0ms)); }
+.launchpad.arriving .under-orbit { animation: fade var(--t-travel) var(--in) backwards; animation-delay: calc(240ms + var(--since, 0ms)); }
+.launchpad.leaving { z-index: 4; pointer-events: none; animation: lp-leave var(--t-arrive) var(--out) forwards; }
+.sat.pop { animation: sat-pop var(--t-travel) var(--spring) backwards; animation-delay: calc(90ms + var(--i, 0) * 45ms + var(--since, 0ms)); }
 .lp-col { position: absolute; display: flex; flex-direction: column; }
 .lp-brand { display: flex; align-items: center; gap: 10px; height: 32px; }
 .lp-brand .word { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; }
@@ -196,7 +241,8 @@ input, select { font: inherit; color: inherit; }
 .lp-none { margin-top: 36px; font-size: calc(13.5px * var(--ts)); color: var(--text2); }
 .lp-actions { margin-top: 22px; display: flex; gap: 8px; }
 .sat { position: absolute; height: 36px; padding: 0 14px 0 11px; border-radius: 999px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet), var(--shadow-pill); display: flex; align-items: center; gap: 8px; font-size: calc(13.5px * var(--ts)); font-weight: 500; z-index: 2; transition: transform var(--t-press) var(--in); }
-.sat:hover { transform: translateY(-1px); }
+.sat:hover, .sat:focus-visible { transform: translateY(-1px) scale(1.03); }
+.sat:active { transform: scale(0.98); }
 .under-orbit { position: absolute; width: 360px; text-align: center; font-size: calc(13.5px * var(--ts)); color: var(--text2); }
 .launchpad.short h1 { margin-top: 28px; font-size: 44px; line-height: 46px; }
 .launchpad.short .resume, .launchpad.short .lp-label, .launchpad.short .lp-none { margin-top: 24px; }
@@ -205,11 +251,22 @@ input, select { font: inherit; color: inherit; }
 
 /* ---------- overlays ---------- */
 .veil { position: absolute; inset: 0; background: var(--veil); z-index: 20; animation: fade var(--t-arrive) var(--in); }
-:root[data-transparency="reduced"] .veil { background: var(--veil-solid); }
+:is(:root, .ghost-root)[data-transparency="reduced"] .veil { background: var(--veil-solid); }
 @keyframes fade { from { opacity: 0; } }
-@keyframes arrive { from { opacity: 0; transform: scale(0.98); } }
-.panel { position: absolute; z-index: 21; border-radius: 18px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); overflow: hidden; animation: arrive var(--t-arrive) var(--in); }
-.menu { position: absolute; z-index: 21; min-width: 240px; max-width: 420px; padding: 6px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); animation: arrive var(--t-arrive) var(--in); display: flex; flex-direction: column; max-height: 70vh; overflow-y: auto; }
+@keyframes arrive { from { opacity: 0; transform: var(--from, scale(0.98)); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes leave { to { opacity: 0; transform: scale(0.985); } }
+/* What was closed fades here for a moment, out of reach (js/motion.js). Under the next overlay. */
+.ghosts { position: absolute; inset: 0; z-index: 19; pointer-events: none; overflow: hidden; }
+/* Inside that tree `:root` is out of reach of a selector, so its attributes are copied to
+   `.ghost-root` (motion.js) and the rules that hang on them for overlays name both. */
+.ghost-root { position: absolute; inset: 0; }
+.leaving { pointer-events: none; }
+.veil.leaving { animation: fade-out var(--t-press) var(--out) forwards; }
+.panel.leaving, .menu.leaving { animation: leave var(--t-press) var(--out) forwards; }
+.stage.leaving { animation: fade-out var(--t-press) var(--out) forwards; }
+.panel { --from: translateY(6px) scale(0.985); position: absolute; z-index: 21; border-radius: 18px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); overflow: hidden; animation: arrive var(--t-arrive) var(--in); }
+.menu { --from: scale(0.96); position: absolute; z-index: 21; min-width: 240px; max-width: 420px; padding: 6px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow-float); animation: arrive var(--t-arrive) var(--in); display: flex; flex-direction: column; max-height: 70vh; overflow-y: auto; }
 .menu .head { padding: 8px 10px 4px; font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text2); }
 .menu .sep { height: 1px; background: var(--line); margin: 6px 4px; }
 .row { height: 38px; padding: 0 10px 0 12px; border-radius: 10px; display: flex; align-items: center; gap: 12px; font-size: calc(14px * var(--ts)); width: 100%; flex: none; }
@@ -219,7 +276,7 @@ input, select { font: inherit; color: inherit; }
 .row.sel, .row:hover { background: var(--tonal2); }
 .row[aria-disabled="true"] { color: var(--text2); }
 
-.palette { width: 660px; display: flex; flex-direction: column; }
+.palette { --from: translateY(-6px) scale(0.985); width: 660px; display: flex; flex-direction: column; }
 .palette .field { height: 56px; padding: 0 16px 0 20px; display: flex; align-items: center; gap: 12px; box-shadow: inset 0 -1px 0 var(--line); }
 .palette .field .ico { color: var(--icon); }
 .palette input { flex: 1; height: 40px; border: 0; outline: 0; background: transparent; font-size: calc(16px * var(--ts)); line-height: 24px; -webkit-user-select: text; user-select: text; }
@@ -269,11 +326,11 @@ input, select { font: inherit; color: inherit; }
 .switch-row .sw-text span { font-size: calc(13px * var(--ts)); color: var(--text2); }
 .switch { width: 38px; height: 22px; border-radius: 999px; background: var(--tonal2); position: relative; flex: none; box-shadow: inset 0 0 0 1px var(--line2); transition: background var(--t-press) var(--in); }
 .switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--raised); box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform var(--t-press) var(--in); }
-:root[data-theme="dark"] .switch::after { background: var(--text); }
+:is(:root, .ghost-root)[data-theme="dark"] .switch::after { background: var(--text); }
 .switch[aria-checked="true"] { background: var(--signal); box-shadow: none; }
 .switch:disabled { opacity: 0.45; cursor: default; }
 .switch[aria-checked="true"]::after { transform: translateX(16px); background: #FFFFFF; }
-:root[data-theme="dark"] .switch[aria-checked="true"]::after { background: var(--canvas); }
+:is(:root, .ghost-root)[data-theme="dark"] .switch[aria-checked="true"]::after { background: var(--canvas); }
 .tiles { margin-top: 12px; display: flex; gap: 20px; }
 .tile { display: flex; flex-direction: column; gap: 10px; width: 204px; }
 .tile .pic { position: relative; display: block; width: 204px; height: 118px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--line2); }
@@ -325,7 +382,7 @@ input, select { font: inherit; color: inherit; }
 .item.agent hr { height: 1px; border: 0; background: var(--line); }
 .item.agent code { font-family: var(--mono); font-size: 0.88em; padding: 1px 5px; border-radius: 6px; background: var(--tonal); }
 .item.agent pre, pre.out, pre.diff { margin: 0; font-family: var(--mono); font-size: calc(12.5px * var(--ts)); line-height: calc(19px * var(--ts)); padding: 10px 14px; border-radius: 10px; background: var(--sunken); overflow-x: auto; white-space: pre; -webkit-user-select: text; user-select: text; cursor: auto; }
-:root[data-theme="light"] .item.agent pre, :root[data-theme="light"] pre.out, :root[data-theme="light"] pre.diff { background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line); }
+:is(:root, .ghost-root)[data-theme="light"] .item.agent pre, :is(:root, .ghost-root)[data-theme="light"] pre.out, :is(:root, .ghost-root)[data-theme="light"] pre.diff { background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line); }
 .conv .link { color: var(--signal); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line2); border-radius: 3px; }
 .fold, .tool-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; font-size: calc(13.5px * var(--ts)); line-height: calc(20px * var(--ts)); color: var(--text2); max-width: calc(100% + 16px); -webkit-user-select: none; user-select: none; cursor: default; }
 button.fold:hover, button.tool-head:hover { background: var(--tonal); }
@@ -484,6 +541,12 @@ ol.steps li[data-state="now"] { color: var(--text); }
 ol.steps li[data-state="now"] .mk { box-shadow: inset 0 0 0 1.5px var(--signal), inset 0 0 0 4.5px var(--raised), inset 0 0 0 8px var(--signal); }
 ol.steps li[data-state="done"] { color: var(--text); }
 ol.steps li[data-state="done"] .mk { box-shadow: none; background: var(--ok); }
+/* A handoff, step by step: each mark turns as its step begins and lands as it is done. */
+ol.steps li { transition: color var(--t-press) var(--in); }
+ol.steps .mk { transition: box-shadow var(--t-arrive) var(--in), background-color var(--t-arrive) var(--in); }
+@keyframes step-done { from { transform: scale(0.6); } }
+ol.steps li[data-state="done"] .mk { animation: step-done 260ms var(--spring); }
+:root[data-motion="reduced"] ol.steps .mk { animation: none; }
 ol.steps li[data-state="failed"] { color: var(--text); }
 ol.steps li[data-state="failed"] .mk { box-shadow: inset 0 0 0 1.5px var(--text); }
 .options { display: flex; flex-direction: column; }

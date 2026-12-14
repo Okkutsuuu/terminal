@@ -163,6 +163,13 @@ public final class PTYSession {
         return String(cString: buf)
     }
 
+    /// Processor time a process has used since it started, in milliseconds. Nil when the kernel
+    /// does not say. The self-test's measurements use it; nothing else does.
+    public static func processorMilliseconds(of pid: pid_t) -> Double? {
+        let ms = okk_proc_cpu_ms(pid)
+        return ms < 0 ? nil : ms
+    }
+
     /// Hang up the session the way a terminal window closing does. A shell that has not gone two
     /// seconds later is ended: it is this session's own process, started here.
     public func hangUp() {

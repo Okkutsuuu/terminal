@@ -105,4 +105,4 @@ Belong to later versions ([ROADMAP.md](ROADMAP.md)). The architecture leaves roo
   a product like this one (PROVIDERS.md). It is offered only where the terms allow it.
 - Automatic agent switching and several agents on one project: v0.3 Orchestration.
 - **Orbital Motion**, the full motion system (organic orbital particles, cursor response, fluid
-  transitions): v0.2.1.
+  transitions): v0.2.1. Built since; DESIGN.md 12.

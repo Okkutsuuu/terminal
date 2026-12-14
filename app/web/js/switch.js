@@ -6,6 +6,7 @@ import { h, frag } from './dom.js';
 import { ico, kbd } from './icons.js';
 import { capKeys } from './keys.js';
 import * as M from './switchmodel.js';
+import { mark, forget, still } from './motion.js';
 
 const fav = () => (S.switch && S.switch.favorites) || [];
 const recents = () => (S.switch && S.switch.recents) || [];
@@ -39,6 +40,8 @@ function modelList({ rows, selected, onPick, onFavorite, label }) {
         h('span.lead', { html: on ? ico('check') : '' }),
         h('span.label', {}, r.typed ? `Use the name “${r.name}”` : r.name),
         r.isDefault ? h('span.detail', {}, 'its default') : (!r.own && !r.typed && r.id !== r.name ? h('span.detail', {}, r.id) : null));
+      // The list is drawn again for every letter typed; only a choice that changed shows it.
+      if (on) mark(row, 'switch:model', r.id, 'turned');
       if (onFavorite && !r.own && !r.typed) {
         row.append(h(`button.star${r.favorite ? '.on' : ''}`, { 'aria-label': r.favorite ? `Remove ${r.name} from favourites` : `Add ${r.name} to favourites`, 'aria-pressed': String(!!r.favorite),
           onclick: (e) => { e.stopPropagation(); onFavorite(r); } }, frag(ico(r.favorite ? 'starOn' : 'star'))));
@@ -65,8 +68,12 @@ function effortSeg({ rows, selected, onPick, ownLabel }) {
   const redraw = () => {
     seg.textContent = '';
     const all = [{ id: '', name: ownLabel }, ...rows()];
-    all.forEach((e) => seg.append(h('button', { role: 'radio', 'aria-checked': String(e.id === selected()), 'aria-pressed': String(e.id === selected()),
-      tabindex: e.id === selected() ? '0' : '-1', onclick: () => onPick(e.id) }, e.name)));
+    all.forEach((e) => {
+      const b = h('button', { role: 'radio', 'aria-checked': String(e.id === selected()), 'aria-pressed': String(e.id === selected()),
+        tabindex: e.id === selected() ? '0' : '-1', onclick: () => onPick(e.id) }, e.name);
+      if (e.id === selected()) mark(b, 'switch:effort', e.id, 'turned');
+      seg.append(b);
+    });
     seg.style.display = all.length > 1 ? '' : 'none';
   };
   seg.addEventListener('keydown', (e) => {
@@ -88,6 +95,7 @@ export function openSwitch(ctx = {}) {
   const agents = S.agentsAll || [];
   let choice = M.initial(agents, recents(), ctx.prefer || null);
   if (!choice) return;
+  forget('switch:');
   let query = '';
   let handoff = !!ctx.canHandoff && !!ctx.handoff;
   let capsOpen = false;
@@ -121,6 +129,7 @@ export function openSwitch(ctx = {}) {
     const start = h('button.pill.primary.keys', { onclick: () => go() });
     const why = h('div.why', { role: 'status' });
     const head = h('div.sw-head');
+    let headOf = null;
     const modeSeg = h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Mode' });
     const modeWhy = h('div.gd');
     const modelGroup = h('div.group');
@@ -136,6 +145,7 @@ export function openSwitch(ctx = {}) {
         const b = h('button', { 'aria-current': a.id === choice.agent ? 'page' : null, 'aria-label': `${a.name}, ${a.vendor}. ${M.connection(a)}`,
           onclick: () => { choice = M.initial([a], recents(), a.id) || { agent: a.id, mode: null, model: '', effort: '' }; query = ''; input.value = ''; draw(); } },
         h('span.n', {}, a.name), h('span.s', {}, a.installed ? (a.signedIn === false ? 'Not signed in' : a.vendor) : 'Not found'));
+        if (a.id === choice.agent) mark(b, 'switch:agent', a.id, 'turned');
         nav.append(b);
       }
     }
@@ -144,6 +154,14 @@ export function openSwitch(ctx = {}) {
       const a = agent();
       const b = M.billing(a);
       head.textContent = '';
+      // This element stays while the others are made anew, so its fade is started by hand, and
+      // only when the agent it describes has changed.
+      if (headOf !== null && headOf !== a.id && !still()) {
+        head.classList.remove('turned');
+        void head.offsetWidth;
+        head.classList.add('turned');
+      }
+      headOf = a.id;
       head.append(h('h2', {}, a.name),
         h('div.sub', {}, [a.vendor, a.version ? `version ${a.version}` : ''].filter(Boolean).join(', ')),
         h('div.kv', {},
@@ -162,8 +180,10 @@ export function openSwitch(ctx = {}) {
       modeSeg.textContent = '';
       const all = M.modes(a);
       for (const m of all) {
-        modeSeg.append(h('button', { role: 'radio', 'aria-checked': String(m.id === choice.mode), 'aria-pressed': String(m.id === choice.mode), disabled: m.ok ? null : true,
-          'aria-label': m.ok ? `${m.name} Mode` : `${m.name} Mode, not available. ${m.why}`, onclick: () => { set({ mode: m.id }); draw(); } }, m.name));
+        const b = h('button', { role: 'radio', 'aria-checked': String(m.id === choice.mode), 'aria-pressed': String(m.id === choice.mode), disabled: m.ok ? null : true,
+          'aria-label': m.ok ? `${m.name} Mode` : `${m.name} Mode, not available. ${m.why}`, onclick: () => { set({ mode: m.id }); draw(); } }, m.name);
+        if (m.id === choice.mode) mark(b, 'switch:mode', `${a.id}:${m.id}`, 'turned');
+        modeSeg.append(b);
       }
       const un = all.find((m) => m.id === 'unified');
       modeWhy.textContent = choice.mode === 'unified'
@@ -272,6 +292,7 @@ export function openSwitch(ctx = {}) {
 /// The model and reasoning level of a running Unified conversation, from the conversation's
 /// own live options. A pick is sent to the agent at once; what the agent answers is what shows.
 export function openOptions(session, { onSwitch }) {
+  forget('switch:');
   const view = session.view;
   const options = () => view.state.options || [];
   const byCat = (cat) => options().find((o) => o.category === cat && o.type === 'select');

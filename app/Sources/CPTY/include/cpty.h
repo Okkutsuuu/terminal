@@ -16,4 +16,8 @@ int okk_proc_cwd(pid_t pid, char *buf, int len);
 /// Short name of a process. Returns 0 on success.
 int okk_proc_name(pid_t pid, char *buf, int len);
 
+/// Processor time a process has used since it started, in milliseconds, or -1 if it cannot be
+/// read. Works for the person's own processes. For measurements only.
+double okk_proc_cpu_ms(pid_t pid);
+
 #endif

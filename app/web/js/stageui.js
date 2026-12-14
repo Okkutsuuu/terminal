@@ -5,6 +5,7 @@ import { S, native, sendStageLayout, setSetting, layout, command, loadPlatform, 
 import { h, frag, px, menu } from './dom.js';
 import { ico, mark } from './icons.js';
 import * as L from './layout.js';
+import { fadeAway, easingNow } from './motion.js';
 
 let col = null;   // the column element, reused between renders
 let grip = null;
@@ -20,13 +21,20 @@ const placeName = (st) => st.place || 'Stage';
 
 export function renderStage(area, mode, dock) {
   const st = S.stage.state;
+  // A change made in one step eases (main.js, layout): the column comes in from its side and
+  // goes with a fade, and the host lets the Stage's own view fade in where it lands.
+  const ease = easingNow(area);
   if (mode !== 'docked' || !dock || !dock.docked) {
-    if (col) { col.remove(); col = null; }
+    if (col) { if (ease) fadeAway(col); else col.remove(); col = null; }
     if (grip) { grip.remove(); grip = null; }
-    sendStageLayout({ mode: mode === 'floating' ? 'floating' : 'hidden' });
+    sendStageLayout(mode === 'floating' ? { mode: 'floating', ...(ease ? { ease: true } : {}) } : { mode: 'hidden' });
     return;
   }
-  if (!col || !col.isConnected) { col = h('section.stage', { 'aria-label': 'Stage' }); area.append(col); }
+  if (!col || !col.isConnected) {
+    col = h(`section.stage${ease ? '.arriving' : ''}`, { 'aria-label': 'Stage' });
+    col.style.setProperty('--dx', S.settings['stage.side'] === 'left' ? '-16px' : '16px');
+    area.append(col);
+  }
   col.innerHTML = '';
   col.style.left = dock.column.x + 'px';
   col.style.top = dock.column.y + 'px';
@@ -67,7 +75,7 @@ export function renderStage(area, mode, dock) {
     media.classList.add('native');
     nativeShown = true;
   }
-  sendStageLayout(nativeShown ? { mode: 'docked', rect: [m.x, m.y, m.w, m.h] } : { mode: 'hidden' });
+  sendStageLayout(nativeShown ? { mode: 'docked', rect: [m.x, m.y, m.w, m.h], ...(ease ? { ease: true } : {}) } : { mode: 'hidden' });
 
   // Title and where it plays.
   if (st.url && !st.signinBlocked) {

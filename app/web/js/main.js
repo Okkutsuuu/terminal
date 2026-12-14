@@ -16,6 +16,7 @@ import { openSwitch, openOptions } from './switch.js';
 import { openContinuity, openHandoff } from './continuity.js';
 import { billing as billingOf } from './switchmodel.js';
 import { sameTree } from './continuitymodel.js';
+import { prepareLeaving, mark as motionMark, forget, easeLayout, easingNow, shiftAppearance, still } from './motion.js';
 
 export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
 
@@ -53,11 +54,20 @@ const barEl = h('div.bar', { role: 'toolbar', 'aria-label': 'Window' });
 const areaEl = h('div.area');
 const overlayRoot = h('div.overlays');
 root.append(areaEl, barEl, overlayRoot);
+prepareLeaving(root);
 const live = document.getElementById('live');
 
 export const overlays = new Overlays(overlayRoot, {
   onOpen: () => { coverStage(true); uiState(); },
-  onClose: () => { coverStage(false); uiState(); refocus(); },
+  // Where a still picture stood in for the Stage's own view, the view comes back once the panel
+  // above it has faded, not on top of it. Where none did (the Stage was not docked when the
+  // panel opened), nothing is held back, so a Stage that the panel's own command shows arrives
+  // as any other does.
+  onClose: () => {
+    if (still() || !(S.stage.cover && S.stage.cover.asked)) coverStage(false);
+    else { layout(); setTimeout(() => { if (!overlays.open) coverStage(false); }, 120); }
+    uiState(); refocus();
+  },
 });
 
 // ---------- appearance ----------
@@ -71,6 +81,7 @@ export function applyAppearance() {
   const term = TERMINAL_THEMES[S.settings[S.dark ? 'appearance.themeDark' : 'appearance.themeLight']] || TERMINAL_THEMES.paper;
   S.termTheme = term;
   const de = document.documentElement;
+  if (de.dataset.theme && de.dataset.theme !== t.name) shiftAppearance();
   de.dataset.theme = t.name;
   for (const [k, v] of Object.entries(cssVars(t, term))) de.style.setProperty(k, v);
   de.dataset.textSize = S.settings['appearance.textSize'];
@@ -113,6 +124,9 @@ export function render() {
 function renderNow() {
   if (S.screen === 'launchpad' || !ws()) {
     S.screen = 'launchpad';
+    S.laidOut = null;
+    barShows = null;
+    motionMark(null, 'bar:project', 'launchpad');
     for (const s of sessions.values()) s.sheet.style.display = 'none';
     areaEl.querySelectorAll('.divider, .stage, .stage-grip').forEach((e) => e.remove());
     renderLaunchpad(areaEl, barEl);
@@ -127,6 +141,7 @@ function renderNow() {
 }
 
 // ---------- top bar ----------
+let barShows = null;
 function renderBar() {
   const w = ws();
   const W = innerWidth;
@@ -136,8 +151,15 @@ function renderBar() {
   proj.append(frag(mark(18)), h('span.name', {}, w.name), frag(ico('chevron', 14)));
   const tabs = h('div.tabs', { role: 'tablist', 'aria-label': 'Sessions' });
   const visible = new Set(L.leaves(w.tree));
-  const els = w.ids.map((id, i) => tabEl(sessions.get(id), i, visible));
+  // A tab that is new to a bar already in sight arrives; the tabs of a project just opened do not.
+  const sameBar = barShows === w.id;
+  barShows = w.id;
+  const els = w.ids.map((id, i) => tabEl(sessions.get(id), i, visible, sameBar));
   els.forEach((e) => tabs.append(e));
+  // Another project, or the first after the Launchpad: its name and tabs come in together. The
+  // terminals do not: their text is there at once.
+  motionMark(proj, 'bar:project', w.id, 'turned');
+  motionMark(tabs, 'bar:project', w.id, 'turned');
   const plus = h('button.ibtn', { 'aria-label': 'New session', 'aria-haspopup': 'menu', title: 'New session', onclick: (e) => newSessionMenu(e.currentTarget) });
   plus.append(frag(ico('plus')));
   const right = h('div.right');
@@ -167,7 +189,7 @@ function renderBar() {
   sendBarRegions();
 }
 
-function tabEl(s, i, visible) {
+function tabEl(s, i, visible, sameBar = false) {
   const w = ws();
   const p = s.presence;
   const name = label(s);
@@ -175,6 +197,9 @@ function tabEl(s, i, visible) {
   if (p.notice) {
     const el = h('button.tab.notice', { role: 'tab', 'aria-selected': String(s.id === w.focused), 'aria-label': `${name} needs you. ${p.reason}`, onclick: () => focusSession(s.id, true) });
     el.append(frag(presence('needs', { color: 'var(--inv-text)' })), h('span', {}, `${name} needs you`), h('span.reason', {}, p.reason), frag(kbd(keys, true)));
+    motionMark(el, `tab:${s.id}:new`, 1, 'new', { first: sameBar });
+    motionMark(el, `tab:${s.id}:as`, 'notice', 'turned');
+    motionMark(el.querySelector('.presence'), `tab:${s.id}:state`, 'needs', 'turned');
     return el;
   }
   const mode = s.id === w.focused ? 'focused' : visible.has(s.id) ? 'visible' : 'hidden';
@@ -186,11 +211,23 @@ function tabEl(s, i, visible) {
     onclick: () => focusSession(s.id),
   });
   el.append(frag(presence(state)), h('span', {}, name));
+  // What changed since this tab was last drawn shows it: a new tab, the tab now in front, and
+  // an agent's state turning (working, waiting, done).
+  motionMark(el, `tab:${s.id}:new`, 1, 'new', { first: sameBar });
+  motionMark(el, `tab:${s.id}:as`, mode, 'turned');
+  motionMark(el.querySelector('.presence'), `tab:${s.id}:state`, state, 'turned');
   return el;
 }
 
 export function sendBarRegions() {
-  const rects = [...barEl.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
+  // Where each control will stand, not where it is drawn at this moment: a tab that is still
+  // arriving is drawn a little smaller and lower, and the host would keep that for its clicks.
+  const bar = barEl.getBoundingClientRect();
+  const rects = [...barEl.querySelectorAll('button')].map((b) => {
+    let x = 0, y = 0, e = b;
+    for (; e && e !== barEl; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+    return e === barEl ? [bar.x + x, bar.y + y, b.offsetWidth, b.offsetHeight] : [x, y, b.offsetWidth, b.offsetHeight];
+  });
   native('bar', { rects });
 }
 
@@ -237,15 +274,33 @@ export function layout() {
   if (!w || S.screen !== 'workspace') return;
   const { mode, dock, tiles } = computeLayout();
   S.stage.live = { mode, dock };
+  // A change made in one step (the Stage shown, hidden, docked or floated, its shape or side
+  // changing, a split opening or closing) eases. A drag, a window being resized and another
+  // project do not: those follow directly.
+  const was = S.laidOut;
+  const now = { ws: w.id, size: `${innerWidth}x${innerHeight}`, what: `${mode}|${mode === 'docked' ? stageShape() + S.settings['stage.side'] : ''}|${tiles.sheets.length}` };
+  S.laidOut = now;
+  if (was && was.ws === now.ws && was.size === now.size && was.what !== now.what) easeLayout(areaEl);
   const shown = new Set();
   const single = tiles.sheets.length === 1;
   for (const t of tiles.sheets) {
     const s = sessions.get(t.id);
     if (!s) continue;
     shown.add(t.id);
+    // A sheet that is new to the window is uncovered from its own corner with the layout it
+    // opens in: downwards when it opens under another, to the right otherwise.
+    if (!s.sheet.parentNode && easingNow(areaEl)) {
+      const under = tiles.sheets.some((o) => o !== t && o.x === t.x && o.y < t.y);
+      s.sheet.classList.add('fresh');
+      s.sheet.classList.toggle('down', under);
+      setTimeout(() => s.sheet.classList.remove('fresh', 'down'), 300);
+    }
     if (!s.sheet.parentNode) areaEl.append(s.sheet);
     s.sheet.style.display = '';
     s.sheet.classList.toggle('rest', !single && t.id !== w.focused);
+    // Its text never travels: a sheet whose corner moves goes there at once (css, `jump`).
+    s.sheet.classList.toggle('jump', !!s.at && (s.at.x !== t.x || s.at.y !== t.y));
+    s.at = { x: t.x, y: t.y };
     px(s.sheet, t);
     if (!s.view.opened) s.view.open();
     s.view.fit(t.w, t.h);
@@ -256,7 +311,7 @@ export function layout() {
   for (const d of tiles.dividers) areaEl.append(dividerEl(d));
   renderStage(areaEl, mode, dock);
   // A Stage that docks while an overlay is already open goes under it as a still picture too.
-  if (S.stage.cover && !S.stage.cover.asked && mode === 'docked') coverStage(true);
+  if (overlays.open && S.stage.cover && !S.stage.cover.asked && mode === 'docked') coverStage(true);
 }
 
 function dividerEl(d) {
@@ -285,7 +340,8 @@ addEventListener('resize', () => {
 
 // ---------- the Stage's native view ----------
 export function sendStageLayout(msg) {
-  const key = JSON.stringify(msg);
+  // `ease` is how to get there, not where: the same place is not sent again for it.
+  const key = JSON.stringify({ ...msg, ease: undefined });
   if (key === S.stage.lastSent) return;
   S.stage.lastSent = key;
   native('stage.layout', msg);
@@ -293,9 +349,12 @@ export function sendStageLayout(msg) {
 
 // The host is always told, so a floating Stage that docks while an overlay is open stays under it.
 async function coverStage(on) {
+  // A panel opened while the last one is still fading finds the view covered already: the
+  // picture taken then is kept if the host has no new one.
+  const had = S.stage.covered;
   S.stage.cover = on ? { asked: !!S.stage.live && S.stage.live.mode === 'docked' } : null;
   const r = await native('stage.cover', { on });
-  S.stage.covered = on && S.stage.cover && r && r.snapshot ? r.snapshot : null;
+  S.stage.covered = on && S.stage.cover ? ((r && r.snapshot) || had || null) : null;
   layout();
 }
 
@@ -843,6 +902,7 @@ function removeSession(id) {
   if (!s) return;
   sessions.delete(id);
   gone.add(id);
+  forget(`tab:${id}:`);
   s.view.dispose();
   s.sheet.remove();
   const w = S.workspaces.find((x) => x.id === s.ws);
@@ -880,7 +940,7 @@ async function closeWorkspace() {
   const running = infos.filter((x) => x.running).length;
   const go = () => {
     for (const id of w.ids) { const s = sessions.get(id); if (s) { s.closing = true; native('close', { id }); } }
-    for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); gone.add(id); s.view.dispose(); s.sheet.remove(); } }
+    for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); gone.add(id); forget(`tab:${id}:`); s.view.dispose(); s.sheet.remove(); } }
     w.ids = [];
     removeWorkspace(w);
   };
@@ -1384,6 +1444,8 @@ window.okk = {
     S.a11y = f;
     applyAppearance();
     for (const s of sessions.values()) s.view.setScreenReader(f.voiceOver);
+    // The orbit follows reduced motion and Low Power Mode from its next drawing.
+    if (S.screen === 'launchpad') render();
   },
   window(w) {
     S.active = w.active; S.fullscreen = w.fullscreen;

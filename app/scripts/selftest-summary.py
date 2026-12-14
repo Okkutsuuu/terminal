@@ -49,6 +49,14 @@ def main(path):
                        ("window", "window"), ("grid", "grid"), ("not checked", "not_checked")):
         if key in i:
             facts.append(f"{label}: {json.dumps(i[key])}")
+    # Orbital Motion's measurements (TESTING.md A-2, "Motion"), each on a line of its own.
+    for label, key in (("display frames per s", "display_frames_per_s"), ("orbit left alone", "orbit_left_alone"),
+                       ("orbit answering the pointer", "orbit_answering_the_pointer"),
+                       ("load, one shell idle", "load_one_shell_idle"), ("load, an agent's working arc", "load_one_agent_working_arc"),
+                       ("echo ms while the layout eases", "keystroke_echo_while_the_layout_eases_ms"),
+                       ("echo ms while the layout cuts", "keystroke_echo_while_the_layout_cuts_ms")):
+        if key in i:
+            facts.append(f"{label}: {json.dumps(i[key])}")
     if "ms_to_interface_boot" in r:
         facts.append(f"interface boot: {r['ms_to_interface_boot']} ms")
     print("\n".join(facts))

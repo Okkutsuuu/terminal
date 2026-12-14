@@ -255,6 +255,31 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
   drops, so a file dragged over the window cannot land on a site. Cut, copy and paste go to
   the Stage only when the keyboard is in it.
 
+### Motion (v0.2.1, D-046)
+
+Motion changes when things are drawn. It must not change when they can be used, or what can
+reach what.
+
+- **What is closed is closed at once.** A permission question, a handoff sheet, a menu: when
+  it closes, it is taken out of the page in the same turn and put in a closed shadow tree
+  that is inert and hidden from assistive technology, and only fades there. A key, a click, a
+  script in the interface or VoiceOver cannot reach a button on its way out, so a late press
+  never counts as an answer. Fading a panel in place was turned down for that reason.
+- **What arrives works from its first frame**, at its final place. Nothing is drawn where a
+  click would land on something else: the regions that tell a click on a control from a drag
+  of the window are measured where controls come to stand, not where they are drawn while
+  they arrive.
+- **The Stage's view is not animated across the window.** It is a web view of remote content
+  above the interface, and where it sits is part of what its review looked at. It only fades
+  in where it lands; it is never moved or resized in steps, and one that leaves, or is
+  covered for a panel, is gone at once by the same path as before.
+- **Nothing remote takes part.** The motion is the bundled style sheet and scripts. No page
+  in the Stage can start, stop or time it, and it reads nothing from the Stage.
+- **Measuring.** `test.load` exists only in a self-test run. It reads how much processor time
+  three processes have used: the app's own and the two of WebKit's that draw the interface,
+  found by asking WebKit, and skipped where WebKit does not say. No other process is read,
+  and nothing but numbers is kept.
+
 ## Known risks to watch
 
 | Risk | Mitigation |
@@ -281,6 +306,9 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 | A page that is left open while its profile is signed out writes its sign-in back | The Stage's web view is closed before the data is removed; the next one opens the site's front page |
 | A page keeps its process busy so the still picture under a panel never arrives, and the page stays drawn over the panel | The picture is waited for 0.3 s; without it the Stage's place is empty while the panel is open |
 | A page asks to share the screen | Okkutsu grants no capture: camera and microphone are refused, and it implements nothing that could grant the screen. A page in the Stage is not offered it in the first place: `navigator.mediaDevices` does not exist there (the self-test's recorded fact, read on the development Mac and in CI, 14 Dec 2026; it is looked at, not called) |
+| A panel that is fading out is pressed, so a question is answered after it was closed | It is out of the page from the moment it closes, in a tree nothing can reach (D-046). The self-test closes a panel and checks, in the same turn, that the page no longer holds it and that the keyboard is back in the terminal; the browser checks do the same, and for the Stage's column |
+| An animation delays a key reaching the terminal or the reply reaching the screen | Terminal text is never eased or faded and nothing behind it is in transition. The self-test types during an eased layout and during the same change as a cut, and compares the echo, on every run |
+| The measuring code asks WebKit for process ids by names that are not part of its public interface | Only in a self-test run, asked for by name and skipped when WebKit does not answer; the app as people use it never runs it |
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
 | In Native Mode a handoff is the agent's command-line argument (and, until the agent starts, in the session's environment), visible to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
 | A login shell Okkutsu does not know how to write a command line for | Only zsh, bash, sh, dash, ksh and fish get a first message; with any other, a Native Mode handoff is not offered (D-037) |
@@ -320,7 +348,9 @@ back smaller, as a JPEG the host wrote; no more than eight wait at a time; a pic
 for a terminal is a private copy, and a dropped one is said to be the file itself. The Stage's
 profiles: a second profile does not see what the first one stored, each still has its own after
 changing back and forth, a removed profile's store is no longer among WebKit's, and Main is
-untouched by it. A window a page asks for is not opened, and the Stage says so.
+untouched by it. A window a page asks for is not opened, and the Stage says so. Since v0.2.1:
+a panel that was closed is out of the page in the same turn, with the keyboard back in the
+terminal, and is gone altogether once its fade is over.
 
 ## Reporting
 

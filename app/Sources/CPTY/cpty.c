@@ -7,6 +7,8 @@
 #include <sys/ioctl.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <sys/resource.h>
+#include <mach/mach_time.h>
 
 pid_t okk_pty_spawn(const char *path, char *const argv[], char *const envp[],
                     const char *cwd, unsigned short cols, unsigned short rows, int *master_fd) {
@@ -49,4 +51,13 @@ int okk_proc_cwd(pid_t pid, char *buf, int len) {
 
 int okk_proc_name(pid_t pid, char *buf, int len) {
     return proc_name(pid, buf, (uint32_t)len) > 0 ? 0 : -1;
+}
+
+double okk_proc_cpu_ms(pid_t pid) {
+    struct rusage_info_v2 ri;
+    if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) != 0) return -1;
+    // The two times are counted in the kernel's own ticks, which are not nanoseconds on Apple silicon.
+    mach_timebase_info_data_t tb;
+    if (mach_timebase_info(&tb) != KERN_SUCCESS || tb.denom == 0) return -1;
+    return (double)(ri.ri_user_time + ri.ri_system_time) * tb.numer / tb.denom / 1e6;
 }

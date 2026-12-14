@@ -130,6 +130,21 @@ final class SelfTest {
             let f = app.sessions.entries[b["id"] as? Int ?? -1]?.pty.flow
             reply(["pauses": f?.pauses ?? -1, "waiting": f?.waiting ?? -1, "host_mb": Self.residentMB(),
                    "descriptors": Self.openDescriptors()], nil)
+        case "test.load":
+            // Processor time used so far by this process and by the two of WebKit's that draw the
+            // interface, where WebKit says which they are (-1 where it does not). The interface
+            // turns two readings into a share of one core. Nothing is read of any other process.
+            func pid(_ o: NSObject?, _ name: String) -> Int32 {
+                guard let o, o.responds(to: NSSelectorFromString(name)) else { return 0 }
+                return o.value(forKey: name) as? Int32 ?? 0
+            }
+            let made = app.web.configuration
+            let pool: NSObject? = made.responds(to: NSSelectorFromString("processPool")) ? (made.value(forKey: "processPool") as? NSObject) : nil
+            let web = pid(app.web, "_webProcessIdentifier")
+            let gpu = max(pid(pool, "_gpuProcessIdentifier"), pid(app.web, "_gpuProcessIdentifier"))
+            func ms(_ p: Int32) -> Double { p > 0 ? (PTYSession.processorMilliseconds(of: p) ?? -1) : -1 }
+            reply(["at_ms": ProcessInfo.processInfo.systemUptime * 1000, "host_ms": ms(getpid()), "web_ms": ms(web), "gpu_ms": ms(gpu),
+                   "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled], nil)
         case "test.isolation":
             // Run in the Stage's page world, where a remote site's own scripts run.
             Task {
@@ -158,6 +173,7 @@ final class SelfTest {
                 guard let s = self.app.stageController else { reply(["state": "none"], nil); return }
                 let probe = await s.isolated("const v = document.querySelector('video'); return v ? {paused: v.paused, t: v.currentTime, muted: v.muted} : null")
                 reply(["state": await s.playbackState(), "probe": probe ?? NSNull(), "panelVisible": self.app.floatPanel.isVisible,
+                       "opacity": self.app.stageHost?.opacity ?? -1, "fades": self.app.stageHost?.fades ?? -1,
                        "docked": self.app.stageHost?.dockedFrame.map { [$0.minX, $0.minY, $0.width, $0.height] } ?? NSNull()], nil)
             }
         case "test.sites":

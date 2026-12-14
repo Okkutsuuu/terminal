@@ -1,5 +1,6 @@
 // The Launchpad: the window before a workspace is open. Everything on it does something.
 import { S, command, openWorkspace, resume, keyFor, shortPath, overlays, sendBarRegions, native, reducedMotion } from './main.js';
+import { still } from './motion.js';
 import { LIGHT, DARK } from './tokens.js';
 import { h, frag, menu } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
@@ -16,7 +17,16 @@ function orbitPoint(c, a, deg) {
   return [c.cx + x * Math.cos(tl) - y * Math.sin(tl), c.cy + x * Math.sin(tl) + y * Math.cos(tl)];
 }
 
-const orbit = new OrbitView();
+export const orbit = new OrbitView();
+
+// What is still arriving. The Launchpad is drawn again whenever something on it changes (an
+// agent is found, a project opens elsewhere), so each thing remembers when it came and a later
+// drawing carries on from there instead of starting it over or cutting it short.
+let cameAt = 0;
+const came = new Map();   // agent id -> when its pill came
+let going = 0;
+const pointer = { x: -1, y: -1 };
+const ARRIVE_MS = 700, POP_MS = 600, LEAVE_MS = 200;
 
 export function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -36,10 +46,21 @@ export function ago(ms) {
 
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
+/// The Launchpad goes. What takes its place is already there and already takes the keys and the
+/// pointer: the Launchpad only fades above it, with the orbit opening out, and is then removed.
 export function stopLaunchpad(area) {
-  orbit.stop();
-  const lp = area.querySelector('.launchpad');
-  if (lp) lp.remove();
+  cameAt = 0;
+  const lp = area.querySelector('.launchpad:not(.leaving)');
+  if (!lp) return;
+  // Asked of the page as it is now, not of the orbit: a narrow window has no orbit to ask.
+  if (still()) { orbit.rest(); lp.remove(); return; }
+  lp.classList.remove('arriving');
+  lp.classList.add('leaving');
+  lp.inert = true;
+  lp.setAttribute('aria-hidden', 'true');
+  orbit.leave();
+  clearTimeout(going);
+  going = setTimeout(() => { orbit.rest(); lp.remove(); }, LEAVE_MS);
 }
 
 export function renderLaunchpad(area, bar) {
@@ -55,27 +76,54 @@ export function renderLaunchpad(area, bar) {
   const set = h('button.ibtn', { 'aria-label': 'Settings', title: 'Settings', onclick: () => command('settings') }, frag(ico('sliders')));
   bar.append(h('div.grow'), h('div.right', {}, pal, set));
 
-  let lp = area.querySelector('.launchpad');
-  if (lp) lp.remove();
-  lp = h(`div.launchpad${short ? '.short' : ''}`, { role: 'main', 'aria-label': 'Launchpad' });
+  clearTimeout(going);
+  area.querySelectorAll('.launchpad').forEach((e) => e.remove());
+  // It moves only while this window is in front, and not at all under reduced motion.
+  const moving = S.active && !reducedMotion();
+  const now = performance.now();
+  const fresh = !cameAt;
+  if (fresh) { cameAt = now; came.clear(); }
+  const arriving = moving && now - cameAt < ARRIVE_MS;
+  const lp = h(`div.launchpad${short ? '.short' : ''}${arriving ? '.arriving' : ''}`, { role: 'main', 'aria-label': 'Launchpad' });
+  if (arriving) lp.style.setProperty('--since', `${Math.round(cameAt - now)}ms`);
   area.append(lp);
 
   // The orbit, with one pill per detected agent.
   const c = { cx: Math.round(W - 388), cy: Math.round(H * 452 / 900) };
-  // It turns only while this window is in front, and stands still under reduced motion.
-  if (wide) { lp.append(orbit.canvas); orbit.show({ palette: t.orbit, name: t.name, W, H, c, moving: S.active && !reducedMotion() }); }
-  else orbit.stop();
+  if (wide) {
+    lp.append(orbit.canvas);
+    // In Low Power Mode it keeps turning at its calm pace and answers nothing.
+    const answering = moving && !S.a11y.lowPower;
+    orbit.show({ palette: t.orbit, name: t.name, W, H, c, moving, arrive: fresh, answering });
+    if (answering) {
+      lp.addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; orbit.pointer(e.clientX, e.clientY); }, { passive: true });
+      lp.addEventListener('pointerleave', () => { pointer.x = pointer.y = -1; orbit.pointerOut(); });
+    }
+  } else orbit.rest();
   const agents = S.agents;
   const sats = [];
   let spare = 0;
   for (const a of agents) {
     const [rad, deg] = SEATS[a.id] || SPARE[spare++ % SPARE.length];
-    const pill = h('button.sat', { 'aria-label': `Start ${a.name}`, 'aria-haspopup': 'menu', onclick: (e) => agentMenu(e.currentTarget, a) },
+    const pill = h('button.sat', { 'aria-label': `Start ${a.name}`, 'aria-haspopup': 'menu', onclick: (e) => { pick(e.currentTarget); agentMenu(e.currentTarget, a); } },
       frag(presence('done', { color: 'var(--signal)' })), h('span', {}, a.name));
     if (wide) {
       const [x, y] = orbitPoint(c, rad, deg);
       pill.style.left = Math.round(x - 19) + 'px';
       pill.style.top = Math.round(y - 18) + 'px';
+      // The dashes gather at the agent under the pointer, or the one the keyboard is on.
+      pill.addEventListener('pointerenter', () => hold(pill));
+      pill.addEventListener('pointerleave', () => { if (!pill.matches(':focus-visible')) orbit.well(null); });
+      pill.addEventListener('focus', () => { if (pill.matches(':focus-visible')) hold(pill); });
+      pill.addEventListener('blur', () => { if (!pill.matches(':hover')) orbit.well(null); });
+    }
+    if (moving) {
+      if (!came.has(a.id)) came.set(a.id, now);
+      if (now - came.get(a.id) < POP_MS) {
+        pill.classList.add('pop');
+        pill.style.setProperty('--i', String(sats.length));
+        pill.style.setProperty('--since', `${Math.round(came.get(a.id) - now)}ms`);
+      }
     }
     sats.push(pill);
   }
@@ -141,8 +189,18 @@ export function renderLaunchpad(area, bar) {
   const colH = colEl.offsetHeight;
   colEl.style.top = Math.max(76, Math.min(116, Math.round((H - colH) / 2 - 24))) + 'px';
   lp.style.overflowY = colH + 96 > H ? 'auto' : 'hidden';
+  if (arriving) [...colEl.children].forEach((el, i) => el.style.setProperty('--i', String(i)));
+  // The pills were made anew: the dashes hold on to the one the pointer is still on, if any.
+  const under = wide && moving && pointer.x >= 0 ? document.elementFromPoint(pointer.x, pointer.y) : null;
+  const pill = under && under.closest ? under.closest('.launchpad:not(.leaving) .sat') : null;
+  if (pill) hold(pill); else orbit.well(null);
   sendBarRegions();
 }
+
+const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+function hold(pill) { orbit.well(...middle(pill)); }
+/// An agent was picked: a ripple leaves its pill across the orbit.
+function pick(pill) { if (pill.style.left) orbit.ripple(...middle(pill)); }
 
 function agentMenu(el, agent) {
   const items = [{ head: `Start ${agent.name} in` }];

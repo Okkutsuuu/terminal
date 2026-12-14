@@ -21,6 +21,7 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 | Agents | Claude Code, Codex, Grok Build and OpenCode are recognised when installed. Grok Build was added in v0.1.1 |
 | v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), Vision (pictures by paste, drop or file panel; D-038 to D-040), and the Stage's sites and profiles (D-041 to D-043). All of it verified in CI on macOS with a stand-in agent (commit 198a1b5: 195 XCTest cases, self-test 208 of 208, crash run 17 of 17). Continuity, Vision and the Stage each had a security review of their own, repaired (the Stage's repairs, D-045, are the newest and have not been through CI or the Mac yet). First round on the development Mac, 14 Dec: builds, self-test 208 of 208, measurements in line with v0.1.1. Not yet verified with real agents there |
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
+| v0.2.1 so far | Orbital Motion: the orbit answers the pointer and the agent being chosen, things arrive and leave, layout eases without moving terminal text, all of it off under reduced motion (D-046). 76 interface tests and 234 browser checks pass; reviewed independently and repaired. Not yet compiled or measured on macOS |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image, from the lock file. Ad-hoc signed; not notarized |
 
 ## Next
@@ -33,9 +34,12 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
    needed the window in sight. The version number moves to 0.2.0 only after a whole pass.
    Signed-in checks of the Stage's sites need the owner's accounts and are kept for the end
    (TESTING.md P-4).
-2. Then v0.2.1 Orbital Motion (written on a branch of its own, reviewed, not yet merged here)
-   and v0.3 Orchestration.
-3. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
+2. v0.2.1 Orbital Motion (DESIGN.md 12, D-046): written, reviewed and repaired, and in this
+   branch. Left: CI compiling its Swift and C and passing its self-test, a round on the
+   development Mac for the measurements (TESTING.md A-2, "Motion"; RELEASE-READINESS.md says
+   what the numbers have to hold against), the disk image, and then the version number.
+3. Then v0.3 Orchestration.
+4. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
 ## Notes for whoever continues
 
@@ -67,5 +71,15 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
   never arrive. Use `StageController.currentURL` and `place` (D-045).
 - A login shell on macOS reorders the PATH (`path_helper`). A test that puts a stand-in
   program first on the PATH must give it a name no real program has.
+- The bar, tabs, Launchpad and Stage column are drawn again from nothing on every change. An
+  animation put on such an element starts over at every drawing unless it goes through
+  `mark` in `web/js/motion.js`, which carries it on. `render()` is deferred by a turn, so a
+  check that reads a class has to wait about 30 ms first.
+- Anything that closes leaves through `fadeAway` (D-046), which takes it out of the page
+  first. Do not fade a panel in place: its buttons would still work.
+- Do not ease a sheet's `left` or `top`, fade a sheet, or put a transition on anything behind
+  terminal text. Terminal text must not move (DESIGN.md 12, rule 2); the browser checks fail
+  if it does.
+- The Stage's native view only fades in. Do not move or resize it in steps.
 - Vision says "received" only from `UnifiedSession`'s own sign that the agent took the turn,
   and never says "attached" for a terminal (D-039). Keep new wording inside those two rules.

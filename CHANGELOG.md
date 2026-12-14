@@ -3,6 +3,62 @@
 What changed in each version, in plain words. Engineering detail is in DECISIONS.md and, for
 v0.1.1, AUDIT-V0.1.md.
 
+## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
+
+Motion only: nothing was redesigned and nothing new was added to do. Passing in a browser with
+a stand-in host; not yet built or measured on a Mac. RELEASE-READINESS.md says what was checked
+where. The rules are DESIGN.md 12; the reasons are D-046.
+
+**New**
+
+- **An orbit that answers.** The Launchpad's rings are a little alive: each is slightly out of
+  round, each dash keeps its own pace, faster when nearer. Dashes give way to the pointer and
+  close in again when it rests. They gather at the agent you point at or reach with the
+  keyboard, and choosing an agent sends a ripple across them. Left alone the orbit is as calm,
+  and costs as little, as before.
+- **Things arrive and leave.** The palette, menus, Settings and the Switch arrive with a short
+  rise and fade out when closed. A new tab arrives; the tab you bring to the front crosses to
+  its fill. Another project's name and tabs come in together. An agent's glyph lands when its
+  state turns, and a handoff's steps land as each is done.
+- **Layout that eases.** Showing, hiding, docking or floating the Stage, changing its shape or
+  side, and opening or closing a split ease over a quarter of a second. Terminal text does not
+  travel or fade while they do: only the far edge of a pane moves, and a new pane is uncovered
+  from its corner.
+- **Launchpad to workspace.** The Launchpad opens out and fades above a workspace that is
+  already there and already taking your keys. Opening a project is not slower by a frame.
+- **Appearance.** Light to dark and back crosses over in the window's own colours. The
+  terminal's colours change at once.
+
+**Changed**
+
+- Nothing waits for an animation. What arrives can be used from its first frame. What you
+  close is out of reach of keys, pointer and VoiceOver at that moment, and only then fades.
+- Reduced motion, from the system or from Settings, turns all of it into cuts or cross-fades of
+  120 ms at most; the orbit is the approved still picture and answers nothing.
+- In Low Power Mode the orbit keeps to ten drawings a second and answers nothing.
+- The working arc carries its turn on when a tab is drawn again, instead of starting over.
+- The orbit is drawn on a canvas the size of the orbit, about two fifths of the window, not
+  the size of the window.
+
+**Fixed before release**
+
+- From the independent review of the motion, before anyone used it: terminal text travelled
+  with a pane whose corner moved, and faded with a new pane; a tab change counted as a layout
+  change; the regions that tell a click from a window drag were measured while a tab was still
+  growing; a conversation wrapped its text again on every frame of an eased layout; a menu
+  near the window's edge was placed from its size while growing; and the Stage, shown within
+  a moment of a panel closing, could be covered again. All repaired, each with a check.
+
+**For developers**
+
+- `app/web/js/motion.js`, about a hundred lines, is the whole of it besides CSS keyframes and
+  the orbit's canvas code. No animation library.
+- The self-test measures it on every run: how often the orbit is drawn left alone and while it
+  answers, the gaps between the display's frames, what the app's three processes use in each
+  state (`test.load`), and the echo of keys typed while the layout eases against the same
+  change as a cut (TESTING.md A-2, "Motion").
+- 207 Swift tests, 76 interface tests and 234 browser checks.
+
 ## 0.2.0 — in progress, December 2026 (Unification, not yet released)
 
 Built and passing on macOS in CI with a stand-in agent. Not yet run with the real agents, real

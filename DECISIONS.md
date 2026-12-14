@@ -869,3 +869,55 @@ Rejected: reloading the open page after a sign-out (the old behaviour); removing
 no profile uses at launch (after a lost list that would delete sign-ins nobody asked to
 delete); a second label line or a native note strip in the floating window (more interface
 than the notes need, and none of it could be looked at before this version's Mac run).
+
+## D-046: Orbital Motion, one motion system with four rules (v0.2.1)
+
+Decided 14 December 2026. The owner asked for the motion to be made much better, with Google
+Antigravity's atmosphere as the reference and Zero Gravity kept as approved: no redesign, no
+large animation framework, reduced motion respected, nothing at the cost of the terminal.
+DESIGN.md 12 is extended accordingly; this is the record of how, and of what was turned down.
+
+- **No framework.** About a hundred lines of helpers (`app/web/js/motion.js`), CSS keyframes,
+  and the orbit's own canvas code. The interface draws its bar, tabs, Launchpad and Stage
+  column again from nothing on every change, so an element cannot know by itself that it is
+  new or that it changed: `mark` remembers what was last drawn under a key and gives a later
+  drawing a negative delay, so an animation carries on instead of starting over.
+- **What leaves, leaves the page first.** A closed panel still has its buttons and their
+  handlers. It is moved at once into a closed shadow tree of its own, inert and hidden from
+  assistive technology, with a copy of the style sheet, and fades there. Nothing in the page
+  can find it, focus it or press it, and code that asks "is a panel open?" gets the true
+  answer. The alternative, fading it in place with `pointer-events: none`, leaves it
+  reachable by keyboard and by every `querySelector` in the interface, on the one kind of
+  element (permission and handoff dialogs) where a late press must never count.
+- **Terminal text does not move, and that was tested.** A sheet eases its width and height
+  only. The first version eased `left` and `top` too, faded new sheets and gave every sheet a
+  background transition; an independent review measured terminal text travelling 592 px with
+  the Stage on the left, and fading. All three were removed: a sheet whose corner moves goes
+  there at once, a new sheet is uncovered by a clip from its corner, and nothing behind
+  terminal text is in transition. A conversation is not eased at all: it would wrap its text
+  again on every frame (measured: frames of up to 48 ms with 1,200 items).
+- **The orbit answers, and is calm otherwise.** Ten drawings a second left alone, as since
+  v0.1.1; with the display only while the pointer is felt, an agent holds the dashes, a
+  ripple runs, or the Launchpad comes or goes, and back to ten within about two seconds. A
+  second random sequence drives everything new, so the approved still picture and its dash
+  counts are unchanged. Its canvas was cut to the orbit's own box, about two fifths of the
+  window, which is what a drawing costs to put on screen.
+- **The Stage's own view only fades.** It is a native view above the interface. It is never
+  moved or resized in steps (the page inside would lay out again each frame, and its place is
+  part of what the security review of the Stage looked at); a view that leaves is gone at
+  once, by the same path as before. One that arrives fades in where it lands.
+- **The host is given the places things come to stand**, not where they are drawn while they
+  arrive: the regions of the bar's controls, which decide between a click and a window drag,
+  are measured without the arriving tab's scale.
+- **Low Power Mode** keeps the orbit calm. The transitions stay: each is short and happens once.
+- **Measured, every run.** The self-test reads the processor time of the app's own process
+  and of the two of WebKit's that draw the interface (`test.load`, only in a self-test run,
+  only those three), counts the orbit's drawings and the display's frames, and times keys
+  typed while the layout eases against the same change as a cut.
+
+Rejected: a physics simulation for the dashes (each dash is a closed formula of time and of
+at most three things acting on it, so a frame can be skipped or drawn at any rate without
+drift); drawing the orbit at the display's rate all the time (v0.1 did: 86 percent of a core
+idle); a paint worklet as the reference site uses (not available in WebKit); moving the
+Stage's native view in step with the layout; fading terminal sheets; animating the terminal's
+colours on a change of appearance.

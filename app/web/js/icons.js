@@ -82,7 +82,10 @@ export function presence(state, o = {}) {
   const size = o.size || 16;
   let inner = '';
   if (state === 'working') {
-    inner = `<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/><g class="spin"><path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${o.color || 'var(--signal)'}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${o.color || 'var(--signal)'}"/></g>`;
+    // Glyphs are drawn again whenever their bar is. The arc takes up its turn where the clock
+    // says it is, so a new drawing carries on from the last instead of starting over.
+    const turn = Math.round(performance.now() % 2200);
+    inner = `<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/><g class="spin" style="animation-delay:-${turn}ms"><path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${o.color || 'var(--signal)'}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${o.color || 'var(--signal)'}"/></g>`;
   } else if (state === 'done') {
     const c = o.color || 'var(--ok)';
     inner = `<circle cx="8" cy="8" r="5.25" stroke="${c}" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="${c}"/>`;

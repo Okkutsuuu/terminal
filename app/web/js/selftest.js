@@ -4,6 +4,8 @@
 // and never a real agent's. The one exception is the acceptance run (`acceptance` below),
 // which says what it answers and why.
 import { choicesOn, towardsYes } from './selftest-answers.js';
+import { orbit } from './launchpad.js';
+import { leavingNow, still } from './motion.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -30,6 +32,41 @@ export async function run(ctx) {
   const ask = async (u, text) => { await until(() => phase(u) === 'ready', 8000); u.view.input.value = text; await u.view.send(); };
   const clickText = (sel, text) => { const b = [...document.querySelectorAll(sel)].find((e) => e.textContent.trim().startsWith(text)); if (b) b.click(); return !!b; };
   const osc = (state, extra = '') => `printf '\\033]7501;state=${state}:app=selftest${extra}\\007'\r`;
+  const notChecked = (why) => { out.not_checked = [...(out.not_checked || []), why]; };
+  // What the app cost between two readings, as a share of one core, for this process and the
+  // two of WebKit's that draw the interface (-1 where WebKit does not say which that is).
+  const loadOver = async (ms, during) => {
+    const a = await native('test.load');
+    if (during) await during(); else await sleep(ms);
+    const b = await native('test.load');
+    const share = (k) => (!(a[k] >= 0) || !(b[k] >= 0) ? -1 : +(100 * (b[k] - a[k]) / (b.at_ms - a.at_ms)).toFixed(1));
+    return { host_pct: share('host_ms'), interface_pct: share('web_ms'), gpu_pct: share('gpu_ms'), seconds: +((b.at_ms - a.at_ms) / 1000).toFixed(2), low_power: !!b.low_power };
+  };
+  // The frames the display gives for `ms`, and how evenly: the gaps between them.
+  const frames = (ms, each) => new Promise((resolve) => {
+    const gaps = [];
+    const t0 = performance.now();
+    let last = 0, raf = 0, done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      gaps.sort((x, y) => x - y);
+      const n = gaps.length, sec = (performance.now() - t0) / 1000;
+      resolve(n ? { frames: n, per_s: +(n / sec).toFixed(1), median_ms: +gaps[n >> 1].toFixed(1), p95_ms: +gaps[Math.min(n - 1, Math.floor(n * 0.95))].toFixed(1), worst_ms: +gaps[n - 1].toFixed(1) } : { frames: 0, per_s: 0 });
+    };
+    const tick = () => {
+      const now = performance.now();
+      if (last) gaps.push(now - last);
+      last = now;
+      if (each) each(now - t0);
+      if (now - t0 < ms) raf = requestAnimationFrame(tick); else end();
+    };
+    raf = requestAnimationFrame(tick);
+    // A display that gives no frames (a covered window, some virtual machines) still gets an answer.
+    setTimeout(end, ms + 500);
+  });
+  const spread = (list) => { const v = [...list].sort((x, y) => x - y), n = v.length; return n ? { median: +v[n >> 1].toFixed(2), p95: +v[Math.min(n - 1, Math.floor(n * 0.95))].toFixed(2), max: +v[n - 1].toFixed(2), samples: n } : { samples: 0 }; };
   const step = async (name, fn) => {
     try { await fn(); } catch (e) { out[name + '_exception'] = String(e && (e.stack || e.message) || e); }
     // Reported after every step, so a step that never ends cannot lose the ones before it.
@@ -562,14 +599,16 @@ export async function run(ctx) {
     const lp = document.querySelector('.launchpad');
     check('launchpad_shown', S.screen === 'launchpad' && lp);
     check('launchpad_headline', lp && /Pick up where\s*you left off\./.test(lp.querySelector('h1').textContent));
-    const orbit = document.querySelector('.launchpad canvas.orbit');
+    const canvas = document.querySelector('.launchpad canvas.orbit');
     // Under 1180 points wide the Launchpad has no orbit (DESIGN.md), so a small screen cannot check it.
     const wide = innerWidth >= 1180;
-    check('launchpad_orbit', wide ? !!orbit : !orbit, wide ? 'wide window' : `no orbit at ${innerWidth} points wide, as designed`);
-    if (!wide) out.not_checked = ['launchpad_orbit_drawn: the window is under 1180 points wide'];
-    if (orbit) {
-      // It is really drawn, and it moves in steps of a tenth of a second.
-      const px = orbit.getContext('2d').getImageData(0, 0, orbit.width, orbit.height).data;
+    check('launchpad_orbit', wide ? !!canvas : !canvas, wide ? 'wide window' : `no orbit at ${innerWidth} points wide, as designed`);
+    if (!wide) notChecked('launchpad_orbit_drawn: the window is under 1180 points wide');
+    if (canvas) {
+      // It is really drawn. It opens out as the Launchpad comes (DESIGN.md 12), so it is looked
+      // at once it has: its first frames hold almost nothing.
+      await until(() => !orbit.arrivedAt, 3000);
+      const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
       let ink = 0;
       for (let i = 3; i < px.length; i += 4) if (px[i] > 40) ink++;
       check('launchpad_orbit_drawn', ink > 2000, ink);
@@ -589,6 +628,98 @@ export async function run(ctx) {
     overlays.close();
   });
 
+  // ---------- Orbital Motion on the Launchpad (DESIGN.md 12) ----------
+  // The pointer here is the test's own: events sent to the Launchpad, as a mouse would send
+  // them. A person may be using this Mac meanwhile, and a real pointer over the window is felt
+  // too, so a measurement during which one moved is taken again, and said if it never was clean.
+  await step('motion_launchpad', async () => {
+    const lp = () => document.querySelector('.launchpad:not(.leaving)');
+    if (!lp() || !orbit.canvas.isConnected) { notChecked('orbit motion: this window has no orbit (under 1180 points wide)'); return; }
+    const display = await frames(600);
+    out.display_frames_per_s = display.per_s;
+    if (!orbit.moving) { notChecked(`orbit motion: the orbit stands still here (${still() ? 'reduced motion is on, or the window is not in front' : 'not moving'})`); return; }
+    if (display.frames < 6) { notChecked('orbit motion: this display gives no animation frames, so nothing can be seen moving'); return; }
+    let real = 0;
+    const seen = (e) => { if (e.isTrusted) real++; };
+    addEventListener('pointermove', seen, true);
+    // A check of something that answers the test's own pointer. If it fails while a real
+    // pointer moved over the window, or the window lost its place in front, that explains it:
+    // said as not checked, never counted as passed.
+    const steady = (name, ok, detail) => {
+      if (!ok && (real > 0 || !S.active)) notChecked(`${name}: ${S.active ? 'a real pointer moved over the window meanwhile' : 'the window lost its place in front meanwhile'}`);
+      else check(name, ok, detail);
+      real = 0;
+    };
+    const motionWas = S.settings['appearance.motion'];
+    try {
+      // Left alone: ten drawings a second, none of them with the display.
+      let calm = null;
+      for (let i = 0; i < 4 && !calm; i++) {
+        await until(() => !orbit.lively, 4000);
+        real = 0;
+        const s0 = orbit.steps, q0 = orbit.quick;
+        const load = await loadOver(3000);
+        if (real === 0 || i === 3) calm = { drawn_per_s: +((orbit.steps - s0) / load.seconds).toFixed(1), with_the_display: orbit.quick - q0, load, a_real_pointer_moved: real > 0 };
+      }
+      out.orbit_left_alone = calm;
+      if (calm.a_real_pointer_moved) notChecked('orbit_left_alone_is_drawn_ten_times_a_second: a real pointer kept moving over the window');
+      else check('orbit_left_alone_is_drawn_ten_times_a_second', calm.drawn_per_s >= 7 && calm.drawn_per_s <= 12 && calm.with_the_display === 0, calm);
+
+      if (!orbit.answering) { notChecked('orbit answering the pointer: Low Power Mode is on, so it keeps to its calm pace'); return; }
+      // The pointer goes round inside the orbit for three seconds: the dashes give way, drawn with the display.
+      const b = orbit.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const point = (x, y) => { const el = lp(); if (el) el.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true })); };
+      const s1 = orbit.steps, q1 = orbit.quick;
+      orbit.worst = 0;
+      real = 0;
+      let pacing = null, felt = 0;
+      const load = await loadOver(0, async () => {
+        pacing = await frames(3000, (t) => { point(cx + Math.cos(t / 400) * Math.min(180, b.w / 4), cy + Math.sin(t / 400) * Math.min(90, b.h / 5)); felt = Math.max(felt, orbit.ptr.s); });
+      });
+      const quick = +((orbit.quick - q1) / load.seconds).toFixed(1);
+      out.orbit_answering_the_pointer = { felt: +felt.toFixed(2), drawn_per_s: +((orbit.steps - s1) / load.seconds).toFixed(1), with_the_display_per_s: quick,
+        drawing_ms: +orbit.cost.toFixed(2), worst_drawing_ms: +orbit.worst.toFixed(2), display: pacing, load,
+        note: 'drawing_ms is script time for one drawing of the orbit; display is the gaps between the frames the display gave meanwhile' };
+      steady('orbit_gives_way_to_the_pointer_with_the_display', felt > 0.5 && quick >= Math.min(pacing.per_s, 60) * 0.6, { felt, quick, display: pacing.per_s });
+      const el = lp();
+      if (el) el.dispatchEvent(new PointerEvent('pointerleave', {}));
+      steady('orbit_goes_calm_when_the_pointer_leaves', !!await until(() => !orbit.lively && orbit.ptr.s === 0, 5000), { lively: orbit.lively, felt: orbit.ptr.s });
+
+      // An agent: the dashes gather at its pill; picking it sends a ripple and opens its menu.
+      const pill = () => document.querySelector('.launchpad:not(.leaving) .sat');
+      if (pill()) {
+        pill().dispatchEvent(new PointerEvent('pointerenter', {}));
+        steady('orbit_gathers_at_an_agent', !!await until(() => orbit.at.on && orbit.at.s > 0.9, 4000), { on: orbit.at.on, held: orbit.at.s });
+        await snap('launchpad-agent');
+        if (pill()) pill().click();
+        steady('picking_an_agent_sends_a_ripple_and_opens_its_menu', !!orbit.rip && overlays.kind === 'menu', { ripple: !!orbit.rip, overlay: overlays.kind });
+        overlays.close();
+        await sleep(60);
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        if (pill()) pill().dispatchEvent(new PointerEvent('pointerleave', {}));
+        steady('orbit_lets_go_and_goes_calm', !!await until(() => !orbit.at.on && orbit.at.s === 0 && !orbit.rip && !orbit.lively, 5000), { on: orbit.at.on, held: orbit.at.s, ripple: !!orbit.rip, lively: orbit.lively });
+      } else notChecked('orbit_gathers_at_an_agent: no coding agent was found on this Mac, so the orbit has no pills');
+
+      // Reduced motion, as set in Settings: the orbit stands still and answers nothing. (It is
+      // drawn once more whenever the Launchpad is, so one or two drawings in a second mean still:
+      // moving, there would be ten.)
+      await setSetting('appearance.motion', 'reduced');
+      await sleep(150);
+      const s2 = orbit.steps;
+      point(cx, cy); point(cx + 30, cy + 20);
+      if (pill()) pill().dispatchEvent(new PointerEvent('pointerenter', {}));
+      await sleep(1000);
+      check('orbit_stands_still_under_reduced_motion', !orbit.moving && orbit.steps - s2 <= 2 && orbit.ptr.s === 0 && orbit.at.s === 0 && !document.querySelector('.launchpad.arriving, .sat.pop'), { moving: orbit.moving, drawn: orbit.steps - s2 });
+      await setSetting('appearance.motion', motionWas);
+      await sleep(150);
+      real = 0;
+      steady('orbit_moves_again_after_reduced_motion', orbit.moving && !!await until(() => orbit.steps > s2 + 5, 3000));
+    } finally {
+      removeEventListener('pointermove', seen, true);
+      if (S.settings['appearance.motion'] !== motionWas) await setSetting('appearance.motion', motionWas);
+    }
+  });
+
   // ---------- a workspace with a shell ----------
   let A = null;
   await step('workspace', async () => {
@@ -596,6 +727,12 @@ export async function run(ctx) {
     A = await until(() => S.screen === 'workspace' && focused(), 8000);
     check('workspace_opened', !!A);
     if (!A) return;
+    // The Launchpad only fades above the workspace, which is already in use; then it is gone.
+    await sleep(30);
+    const going = document.querySelector('.launchpad');
+    if (going) check('launchpad_leaves_above_a_workspace_already_in_use', going.classList.contains('leaving') && going.inert && !going.contains(document.activeElement), going.className);
+    else notChecked(`launchpad_leaves_above_a_workspace_already_in_use: ${still() ? 'motion is off here, so it was removed at once' : 'it was gone before it could be looked at'}`);
+    check('launchpad_gone_after_leaving', !!await until(() => !document.querySelector('.launchpad, canvas.orbit'), 2000));
     check('shell_output', await until(() => tail(A).trim().length > 0, 10000));
     type(A, "printf 'okk-%s\\n' ready\r");
     check('typing_reaches_shell', await until(() => tail(A).includes('okk-ready'), 8000));
@@ -673,9 +810,14 @@ export async function run(ctx) {
 
   // ---------- presence from OSC 7501 ----------
   if (A) await step('presence', async () => {
+    await sleep(400);
+    out.load_one_shell_idle = await loadOver(2500);
     type(A, osc('working'));
     check('presence_working', await until(() => A.presence.state === 'working', 4000));
     check('tab_working_glyph', !!document.querySelector('.tab.focused .presence .spin'));
+    // What the one looping motion of the working window costs: the arc in a working agent's tab.
+    await sleep(400);
+    out.load_one_agent_working_arc = await loadOver(2500);
     type(A, osc('idle'));
     await until(() => A.presence.state === 'idle', 3000);
   });
@@ -702,6 +844,77 @@ export async function run(ctx) {
     // A fact for the record, not a check: whether a page in the Stage is offered screen sharing.
     out.stage_page_screen_share = (iso && iso.screenShare) || 'not asked';
     await snap('stage-docked');
+  });
+
+  // ---------- Orbital Motion in the workspace: panels leaving, and keys while the layout eases ----------
+  if (A) await step('motion_workspace', async () => {
+    const moving = !still();
+    // A closed panel is out of the page at once, and fades where no key, pointer or script reaches it.
+    command('palette');
+    await until(() => overlays.kind === 'palette' && document.querySelector('.panel.palette'), 2000);
+    await sleep(250);
+    overlays.close();
+    const shut = { in_the_page: !!document.querySelector('.panel, .veil, .leaving'), fading: leavingNow(), keys_in_the_terminal: !!(document.activeElement && document.activeElement.closest('.sheet')) };
+    check('closed_panel_is_out_of_the_page_at_once_with_the_keys_back_in_the_terminal', !shut.in_the_page && shut.keys_in_the_terminal, shut);
+    check('closed_panel_fades_out_of_reach', shut.fading === (moving ? 2 : 0), shut);
+    check('closed_panel_is_gone_after_its_fade', !!await until(() => leavingNow() === 0, 1500));
+    if (!opts.testMedia || !S.stage.visible || !S.stage.live || S.stage.live.mode !== 'docked') { notChecked('keys while the layout eases: the Stage is not docked in this run'); return; }
+
+    // The Stage is hidden and shown three times, with keys typed while the layout changes: once
+    // easing, once as the cuts reduced motion makes of it. The same resize either way.
+    const motionWas = S.settings['appearance.motion'];
+    type(A, 'clear; cat\r');
+    await sleep(600);
+    try {
+      const echo = () => new Promise((resolve) => {
+        const t0 = performance.now();
+        const sub = A.view.term.onWriteParsed(() => { sub.dispose(); resolve(performance.now() - t0); });
+        type(A, 'k');
+        setTimeout(() => { sub.dispose(); resolve(500); }, 500);
+      });
+      const round = async () => {
+        const keys = [], gaps = [], shown = [];
+        let eased = 0;
+        const fades0 = (await stageState()).fades;
+        for (let i = 0; i < 6; i++) {
+          command('stage.toggle');
+          const pace = frames(260);
+          await sleep(25);   // drawn on the next turn of the event loop
+          if (document.querySelector('.area.easing')) eased++;
+          for (let k = 0; k < 4; k++) { keys.push(await echo()); await sleep(40); }
+          gaps.push(await pace);
+          await sleep(260);
+          if (S.stage.visible) shown.push((await stageState()).opacity);
+          // The line is ended, and what that writes has arrived before the next key is timed.
+          type(A, '\r');
+          await sleep(150);
+        }
+        const worst = Math.max(...gaps.map((g) => g.worst_ms || 0)), per = gaps.reduce((n, g) => n + (g.per_s || 0), 0) / gaps.length;
+        return { keys: spread(keys), eased, shown, fades: (await stageState()).fades - fades0, display: { per_s: +per.toFixed(1), worst_ms: +worst.toFixed(1) } };
+      };
+      const eases = await round();
+      await setSetting('appearance.motion', 'reduced');
+      await sleep(150);
+      const cuts = await round();
+      await setSetting('appearance.motion', motionWas);
+      out.keystroke_echo_while_the_layout_eases_ms = { ...eases.keys, display: eases.display };
+      out.keystroke_echo_while_the_layout_cuts_ms = { ...cuts.keys, display: cuts.display };
+      check('layout_eases_in_one_step_and_cuts_under_reduced_motion', (moving ? eases.eased === 6 : eases.eased === 0) && cuts.eased === 0, { eases: eases.eased, cuts: cuts.eased });
+      // Shown three times in each round: the Stage's own view fades in each time the layout
+      // eases and never when it cuts, and is set fully opaque either way.
+      check('stage_view_fades_in_when_the_layout_eases_and_not_when_it_cuts', eases.fades === (moving ? 3 : 0) && cuts.fades === 0, { eases: eases.fades, cuts: cuts.fades });
+      check('stage_view_fully_shown_after_it_arrives', [...eases.shown, ...cuts.shown].every((o) => o === 1) && eases.shown.length === 3 && cuts.shown.length === 3, { eases: eases.shown, cuts: cuts.shown });
+      // Easing may not make a key slower than the same change made as a cut does, beyond noise.
+      // (500 stands for a key that was never echoed.)
+      check('keys_are_echoed_as_fast_while_the_layout_eases', eases.keys.max < 500 && cuts.keys.max < 500 && eases.keys.median <= Math.max(cuts.keys.median * 2, cuts.keys.median + 15), { eases: eases.keys, cuts: cuts.keys });
+    } finally {
+      if (S.settings['appearance.motion'] !== motionWas) await setSetting('appearance.motion', motionWas);
+      type(A, '\x03'); await sleep(200); type(A, 'clear\r'); await sleep(300);
+    }
+    // Hiding the Stage may have paused its clip (a setting). The test set it playing, so it does again.
+    check('stage_docked_again_after_the_rounds', !!await until(() => S.stage.visible && S.stage.live && S.stage.live.mode === 'docked', 3000));
+    if (!S.stage.state.playing) native('stage.cmd', { cmd: 'play' });
+    check('stage_playing_again_after_the_rounds', !!await until(() => S.stage.state.playing && !S.stage.state.quiet, 6000), { playing: S.stage.state.playing, quiet: S.stage.state.quiet });
   });
 
   // ---------- a split, and the 80-column rule ----------

@@ -8,7 +8,7 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
 Smart Focus. Version in the tree: v0.1.1 (v0.1 Foundation, audited and stabilized). v0.2
 Unification is built on the working branch and keeps that number until its acceptance run on a
-real Mac. The app is in `app/`. Work follows ROADMAP.md. Read
+real Mac; v0.2.1 Orbital Motion is built on top of it and waits for its measurements there. The app is in `app/`. Work follows ROADMAP.md. Read
 [CURRENT_STATE.md](CURRENT_STATE.md) for where things stand right now.
 
 ## Documents
@@ -91,6 +91,9 @@ host (A-5), which is useful but is not macOS verification.
 - **Verified vs unverified.** Say which. Cloud or headless Chromium results do not count as macOS
   verification.
 - **Performance first.** Target is an M3 with 16 GB. Nothing may delay keystrokes or output.
+- **Motion has four rules** (DESIGN.md 12): nothing waits for it, terminal text does not move,
+  it follows state, and it costs next to nothing when nothing is happening. Off under reduced
+  motion. No animation library.
 - **Simplicity.** Smallest code that does the job. No speculative abstractions.
 - **No secrets or personal data** in commits: no tokens, no absolute paths under a home directory,
   no machine identifiers, no email addresses.

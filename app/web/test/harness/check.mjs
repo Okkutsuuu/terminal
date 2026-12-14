@@ -55,13 +55,53 @@ try {
     for (let i = 3; i < px.length; i += 4) { if (px[i] > 40) ink++; sum = (sum + px[i] * (i % 9973)) % 1000000007; }
     return { ink, sum, w: c.width, h: c.height };
   });
+  // What the orbit is doing: drawings so far, how many of them were with the display, and what holds it.
+  const view = () => page.evaluate(async () => {
+    const { orbit } = await import('/js/launchpad.js');
+    return { steps: orbit.steps, quick: orbit.quick, lively: orbit.lively, felt: orbit.ptr.s, held: orbit.at.s, holding: orbit.at.on, ripple: !!orbit.rip, cost: orbit.cost };
+  });
+  const over = async (ms) => { const a = await view(); await page.waitForTimeout(ms); const b = await view(); return { steps: b.steps - a.steps, quick: b.quick - a.quick }; };
+  check('the Launchpad arrives and can be used meanwhile', await page.evaluate(() => { const lp = document.querySelector('.launchpad'); return lp.classList.contains('arriving') && !lp.inert && getComputedStyle(lp).pointerEvents !== 'none'; }));
+  // The orbit opens out as the Launchpad comes; a second and a bit later all of it is there.
+  await page.waitForTimeout(1200);
   const o1 = await orbit();
   check('launchpad shows the orbit on a canvas', o1 && o1.ink > 2000, o1);
+  check('the canvas covers the orbit and not the window', o1 && o1.w * o1.h < 1440 * 900 * 0.45, o1);
   check('one pill per agent, Grok Build among them', (await page.locator('.launchpad .sat').allTextContents()).join('|') === 'Claude Code|Grok Build');
-  await page.waitForTimeout(450);
+  const alone = await over(1000);
+  check('left alone the orbit is drawn ten times a second, never with the display', alone.steps >= 8 && alone.steps <= 12 && alone.quick === 0, alone);
   const o2 = await orbit();
   check('the orbit moves', o1 && o2 && o1.sum !== o2.sum);
   await shot(page, 'launchpad');
+
+  // The pointer: the dashes give way, drawn with the display while they do, and calm again after.
+  await page.mouse.move(1000, 520);
+  const felt0 = await view();
+  for (let i = 0; i < 12; i++) { await page.mouse.move(1000 + i * 9, 520 + i * 5); await page.waitForTimeout(30); }
+  const felt1 = await view();
+  check('the dashes give way to the pointer, drawn with the display', felt1.felt > 0.5 && felt1.quick - felt0.quick >= 10, { felt: felt1.felt, quick: felt1.quick - felt0.quick });
+  await shot(page, 'launchpad-pointer');
+  await page.waitForTimeout(3400);
+  const rested = await view(), afterRest = await over(1000);
+  check('a resting pointer lets the dashes close in and the orbit go calm', rested.felt === 0 && !rested.lively && afterRest.quick === 0 && afterRest.steps <= 12, { rested, afterRest });
+  // An agent: the dashes gather at its pill, and the pointer on it pushes nothing.
+  await page.hover('.launchpad .sat >> nth=0');
+  await page.waitForTimeout(900);
+  const held = await view();
+  check('the dashes gather at the agent under the pointer', held.holding && held.held > 0.9 && held.felt < 0.05, held);
+  await shot(page, 'launchpad-agent');
+  await page.click('.launchpad .sat >> nth=0');
+  const picked = await view();
+  check('picking an agent sends a ripple and opens its menu', picked.ripple && await page.evaluate(() => !!document.querySelector('.menu')), picked);
+  await page.keyboard.press('Escape');
+  // The pill has the keyboard now, so it keeps the dashes until the keyboard moves on too.
+  await page.mouse.move(300, 700);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForTimeout(1500);
+  const let_go = await view();
+  check('the dashes let go when the pointer and the keyboard leave the agent', !let_go.holding && let_go.held === 0 && !let_go.ripple && !let_go.lively, let_go);
+  check('a drawing of the orbit costs little', let_go.cost < 6, let_go.cost);
+
   await page.evaluate(() => window.okk.window({ active: false, fullscreen: false, visible: true }));
   await page.waitForTimeout(150);
   const o3 = await orbit();
@@ -73,19 +113,66 @@ try {
   await page.evaluate(() => window.okk.window({ active: true, fullscreen: false, visible: true }));
   await page.waitForTimeout(150);
   const o5 = await orbit();
+  const still0 = await view();
+  await page.mouse.move(1000, 520);
+  await page.mouse.move(1040, 540);
+  await page.hover('.launchpad .sat >> nth=1');
   await page.waitForTimeout(450);
-  const o6 = await orbit();
+  const o6 = await orbit(), still1 = await view();
   check('the orbit stands still under reduced motion', o5 && o6 && o5.sum === o6.sum && o5.ink > 2000);
-  await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false }));
+  check('under reduced motion the pointer and the agents move nothing', still1.steps === still0.steps && still1.felt === 0 && still1.held === 0 && await page.evaluate(() => !document.querySelector('.launchpad.arriving, .sat.pop')), { still0, still1 });
+  await page.mouse.move(300, 700);
+  // Low Power Mode: the orbit keeps turning at its calm pace and answers nothing.
+  await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false, lowPower: true }));
+  await page.waitForTimeout(150);
+  await page.mouse.move(1000, 520);
+  for (let i = 0; i < 8; i++) { await page.mouse.move(1000 + i * 9, 520 + i * 5); await page.waitForTimeout(30); }
+  await page.hover('.launchpad .sat >> nth=0');
+  const saving = await view(), savingOver = await over(1000);
+  check('in Low Power Mode the orbit turns at its calm pace and answers nothing', saving.felt === 0 && saving.held === 0 && !saving.lively && savingOver.quick === 0 && savingOver.steps >= 8 && savingOver.steps <= 12, { saving, savingOver });
+  await page.mouse.move(300, 700);
+  await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false, lowPower: false }));
 
   // ---------- a session: output is drawn and acknowledged ----------
   await page.evaluate(() => window.okk.command('workspace.new'));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
-  check('leaving the Launchpad removes the orbit', await page.evaluate(() => !document.querySelector('canvas.orbit')));
+  // The Launchpad fades above the workspace, which already has the keys; then it is gone.
+  check('the workspace has the keys while the Launchpad fades', await page.evaluate(() => {
+    const lp = document.querySelector('.launchpad');
+    return (!lp || (lp.classList.contains('leaving') && lp.inert)) && !!document.activeElement.closest('.sheet');
+  }));
+  await page.waitForTimeout(300);
+  check('leaving the Launchpad removes the orbit', await page.evaluate(() => !document.querySelector('canvas.orbit') && !document.querySelector('.launchpad')));
   await page.evaluate(() => window.__host.output(1, 'héllo wörld ✓\r\n'));
   await page.waitForFunction(() => window.__host.acked[1] === window.__host.sent[1], null, { timeout: 5000 });
   check('output is drawn', (await text(page, 1)).includes('héllo wörld ✓'));
   check('every byte drawn is acknowledged, counted in bytes', await page.evaluate(() => window.__host.acked[1] === window.__host.sent[1]));
+  // Back to the Launchpad and straight out again, before it has finished arriving: nothing is left over.
+  await page.evaluate(() => window.okk.command('workspace.launchpad'));
+  await page.waitForTimeout(60);
+  const lpBack = await page.evaluate(() => ({ lp: document.querySelectorAll('.launchpad').length, arriving: !!document.querySelector('.launchpad.arriving'), pops: document.querySelectorAll('.sat.pop').length }));
+  await page.evaluate(async () => { const { switchWorkspace } = await import('/js/main.js'); switchWorkspace(0); });
+  await page.waitForTimeout(40);
+  await page.evaluate(() => window.okk.command('workspace.launchpad'));
+  await page.waitForTimeout(40);
+  const twice = await page.evaluate(() => document.querySelectorAll('.launchpad').length);
+  await page.evaluate(async () => { const { switchWorkspace } = await import('/js/main.js'); switchWorkspace(0); });
+  await page.waitForTimeout(350);
+  check('coming and going quickly leaves one Launchpad, then none', lpBack.lp === 1 && lpBack.arriving && lpBack.pops === 2 && twice === 1 && await page.evaluate(() => document.querySelectorAll('.launchpad, canvas.orbit').length === 0), { lpBack, twice });
+  // A window too narrow for the orbit, then reduced motion: the Launchpad still leaves as a cut.
+  await page.evaluate(() => window.okk.command('workspace.launchpad'));
+  await page.waitForTimeout(250);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.okk.a11y({ reduceMotion: true, increaseContrast: false, reduceTransparency: false, voiceOver: false }));
+  await page.waitForTimeout(60);
+  const narrow = await page.evaluate(() => ({ lp: !!document.querySelector('.launchpad'), orbit: !!document.querySelector('canvas.orbit') }));
+  await page.evaluate(async () => { const { switchWorkspace } = await import('/js/main.js'); switchWorkspace(0); });
+  await page.waitForTimeout(40);
+  check('a narrow Launchpad under reduced motion leaves as a cut', narrow.lp && !narrow.orbit && await page.evaluate(() => !document.querySelector('.launchpad')), narrow);
+  await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(120);
 
   // A flood: 4 MB in 64 KB pieces. All of it is acknowledged, in far fewer messages than pieces.
   const flood = await page.evaluate(async () => {
@@ -1240,6 +1327,201 @@ try {
   }
 
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
+  // ---------- Orbital Motion outside the orbit: what arrives, changes and leaves ----------
+  {
+  const ws1 = JSON.stringify({ current: 0, workspaces: [{ root: '/Users/you/api', name: 'api', focused: 5, tree: { t: 'leaf', id: 5 }, sessions: [{ id: 5, agent: null }] }], stage: { visible: false, url: '' } });
+  const calm = { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false };
+  page = await open({ launch: 'restore', workspaces: ws1, live: [{ id: 5, shell: 'zsh', cols: 100, rows: 30, presence: calm }], replay: { 5: '% ' } });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'attach'), null, { timeout: 8000 });
+  const cmd = (id, args) => page.evaluate(async ([id, args]) => { const { command } = await import('/js/main.js'); command(id, args); }, [id, args]);
+  const leavingNow = () => page.evaluate(async () => (await import('/js/motion.js')).leavingNow());
+  const playing = { url: 'https://www.tiktok.com/', loaded: true, platform: 'tiktok', place: 'TikTok', title: 'A clip', artist: '', playing: true, muted: false, suspended: false, loading: false,
+    shape: 'landscape', signinBlocked: false, windowRefused: false, failed: '', outside: false, canOpenOutside: true, canPause: false, canMute: false, quiet: '', pausedFor: '', view: 1 };
+  await page.evaluate((st) => window.okk.stage(st), playing);
+  await page.waitForTimeout(700);   // the ghosts' style sheet has loaded by now
+  check('the tabs of a project just opened do not arrive one by one', await page.evaluate(() => document.querySelectorAll('.tab').length === 1 && !document.querySelector('.tab.new, .tab.turned, .tabs.turned')));
+
+  // A panel that is closed: out of the page at once, the keys back where they were, and a fade out of reach.
+  await cmd('palette');
+  await page.waitForSelector('.panel.palette');
+  await page.keyboard.press('Escape');
+  const shut = await page.evaluate(() => ({ panel: !!document.querySelector('.panel, .veil, .leaving'), keys: !!document.activeElement.closest('.sheet') }));
+  const fading = await leavingNow();
+  await page.waitForTimeout(350);
+  check('a closed panel is out of the page at once, with the keys back in the terminal', !shut.panel && shut.keys, shut);
+  check('it fades for a moment where nothing can reach it, and is then gone', fading === 2 && (await leavingNow()) === 0, fading);
+  await cmd('palette');
+  await cmd('settings');
+  check('a panel that another replaces does not fade under it', (await leavingNow()) === 0 && await page.evaluate(() => document.querySelectorAll('.veil').length === 1 && !!document.querySelector('.panel.settings')));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(350);
+  await page.click('.bar .project');
+  check('a menu grows out of the corner it hangs from', await page.evaluate(() => (document.querySelector('.menu') || { style: {} }).style.transformOrigin === 'left top'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+
+  // A new tab arrives; the tab in front and an agent's state show their change once.
+  await cmd('session.newShell');
+  await page.waitForFunction(() => document.querySelectorAll('.tab').length === 2);
+  const tabs1 = await page.evaluate(() => [...document.querySelectorAll('.tab')].map((t) => t.className.replace('tab ', '')));
+  check('a new tab arrives in front, and the one before it does not arrive again', /\bnew\b/.test(tabs1[1]) && /focused/.test(tabs1[1]) && !/\bnew\b/.test(tabs1[0]) && /hidden/.test(tabs1[0]), tabs1);
+  await page.waitForTimeout(500);
+  await page.evaluate(async () => { const { render } = await import('/js/main.js'); window.okk.presence(5, { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false }); render(); });
+  await page.waitForTimeout(60);
+  check('once it has arrived, a tab drawn again does not arrive again', await page.evaluate(() => !document.querySelector('.tab.new, .tab.turned, .presence.turned')));
+  await page.evaluate(() => window.okk.presence(5, { state: 'working', notice: false, reason: '', cause: '', agent: 'Claude Code', reporting: true }));
+  await page.waitForTimeout(90);
+  // Drawn again while its glyph is still turning: the animation is carried on, not started over.
+  await page.evaluate(async () => { const { render } = await import('/js/main.js'); render(); });
+  await page.waitForTimeout(30);
+  const turned = await page.evaluate(() => ({ glyph: document.querySelectorAll('.tab .presence.turned').length, since: getComputedStyle(document.querySelector('.tab .presence.turned') || document.body).getPropertyValue('--since-turned') }));
+  check('an agent\'s state turning is shown on its glyph, and a later drawing carries it on', turned.glyph === 1 && /^-[1-9]\d+ms$/.test(turned.since.trim()), turned);
+  await page.evaluate(() => window.okk.presence(5, { state: 'needs', notice: true, reason: 'Wants to run a command', cause: 'permission', agent: 'Claude Code', reporting: true }));
+  await page.waitForTimeout(60);
+  check('a tab turning into a notice shows it', await page.evaluate(() => !!document.querySelector('.tab.notice.turned')));
+  await page.evaluate(() => window.okk.presence(5, { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false }));
+
+  // A change of layout in one step eases; a window being resized does not.
+  await cmd('stage.toggle');
+  await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode === 'docked');
+  const eased = await page.evaluate(() => ({ area: document.querySelector('.area').classList.contains('easing'), col: !!document.querySelector('.stage.arriving'), host: window.__host.stageLayout.ease === true,
+    sheet: getComputedStyle(document.querySelector('.sheet:not([style*="display: none"])')).transitionProperty }));
+  check('showing the Stage eases: the sheets, the column, and the host is asked to let its view fade in', eased.area && eased.col && eased.host && /width/.test(eased.sheet), eased);
+  await shot(page, 'motion-stage-arriving');
+  await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 1380, height: 880 });
+  await page.waitForTimeout(120);
+  const resized = await page.evaluate(() => ({ area: document.querySelector('.area').classList.contains('easing'), host: window.__host.stageLayout.ease === true, mode: window.__host.stageLayout.mode }));
+  check('a window being resized is followed directly', !resized.area && !resized.host && resized.mode === 'docked', resized);
+  await cmd('stage.toggle');
+  const hidden = await page.evaluate(() => ({ col: !!document.querySelector('.stage'), area: document.querySelector('.area').classList.contains('easing'), mode: window.__host.stageLayout.mode }));
+  check('hiding the Stage takes its column out at once and lets it fade', !hidden.col && hidden.area && hidden.mode === 'hidden' && (await leavingNow()) === 1, hidden);
+  await page.waitForTimeout(400);
+
+  await cmd('session.splitRight');
+  await page.waitForFunction(() => document.querySelectorAll('.sheet:not([style*="display: none"])').length === 2);
+  const opened = await page.evaluate(() => {
+    const f = document.querySelector('.sheet.fresh'), old = [...document.querySelectorAll('.sheet')].find((e) => e !== f && e.style.display !== 'none');
+    return { area: document.querySelector('.area').classList.contains('easing'), fresh: document.querySelectorAll('.sheet.fresh').length, wipe: f && getComputedStyle(f).animationName, opacity: f && getComputedStyle(f).opacity,
+      eased: old && getComputedStyle(old).transitionProperty, text: old && old.getBoundingClientRect().left === parseFloat(old.style.left) };
+  });
+  check('a split opening eases, and the new sheet is uncovered from its corner, not faded', opened.area && opened.fresh === 1 && opened.wipe === 'sheet-open' && opened.opacity === '1', opened);
+  check('a sheet eases its far edge only: its corner, and so its text, stays where it is', opened.eased === 'width, height' && opened.text, opened);
+  await page.waitForTimeout(400);
+  check('nothing behind terminal text is in transition at rest', await page.evaluate(() => [...document.querySelectorAll('.sheet')].every((e) => getComputedStyle(e).transitionDuration === '0s')));
+  // The regions the host is given for clicks in the bar are where the controls come to stand.
+  await cmd('session.newShell');
+  await page.waitForFunction(() => document.querySelectorAll('.tab').length === 4);
+  await page.waitForTimeout(40);
+  const sentAt = await page.evaluate(() => window.__host.log.filter((m) => m.type === 'bar').pop().rects);
+  await page.waitForTimeout(600);
+  const standAt = await page.evaluate(() => [...document.querySelectorAll('.bar button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
+  const off = sentAt.length === standAt.length ? Math.max(...sentAt.flatMap((r, i) => r.map((v, k) => Math.abs(v - standAt[i][k])))) : -1;
+  check('the bar regions sent while a tab arrives are where its controls come to stand', off >= 0 && off < 0.6, { off, n: [sentAt.length, standAt.length] });
+  // Another tab into the pane in front is not a change of layout: nothing eases, the host is asked for no fade.
+  const sent0 = await page.evaluate(() => window.__host.log.filter((m) => m.type === 'stage.layout').length);
+  await page.evaluate(async () => { const { focusSession, sessions } = await import('/js/main.js'); focusSession(5); });
+  await page.waitForTimeout(60);
+  const switched = await page.evaluate((n) => ({ area: document.querySelector('.area').classList.contains('easing'), fresh: document.querySelectorAll('.sheet.fresh').length, told: window.__host.log.filter((m) => m.type === 'stage.layout').length - n, front: !!document.querySelector('.tab.focused.turned') }), sent0);
+  check('going to another tab eases no layout and shows it on the tab alone', !switched.area && switched.fresh === 0 && switched.told === 0 && switched.front, switched);
+  check('the working arc of a tab drawn again carries on where the clock has it', await page.evaluate(async () => {
+    const { render } = await import('/js/main.js');
+    window.okk.presence(5, { state: 'working', notice: false, reason: '', cause: '', agent: 'Claude Code', reporting: true });
+    await new Promise((r) => setTimeout(r, 60));
+    const a = parseFloat(document.querySelector('.tab .spin').style.animationDelay);
+    await new Promise((r) => setTimeout(r, 300));
+    render();
+    await new Promise((r) => setTimeout(r, 40));
+    const b = parseFloat(document.querySelector('.tab .spin').style.animationDelay);
+    window.okk.presence(5, { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false });
+    const d = ((a - b) % 2200 + 2200) % 2200;   // how much further on the second drawing starts
+    return a <= 0 && b <= 0 && d > 250 && d < 500;
+  }));
+  await page.waitForTimeout(450);
+  // Light to dark: the window's own colours cross over, for a moment only.
+  await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('appearance.interface', 'dark'); });
+  const shifted = await page.evaluate(() => document.documentElement.dataset.shift === 'on' && document.documentElement.dataset.theme === 'dark');
+  await page.waitForTimeout(350);
+  check('a change of appearance crosses over and then is done', shifted && await page.evaluate(() => !('shift' in document.documentElement.dataset)));
+
+  // The Stage on the left moves a sheet's corner: that sheet goes to its place at once, text and all.
+  await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('stage.side', 'left'); });
+  await page.waitForTimeout(350);
+  await page.evaluate(async () => { const { focusSession, ws } = await import('/js/main.js'); const w = ws(); focusSession(w.ids[0]); });
+  await cmd('stage.toggle');
+  await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode !== 'hidden');
+  const leftSide = await page.evaluate(() => {
+    const shown = [...document.querySelectorAll('.sheet')].filter((e) => e.style.display !== 'none');
+    return { mode: window.__host.stageLayout.mode, easing: document.querySelector('.area').classList.contains('easing'),
+      still: shown.every((e) => Math.abs(e.getBoundingClientRect().left - parseFloat(e.style.left)) < 0.01 && Math.abs(e.getBoundingClientRect().top - parseFloat(e.style.top)) < 0.01),
+      jumped: shown.filter((e) => e.classList.contains('jump')).length };
+  });
+  check('with the Stage on the left, a sheet whose corner moves is in its place at once', leftSide.easing && leftSide.still && (leftSide.mode !== 'docked' || leftSide.jumped >= 1), leftSide);
+  await cmd('stage.toggle');
+  await page.waitForTimeout(350);
+  await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('stage.side', 'right'); });
+  await page.waitForTimeout(350);
+  check('a conversation is not eased: it would wrap its text again at every width on the way', await page.evaluate(() => {
+    const area = document.querySelector('.area'), e = document.createElement('div');
+    e.className = 'sheet talk'; e.style.display = 'none';
+    area.append(e); area.classList.add('easing');
+    const none = getComputedStyle(e).transitionProperty === 'none';
+    area.classList.remove('easing'); e.remove();
+    return none;
+  }));
+  // The Stage shown by a command chosen in a panel: not covered again once the panel is gone, and it fades in.
+  await cmd('palette');
+  await page.waitForSelector('.panel.palette');
+  const logged = await page.evaluate(() => window.__host.log.length);
+  await page.evaluate(async () => { const { overlays, toggleStage } = await import('/js/main.js'); overlays.close(); toggleStage(true); });
+  await page.waitForTimeout(400);
+  const after = await page.evaluate((n) => window.__host.log.slice(n).filter((m) => m.type === 'stage.cover' || m.type === 'stage.layout').map((m) => (m.type === 'stage.cover' ? `cover ${m.on}` : `${m.mode}${m.ease ? ' eased' : ''}`)), logged);
+  check('the Stage shown from a panel is uncovered at once and fades in', after.filter((m) => m === 'cover true').length === 0 && after.includes('cover false') && after.some((m) => / eased$/.test(m)) && after.indexOf('cover false') < after.findIndex((m) => / eased$/.test(m)), after);
+  await cmd('stage.toggle');
+  await page.waitForTimeout(350);
+  // A menu near the window's edge is placed by its full size, not the size it is drawn at as it arrives.
+  await page.evaluate(async () => {
+    const { overlays } = await import('/js/main.js'); const { menu } = await import('/js/dom.js');
+    overlays.show('menu', (close) => menu([{ label: 'A label long enough to make the menu wide, and then some more of it', run() {} }, { label: 'Another', run() {} }], close), { at: { x: innerWidth - 30, y: 120 }, menu: true });
+  });
+  await page.waitForTimeout(350);
+  const placed = await page.evaluate(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return { right: r.right, W: innerWidth }; });
+  check('a menu by the edge of the window stands inside it', placed.right <= placed.W - 7.5, placed);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+
+  // Another project: its name and its tabs come in together; the terminals are there at once.
+  await cmd('workspace.new');
+  await page.waitForFunction(() => document.querySelectorAll('.tab').length === 1);
+  const other = await page.evaluate(() => ({ bar: !!document.querySelector('.project.turned') && !!document.querySelector('.tabs.turned'), area: document.querySelector('.area').classList.contains('easing'), fresh: !!document.querySelector('.sheet.fresh') }));
+  check('another project: its name and tabs come in together, and its terminals are there at once', other.bar && !other.area && !other.fresh, other);
+  await page.waitForTimeout(450);
+  await page.evaluate(async () => { const { render } = await import('/js/main.js'); render(); });
+  await page.waitForTimeout(40);
+  check('once a project is in sight its bar does not come in again', await page.evaluate(() => !document.querySelector('.project.turned, .tabs.turned')));
+  await page.evaluate(async () => { const { switchWorkspace } = await import('/js/main.js'); switchWorkspace(0); });
+  await page.waitForFunction(() => document.querySelectorAll('.tab').length === 4);
+  await page.waitForTimeout(450);
+
+  // Under reduced motion none of it happens: cuts, and a 120 ms cross-fade for what arrives.
+  await page.evaluate(() => window.okk.a11y({ reduceMotion: true, increaseContrast: false, reduceTransparency: false, voiceOver: false }));
+  await cmd('palette');
+  await page.waitForSelector('.panel.palette');
+  const arrive = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.panel.palette')); return { name: c.animationName, ms: c.animationDuration }; });
+  await page.keyboard.press('Escape');
+  const noGhost = await leavingNow();
+  await cmd('stage.toggle');
+  await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode !== 'hidden');
+  await cmd('session.newShell');
+  await page.waitForFunction(() => document.querySelectorAll('.tab').length === 5);
+  await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('appearance.interface', 'light'); });
+  const reduced = await page.evaluate(() => ({ easing: document.querySelector('.area').classList.contains('easing'), arriving: !!document.querySelector('.stage.arriving, .tab.new, .tab.turned, .presence.turned, .sheet.fresh, .project.turned, .tabs.turned'),
+    host: window.__host.stageLayout.ease === true, shift: 'shift' in document.documentElement.dataset }));
+  check('under reduced motion a panel arrives as a 120 ms cross-fade and leaves as a cut', arrive.name === 'fade' && arrive.ms === '0.12s' && noGhost === 0, { arrive, noGhost });
+  check('under reduced motion nothing eases, arrives or crosses over', !reduced.easing && !reduced.arriving && !reduced.host && !reduced.shift, reduced);
+  await page.close();
+  }
+
 } finally {
   await browser.close();
   server.close();

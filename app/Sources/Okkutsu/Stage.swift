@@ -536,9 +536,13 @@ final class StageHost {
     }
 
     /// `rect` is in the interface's coordinates: points from the top left of the content view.
-    func set(mode: Mode, rect: CGRect?, above: NSView) {
+    /// With `ease`, a view that was not in sight a moment ago fades in where it lands, in step
+    /// with the interface's own change of layout (DESIGN.md 12). That is all that is animated
+    /// here: the view is never moved or resized in steps, and one that leaves is gone at once.
+    func set(mode: Mode, rect: CGRect?, above: NSView, ease: Bool = false) {
         guard let window, let content = window.contentView else { return }
         let web = controller.webView
+        let arriving = ease && self.mode != mode
         switch mode {
         case .hidden:
             web.removeFromSuperview()
@@ -557,13 +561,41 @@ final class StageHost {
                 shadow.layer?.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
             }
             shadow.isHidden = covered
+            // The interface lays out again while its own change eases, so this is called several
+            // times during one fade. Only the call that brings the view starts it; the others
+            // leave it running. What is set is always fully opaque: only what is shown fades.
+            if arriving && !covered {
+                fades += 1
+                shadow.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.24
+                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
+                    shadow.animator().alphaValue = 1
+                }
+            }
         case .floating:
             shadow.removeFromSuperview()
             panel.host(web)
-            panel.orderFront(nil)
+            if arriving {
+                fades += 1
+                panel.alphaValue = 0
+                panel.orderFront(nil)
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.18
+                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
+                    panel.animator().alphaValue = 1
+                }
+            } else {
+                panel.orderFront(nil)
+            }
         }
         self.mode = mode
     }
+
+    /// How opaque the Stage's view is set to be where it is shown: 1 from the moment a fade
+    /// starts, since only what is drawn fades. And how many fades were started. For the tests.
+    var opacity: Double { mode == .floating ? Double(panel.alphaValue) : Double(shadow.alphaValue) }
+    private(set) var fades = 0
 
     /// Media quieted for an agent is drawn a little desaturated and dimmed, docked or floating.
     func setQuieted(_ on: Bool) {

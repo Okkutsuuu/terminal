@@ -36,13 +36,25 @@ before touching the Stage's sites, profiles, windows or what it says about a pag
 | Second round on the development Mac (commit `928aaa3`) | Done, 14 Dec, window in sight: build passes with no warnings, Swift tests 202 of 202, interface tests 67 of 67, self-test 221 of 221 (plain and with `--test-sites`), crash run 17 of 17. Shorts, TikTok and Twitch each played, paused, muted and were held signed out; one clean run is not yet a "tested" mark (TESTING.md) |
 | Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Run twice (RELEASE-READINESS.md). The first was cut short. The second (commit `1c4adda`) ran to the end untouched in 2 minutes 17 seconds: 56 of 60. Both agents did real work in the throwaway repository, the handoff and Claude Code's trust question worked, the failures on purpose were recovered from. Two checks failed on a fault since fixed (Grok Build refuses a conversation asked for again seconds after it was closed; Okkutsu now asks again for up to ten seconds), two because a full-screen video on another desktop kept the window out of sight. **Next: once the fix is green in CI, run it once more, about three minutes, with nothing in full screen.** The version stays 0.1.1 until it passes |
 
+**v0.2.1 Orbital Motion** (ROADMAP.md, DESIGN.md 12, D-046). Read those two and SECURITY.md
+("Motion") before touching `web/js/motion.js`, `orbit.js`, the layout code in `main.js` or
+`StageHost.set`.
+
+| Part | State |
+|---|---|
+| The orbit that answers, what arrives and leaves, layout that eases, appearance, Low Power Mode | Written. 76 interface tests and 234 browser checks pass. Reviewed independently and repaired |
+| Its checks and measurements in the self-test (`motion_launchpad`, `motion_workspace`, `test.load`) | Written, and tried in Chromium against stand-in answers. Not yet run in the app |
+| Swift and C for it (`StageHost.set(ease:)`, Low Power Mode, `okk_proc_cpu_ms`) | Written without a compiler. CI compiles it first |
+| Build, self-test and measurements on the development Mac; the disk image | Not yet. The version stays as it is until then |
+
 ## How to resume
 
 1. Read AGENTS.md, then this file, then PROGRESS.md.
    Known gaps to close before v0.2 is called done: the acceptance run with the real agents
    has not passed whole (56 of 60, see above); how the real agents treat `@path` in a first
    message, and a pasted image path, is unchecked (SECURITY.md, PROVIDERS.md); no site but
-   YouTube's watch page has earned a "tested" mark.
+   YouTube's watch page has earned a "tested" mark. Before v0.2.1 is called done: its numbers
+   from the development Mac (RELEASE-READINESS.md), and the disk image.
 2. `cd app && scripts/build.sh && npm test && swift test && scripts/selftest.sh` on a Mac; or push
    and read the CI run. Without a Mac, `npm test` and `npm run check` cover the interface only.
 3. Three places can verify things, and they are not equal: the development Mac (real screen, GPU,

@@ -4,6 +4,66 @@ One section per version: what was verified and where, the measurements, the know
 what only the owner can do. Numbers are measured, never estimated; where something was not
 measured it says so.
 
+## v0.2.1 Orbital Motion (in progress, 14 December 2026)
+
+**State: written, reviewed and repaired; correct in a browser with a stand-in host. Its Swift
+and C have not been compiled yet, and nothing of it has run on macOS. Not called 0.2.1 and not
+called done.** It also waits for v0.2's own gate (below), which comes first.
+
+### Verified
+
+| Check | Where | Result |
+|---|---|---|
+| Interface unit tests, with the orbit's new behaviour | Cloud Linux, Node | 76 of 76 |
+| Interface in Chromium with a stand-in host (A-5) | Cloud Linux; not macOS verification | 234 of 234 |
+| The self-test's own script for motion, run in Chromium against the stand-in host with stand-in answers for the host's measurements | Cloud Linux; a dry run to find mistakes in the script, not a result | No failed check |
+| Build, Swift tests, self-test, crash run | CI Mac | Not yet |
+| The same, and the measurements | Development Mac | Not yet |
+
+Independent review, by a reviewer who had not written it, with scripts of its own in Chromium:
+nothing that leaves can still be reached, and nothing about the Stage's boundary changed. It
+found that terminal text moved and faded with its pane, and seven smaller faults; all are
+repaired, each with a check (D-046, CHANGELOG.md).
+
+### Measurements
+
+None that count yet: they are the development Mac's to make (TESTING.md A-2, "Motion"). What
+has to hold, against v0.1.1 and v0.2 on that Mac:
+
+- the Launchpad left alone, in front: about 6 % of a core in all (v0.1.1's corrected figure);
+- with another app in front: nothing;
+- keystroke echo, median 1 ms and p95 2 to 4 ms, and no worse while the layout eases than
+  while it cuts;
+- one idle shell in front: host 1.4 %, web content 1.3 %, GPU 0.3 % (v0.1.1).
+
+For orientation only, from Chromium on a cloud machine with no GPU: the orbit left alone was
+drawn ten times a second and never with the display; answering a pointer it was drawn about
+sixty times a second, each drawing about half a millisecond of script; keys typed while the
+layout eased were echoed in 8.4 ms against 8.3 ms for the same change as a cut.
+
+### Not verified yet
+
+- That the Swift and C compile (the Stage view's fade, Low Power Mode, `test.load`).
+- Everything on macOS: WebKit's own drawing of the transitions, whether the style sheet of
+  the tree things fade in loads there (if it does not, a closed panel is simply gone at once,
+  which is safe), what the working arc costs while it turns, frame pacing on a real display.
+- Reduced motion and Low Power Mode as the system reports them, by a person changing the
+  system setting. The run sets Okkutsu's own Motion setting, and CI's Mac has no battery.
+- How it feels. That is the owner's to say.
+
+### Known limits
+
+- A conversation's pane is not eased when the layout changes: it would wrap its text again
+  at every width on the way.
+- The Stage's own view fades in where it lands and is not moved with the layout; while the
+  layout eases, the space it will fill is empty for a quarter of a second.
+- The orbit answers the pointer only on the Launchpad, and not in Low Power Mode.
+- Docking and floating the Stage by dragging follow the hand and are not eased.
+
+### Rollback
+
+No stored format changed. Going back to a v0.2 build needs nothing.
+
 ## v0.2 Unification (in progress, 14 December 2026)
 
 **State: built, and correct on macOS 26 in CI with a stand-in agent. It builds and passes its

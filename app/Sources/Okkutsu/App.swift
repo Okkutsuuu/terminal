@@ -160,6 +160,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         detectAgents()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(a11yChanged),
                                                           name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        // Low Power Mode: the Launchpad's orbit keeps to its calm pace (DESIGN.md 12). The system
+        // says so from a thread of its own.
+        _ = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { [weak self] _ in
+            DispatchQueue.main.async { self?.a11yChanged() }
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -834,7 +839,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private func a11y() -> [String: Any] {
         let ws = NSWorkspace.shared
         return ["reduceMotion": ws.accessibilityDisplayShouldReduceMotion, "increaseContrast": ws.accessibilityDisplayShouldIncreaseContrast,
-                "reduceTransparency": ws.accessibilityDisplayShouldReduceTransparency, "voiceOver": ws.isVoiceOverEnabled]
+                "reduceTransparency": ws.accessibilityDisplayShouldReduceTransparency, "voiceOver": ws.isVoiceOverEnabled,
+                "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled]
     }
 
     @objc private func a11yChanged() { js("okk.a11y(f)", ["f": a11y()]) }
@@ -985,13 +991,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func stageLayout(_ b: [String: Any]) {
         let mode = StageHost.Mode(rawValue: b["mode"] as? String ?? "hidden") ?? .hidden
-        lastStageLayout = b
+        // Kept for when the Stage's view is made anew (another profile): where it sits, not the
+        // fade that brought it there.
+        var kept = b
+        kept["ease"] = nil
+        lastStageLayout = kept
         if mode == .hidden && stageHost == nil { return }
         let s = ensureStage()
         let wasVisible = stageHost?.mode != .hidden
         var rect: CGRect?
         if let r = b["rect"] as? [Double], r.count == 4 { rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]) }
-        stageHost?.set(mode: mode, rect: rect, above: web)
+        // The interface asks for a fade only for a change made in one step, and never under its
+        // own reduced-motion setting; the system's setting is checked here as well.
+        let ease = (b["ease"] as? Bool ?? false) && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        stageHost?.set(mode: mode, rect: rect, above: web, ease: ease)
         if mode == .hidden && wasVisible && settings.bool("stage.pauseWhenHidden") { Task { await s.pause() } }
         pushStage()
     }

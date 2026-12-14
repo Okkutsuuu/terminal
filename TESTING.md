@@ -12,7 +12,7 @@ renders of the interface are useful for layout, not for terminal, media or windo
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
 | CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface) | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 234 with v0.2.1) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -72,6 +72,27 @@ opens and the address that was open never is again, and that the profile's stora
 Main is kept in memory for the run and the extra profile is made under an identifier of the
 tests' own, so the person's own Stage sign-ins are never touched; the results name no store
 but that one.
+
+**Motion (v0.2.1, D-046).** The run measures Orbital Motion and checks its rules, in the app
+itself. On the Launchpad: the orbit left alone is drawn ten times a second and never with the
+display; with a pointer over it (a pointer event of the test's own; the real pointer is never
+moved) it is drawn with the display and goes calm again when the pointer leaves; the dashes
+gather at an agent's pill; choosing an agent sends the ripple and opens that agent's menu; and
+under reduced motion the orbit stands still, then moves again. It records how often the
+display drew meanwhile, the gaps between its frames (`orbit_left_alone`,
+`orbit_answering_the_pointer`), what one drawing costs in script time, and what the app's
+three processes used in each state, as a share of one core (`test.load`: the app's own
+process and the two of WebKit's that draw the interface, where WebKit says which they are).
+In a workspace: the Launchpad leaves above a workspace that already has the keyboard; a closed
+panel is out of the page in the same turn and gone after its fade; and with the Stage docked,
+six changes of layout are made while keys are typed, once eased and once as cuts under reduced
+motion. Recorded: `keystroke_echo_while_the_layout_eases_ms` beside
+`keystroke_echo_while_the_layout_cuts_ms`, and how many times the Stage's own view faded in
+(three while easing, none while cutting). The load with one idle shell and with an agent's
+working arc turning is recorded too (`load_one_shell_idle`, `load_one_agent_working_arc`). A
+check that a real pointer over the window, or the window losing its place in front, would
+spoil is reported as not checked, not as failed. Whatever the run changed in Settings is put
+back at its end.
 
 **The interface's process ending (D-022).** A second run ends WebKit's process for the interface
 on purpose, then checks that both shells are still the same processes, the layout, grid and focus
@@ -237,7 +258,10 @@ recents and resumable sessions, the replay buffer and mode tracker, and real PTY
 output before an exit, flow control under `yes`, replay after a flood, a shell that ignores
 hang-up, and 40 sessions leaving no descriptor behind).
 
-v0.2 brings them to 71 Node tests and 202 XCTest cases. Added on the interface side: what the
+v0.2 brings them to 71 Node tests and 206 XCTest cases; v0.2.1 to 76 and 207 (the orbit's
+new behaviour as a formula of time: a dash keeps its place in the approved still picture,
+gives way to a pointer by no more than it should, is held by an agent, rides a ripple, and is
+the same at any frame rate; and that a process's processor time is counted in milliseconds). Added on the interface side: what the
 Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
 becomes markup), the project-context model, picture previews. Added on the host side:
 
@@ -276,7 +300,11 @@ screen-reader mode on; and after a reload with live sessions the interface adopt
 starting anything. 28 checks in v0.1.1; 193 with v0.2, which adds the Switch for each kind of
 agent, a Unified conversation from first message to a refused permission, the handoff sheet and
 what it sends, pictures by paste, drop and file panel (with the picture helper's own function
-run on real pictures), and the Stage's platforms, notes and profiles. It runs in CI on Linux.
+run on real pictures), and the Stage's platforms, notes and profiles. 234 with v0.2.1, which
+adds the orbit answering a pointer and an agent, Low Power Mode, what arrives and leaves and
+that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
+bar's controls measured where they come to stand, and all of it cut under reduced motion. It
+runs in CI on Linux.
 Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
 the same page for looking at by hand.
 

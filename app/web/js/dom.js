@@ -1,5 +1,6 @@
 // Small DOM helpers and the overlay manager: palette, Settings, menus and dialogs appear one at a
 // time over a veil, and focus returns to where it was when they close.
+import { fadeAway } from './motion.js';
 
 /// h('button.row.sel', { onclick, 'aria-label': 'x' }, child, 'text', ...)
 export function h(sel, props, ...children) {
@@ -65,21 +66,25 @@ export class Overlays {
 
   place(panel, at) {
     const W = innerWidth, H = innerHeight;
-    const r = panel.getBoundingClientRect();
+    // Its size as it will stand: while it arrives it is drawn a little smaller.
+    const r = { width: panel.offsetWidth, height: panel.offsetHeight };
     let x = at.align === 'right' ? at.x - r.width : at.x;
     let y = at.y;
     x = Math.max(8, Math.min(x, W - r.width - 8));
     if (y + r.height > H - 8) y = Math.max(8, (at.above ?? at.y) - r.height - 8);
     panel.style.left = x + 'px';
     panel.style.top = y + 'px';
+    // It grows out of the corner it hangs from.
+    panel.style.transformOrigin = `${at.align === 'right' ? 'right' : 'left'} ${y < at.y ? 'bottom' : 'top'}`;
   }
 
   close(replacing = false) {
     const c = this.current;
     if (!c) return;
     this.current = null;
-    c.veil.remove();
-    c.panel.remove();
+    // It is out of the page at once. Unless another overlay takes its place, it fades where it
+    // stood (motion.js), out of reach of keys, pointer and scripts.
+    if (replacing) { c.veil.remove(); c.panel.remove(); } else fadeAway(c.veil, c.panel);
     if (c.onClose) c.onClose();
     if (!replacing) {
       this.onClose(c.kind);

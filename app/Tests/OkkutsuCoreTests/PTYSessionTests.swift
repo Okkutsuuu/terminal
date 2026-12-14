@@ -138,4 +138,19 @@ final class PTYSessionTests: XCTestCase {
         s.hangUp()
         XCTAssertTrue(waitUntil { code != nil })
     }
+
+    /// The self-test measures what the app costs with this. It has to count real time: about a
+    /// fifth of a second of work must read as that, not as a thousandth or a thousand of it.
+    func testProcessorTimeOfAProcessIsCountedInMilliseconds() {
+        guard let before = PTYSession.processorMilliseconds(of: getpid()) else { return XCTFail("no reading for this process") }
+        XCTAssertGreaterThan(before, 0)
+        let t0 = Date()
+        var x = 0.0
+        while Date().timeIntervalSince(t0) < 0.2 { for i in 0..<10_000 { x += Double(i).squareRoot() } }
+        guard let after = PTYSession.processorMilliseconds(of: getpid()) else { return XCTFail("no second reading") }
+        XCTAssertGreaterThan(x, 0)
+        XCTAssertGreaterThan(after - before, 50)
+        XCTAssertLessThan(after - before, 1500)
+        XCTAssertNil(PTYSession.processorMilliseconds(of: -1))
+    }
 }

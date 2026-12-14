@@ -77,14 +77,22 @@ and pictures in prompts. Detail in [PROVIDERS.md](PROVIDERS.md) and
 
 ## v0.2.1 Orbital Motion
 
-The motion system. The interface has been kept ready for it (motion tokens in one place, the
-orbit in its own module, transitions driven by state changes).
+The motion system: DESIGN.md 12, decided in D-046. Written, reviewed independently and
+repaired; its checks pass in a browser with a stand-in host. Its build, its measurements on a
+Mac and its disk image are what is left (RELEASE-READINESS.md).
 
-Organic orbital particles, cursor-responsive particles, interactive agent selection, fluid
-Launchpad-to-workspace transitions, Stage expansion and contraction, docking and floating
-transitions, session switching, contextual menu animation, refined activity indicators, appearance
-transitions, purposeful microinteractions. Reduced motion is honoured everywhere, frame pacing is
-measured, and nothing may cost keystroke latency or idle load (the lesson of AUDIT-V0.1.md A-04).
+An orbit that answers the pointer and the agent being chosen, the Launchpad leaving above a
+workspace that is already in use, layout that eases (the Stage shown, hidden, docked, floated;
+splits), panels and menus that arrive and leave, tabs, the working arc and state glyphs, the
+steps of a handoff, a change of appearance. One system with four rules: nothing waits for it,
+terminal text does not move, it follows state, and it costs next to nothing when nothing is
+happening. Reduced motion is honoured everywhere, frame pacing and load are measured on every
+self-test run, and nothing may cost keystroke latency or idle load (the lesson of
+AUDIT-V0.1.md A-04).
+
+- **Gate.** The approved look unchanged, the motion clearly better, reduced motion honoured,
+  nothing slower to answer, no measurable cost to the terminal, everything that worked still
+  working, and a disk image built.
 
 ## v0.3 Orchestration
 
