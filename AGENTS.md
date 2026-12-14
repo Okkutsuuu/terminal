@@ -28,6 +28,8 @@ things stand right now.
 | [RELEASE-READINESS.md](RELEASE-READINESS.md) | Per version: what was verified where, known limits, what needs the owner | Every version |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version, for people | Every version |
 | [TOOLING.md](TOOLING.md) | Tools and versions the build, tests and CI use | A tool or version changes |
+| [PROVIDERS.md](PROVIDERS.md) | Each agent: modes its provider allows, sign-in, billing, flags, what was checked and when | An agent, a flag or a provider's terms change |
+| [CONTINUITY.md](CONTINUITY.md) | Project context, reading git, the handoff and the switch, step by step | Anything near project context, git reading or handoffs changes |
 
 ## Repository layout
 

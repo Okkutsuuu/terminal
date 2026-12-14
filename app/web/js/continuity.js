@@ -45,12 +45,27 @@ export function openContinuity(ctx = {}) {
     const root = () => data.root;
     const c = () => data.context;
 
-    const saveNotes = async (id, text) => { const r = await native('continuity.save', { root: root(), notes: { [id]: text } }); if (r) data.context = r.context; };
-    const saveTasks = async (tasks) => { const r = await native('continuity.save', { root: root(), tasks }); if (r) { data.context = r.context; show(part, true); } };
+    const UNSAVED = 'This change could not be written to the disk. It is kept until Okkutsu quits.';
+    const saveNotes = async (id, text) => {
+      const r = await native('continuity.save', { root: root(), notes: { [id]: text } }).catch(() => null);
+      if (r) data.context = r.context;
+      status.textContent = !r || r.saved === false ? UNSAVED : '';
+    };
+    /// The list is sent with the number it was read at: a list that changed meanwhile (an
+    /// agent's plan arrived) is not written over.
+    const saveTasks = async (tasks) => {
+      const r = await native('continuity.save', { root: root(), tasks, rev: c().taskRev }).catch(() => null);
+      if (!r) { status.textContent = UNSAVED; return; }
+      data.context = r.context;
+      show(part, true);
+      status.textContent = r.stale ? 'The tasks changed while you were editing: an agent updated its plan. They are shown as they are now. Make your change again.'
+        : r.saved === false ? UNSAVED : '';
+    };
 
     function head() {
       const g = data.git;
-      const out = [h('h2', {}, c().name), h('div.sub', {}, shortPath(data.root)), h('div.gd', {}, C.gitLine(g))];
+      const out = [h('h2', {}, c().name), h('div.sub', {}, shortPath(data.root)), h('div.gd', {}, C.gitLine(g, data.noAnswer))];
+      if (g && g.filtersOff) out.push(h('div.gd', {}, 'This repository names filter programs of its own. Okkutsu does not run them, so a file can show as changed when only its time changed.'));
       if (g && g.count) {
         const list = h('div.changes', { role: 'list', 'aria-label': 'Uncommitted changes' });
         for (const ch of g.changes.slice(0, 6)) list.append(h('div.chg', { role: 'listitem' }, h('code', {}, ch.code.replace(/ /g, ' ')), h('bdi', {}, ch.path)));
@@ -67,14 +82,14 @@ export function openContinuity(ctx = {}) {
           h('div', { style: { marginTop: '10px' } }, h('button.small-btn', { onclick: () => { close(); command('settings', { section: 'privacy' }); } }, 'Open Privacy settings')));
       }
       return h('div.group', {}, h('div.switch-row', {},
-        h('div.sw-text', {}, h('div', {}, 'Keep context for this project'), h('span', {}, 'Kept on this Mac only. No agent sees it unless you hand it over.')),
+        h('div.sw-text', {}, h('div', {}, 'Keep context for this project'), h('span', {}, 'Kept on this Mac only. Okkutsu gives it to no agent unless you hand it over.')),
         switchBtn(c().enabled, 'Keep context for this project', async (on) => { const r = await native('continuity.save', { root: root(), enabled: on }); if (r) { data.context = r.context; show(part, true); } })));
     }
 
     function notes() {
       const out = [];
       for (const s of data.sections) {
-        const t = area(c().notes[s.id], { 'aria-label': s.title, placeholder: s.hint, 'data-focus': `note-${s.id}` });
+        const t = area(c().notes[s.id], { 'aria-label': s.title, placeholder: s.hint, 'data-focus': `note-${s.id}`, maxlength: String((data.limits || {}).note || 16384) });
         let timer = null;
         const push = () => { clearTimeout(timer); timer = null; saveNotes(s.id, t.value); };
         t.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(push, 600); });
@@ -86,16 +101,17 @@ export function openContinuity(ctx = {}) {
 
     function tasks() {
       const list = c().tasks.map((t) => ({ ...t }));
+      const taskMax = (data.limits || {}).task || 500;
       const rows = h('div.task-rows', { role: 'list' });
       list.forEach((t, i) => {
         const mark = h(`button.tmark.${t.state}`, { 'aria-label': `${C.taskWord(t.state)}. Press to change`, title: C.taskWord(t.state),
           onclick: () => { list[i].state = C.taskNext(t.state); saveTasks(list); } }, t.state === 'done' ? frag(ico('check', 14)) : null);
-        const text = h('input.text-field', { type: 'text', value: t.text, 'aria-label': 'Task', spellcheck: 'false', 'data-focus': `task-${i}` });
+        const text = h('input.text-field', { type: 'text', value: t.text, 'aria-label': 'Task', spellcheck: 'false', 'data-focus': `task-${i}`, maxlength: String(taskMax) });
         text.addEventListener('change', () => { list[i].text = text.value; saveTasks(list); });
         rows.append(h('div.trow', { role: 'listitem' }, mark, text, t.by === 'you' ? null : h('span.by', {}, `from ${t.by}'s plan`),
           h('button.ibtn', { 'aria-label': `Remove the task ${t.text}`, onclick: () => { list.splice(i, 1); saveTasks(list); } }, frag(ico('close', 14)))));
       });
-      const add = h('input.text-field', { type: 'text', placeholder: 'Add a task and press return', 'aria-label': 'Add a task', spellcheck: 'false', 'data-focus': 'task-add' });
+      const add = h('input.text-field', { type: 'text', placeholder: 'Add a task and press return', 'aria-label': 'Add a task', spellcheck: 'false', 'data-focus': 'task-add', maxlength: String(taskMax) });
       add.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.isComposing || !add.value.trim()) return;
         e.preventDefault(); e.stopPropagation();
@@ -114,10 +130,18 @@ export function openContinuity(ctx = {}) {
       for (const s of all) {
         const r = C.returnTo(s, S.agentsAll, data.open || {});
         const btn = r.how ? h('button.small-btn', { onclick: () => { close(); if (r.how === 'tab') ctx.onFocus(r.id); else ctx.onReturn(s, r.how); } }, r.text) : null;
-        rows.append(h('div.lr', { role: 'listitem' }, h('div.t', {}, h('div', {}, s.agentName), h('span', {}, C.sessionLine(s)), r.how ? null : h('span', {}, r.text)), btn));
+        // Everything that is kept from a session can be read here: nothing is kept out of sight.
+        const kept = [];
+        if ((s.asked || []).length) kept.push(h('div.kl', {}, 'Your last messages to it'), ...s.asked.map((x) => h('pre.sent', {}, x)));
+        if (s.said) kept.push(h('div.kl', {}, 'Its last reply, which nobody checked'), h('pre.sent', {}, s.said));
+        if ((s.files || []).length) kept.push(h('div.kl', {}, 'Files it said it changed'), h('pre.sent', {}, s.files.map(shortPath).join('\n')));
+        const more = kept.length ? h('div.kept', {}, ...kept) : null;
+        if (more) more.hidden = true;
+        const fold = more ? h('button.fold', { 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; fold.setAttribute('aria-expanded', String(!more.hidden)); } }, frag(ico('chevron', 14)), 'What is kept from it') : null;
+        rows.append(h('div.lr.sess', { role: 'listitem' }, h('div.t', {}, h('div', {}, s.agentName), h('span', {}, C.sessionLine(s)), r.how ? null : h('span', {}, r.text), fold, more), btn));
       }
       return [h('div.group', {}, h('div.gt', {}, 'Agent sessions'),
-        h('div.gd', {}, 'Each agent keeps its own record of a session. Okkutsu keeps only what is needed to return to it.'), rows)];
+        h('div.gd', {}, 'Each agent keeps its own record of a session. Okkutsu keeps what is needed to return to it and, from a conversation in Okkutsu, your last messages, its last reply and the files it said it changed, so a handoff can say where things stood.'), rows)];
     }
 
     function handoffs() {
@@ -130,7 +154,7 @@ export function openContinuity(ctx = {}) {
         const fold = h('button.fold', { 'aria-expanded': 'false', onclick: () => { pre.hidden = !pre.hidden; fold.setAttribute('aria-expanded', String(!pre.hidden)); } }, frag(ico('chevron', 14)), 'What was sent');
         out.push(h('div.group.hand', {},
           h('div.gt', {}, `${x.from ? `${x.from} to ${x.to}` : `To ${x.to}`}, ${C.when(x.at)}`),
-          h('div.gd', {}, `${x.provider}, ${x.billing}. ${x.outcome === 'delivered' ? 'Delivered' : `Not delivered: ${x.outcome}`}. ${x.check}`), fold, pre));
+          h('div.gd', {}, `${x.provider}, ${x.billing}. ${C.outcomeLine(x)}. ${x.check}`), fold, pre));
       });
       return out;
     }
@@ -157,7 +181,19 @@ export function openContinuity(ctx = {}) {
       body.textContent = '';
       body.append(h('button.ibtn.close', { 'aria-label': 'Close', onclick: close }, frag(ico('close'))));
       if (!data) { body.append(h('h2', {}, 'Project context'), h('div.gd', { role: 'status' }, 'Reading the project…')); return; }
+      if (data.noAnswer) {
+        // Without git's answer the project this folder belongs to is not known. Nothing is
+        // shown or kept under a guess.
+        body.append(h('h2', {}, 'Project context'), h('div.sub', {}, shortPath(data.folder)),
+          h('div.group', {}, h('div.gt', {}, 'Git gave no answer about this folder'),
+            h('div.gd', { role: 'status' }, 'Okkutsu could not find out which project this folder belongs to, so it shows and keeps nothing for it right now. Close this panel and open it again to try once more.')));
+        return;
+      }
       body.append(...head(), offNote());
+      if (data.unreadable) {
+        body.append(h('div.group', {}, h('div.gt', {}, 'What was kept for this project could not be read'),
+          h('div.gd', { role: 'alert' }, 'The file was set aside, not deleted and not written over. What you see below starts empty. Clearing this project\'s context removes the file that was set aside too.')));
+      }
       if (data.on && c().enabled) body.append(...BUILD[id](), foot());
       else if (data.on) body.append(h('div.group', {}, h('div.gd', {}, 'Nothing is being kept for this project. What was kept before is still here until you clear it.')), foot());
       if (keep) body.scrollTop = top;
@@ -178,8 +214,9 @@ export function openContinuity(ctx = {}) {
 
 // ---------- the handoff sheet ----------
 /// `ctx`: { agent (what the host says about the destination), choice, cwd, from (session or
-/// null), fromName, onApprove(token, text), onPlain(), onSignIn() }. Returns the sheet's handle:
-/// { step(id, state), fail(result, { show, drop }), close(), alive() }.
+/// null), fromName, onApprove(token), onPlain(), onSignIn() }. The approved text stays with the
+/// host: it is named by its token and never passes back through here. Returns the sheet's
+/// handle: { step(id, state), fail(result, { show, drop }), close(), alive(), stopped(), sending(waits) }.
 export function openHandoff(ctx) {
   const a = ctx.agent;
   const bill = M.billing(a);
@@ -187,6 +224,9 @@ export function openHandoff(ctx) {
   let agreed = {};
   let busy = false;
   let open = true;
+  let running = false;     // the switch is under way
+  let stopAsked = false;
+  let panel = null;
   let closeIt = () => {};
   let onDrop = null;       // ends what a failed switch left running, when the sheet goes away
   const stepEls = {};
@@ -209,10 +249,10 @@ export function openHandoff(ctx) {
     if (!draft) { body.append(h('div.gd', { role: 'status' }, 'Reading the project…')); return; }
     const src = C.sourceCheck(draft.state, ctx.fromName || 'The agent');
     const sent = h('div.group', {}, h('div.gt', {}, 'What is sent'),
-      h('div.gd', {}, `Only the text below, and only when you press the button. You can change any part or switch it off.${draft.removed ? ` Okkutsu took out ${draft.removed === 1 ? 'one thing that looked' : `${draft.removed} things that looked`} like a secret; it shows as [removed].` : ''}${draft.kept ? '' : ' Project context is off for this project, so only what git says is offered.'}`));
+      h('div.gd', {}, `Only the text below, and only when you press the button. You can change any part or switch it off.${draft.removed ? ` Okkutsu took out ${draft.removed === 1 ? 'one thing that looked' : `${draft.removed} things that looked`} like a secret or a mail address; it shows as [removed] or [address removed].` : ''}${draft.kept ? '' : draft.noAnswer ? ' Git gave no answer about this folder, so the context kept for its project could not be found and is not offered.' : ' Project context is off for this project, so only what git says is offered.'}`));
     body.append(sent, h('p.fixed', {}, draft.intro));
     for (const s of draft.sections) {
-      const t = area(s.text, { 'aria-label': s.title, 'data-part': s.id });
+      const t = area(s.text, { 'aria-label': s.title, 'data-part': s.id, maxlength: String(draft.partLimit || draft.limit) });
       t.addEventListener('input', () => { s.text = t.value; agreed = {}; count(); });
       const box = h('div.part', { 'data-id': s.id },
         h('div.switch-row', {}, h('div.sw-text', {}, h('div', {}, s.title), h('span', {}, C.KIND[s.kind] || '')),
@@ -244,9 +284,19 @@ export function openHandoff(ctx) {
     if (!draft || busy || (foot.go && foot.go.disabled)) return;
     busy = true;
     foot.go.disabled = true;
-    const r = await native('handoff.compose', { token: draft.token, sections: draft.sections.map((s) => ({ id: s.id, on: s.on, text: s.text })) }).catch(() => null);
+    const parts = () => draft.sections.map((s) => ({ id: s.id, on: s.on, text: s.text }));
+    const asked = parts();
+    const r = await native('handoff.compose', { token: draft.token, sections: asked }).catch(() => null);
     if (!open) return;
     if (r) draft.state = r.state;
+    if (JSON.stringify(asked) !== JSON.stringify(parts())) {
+      // The text changed while it was being checked. What was checked is not what is on screen
+      // now, so nothing is sent on this press.
+      busy = false; agreed = {};
+      count();
+      status.textContent = 'You changed the text while it was being checked. Press again to send it as it is now.';
+      return;
+    }
     const check = C.sendCheck(r, ctx.fromName || 'The agent', agreed);
     if (!check.ok) {
       busy = false;
@@ -263,8 +313,9 @@ export function openHandoff(ctx) {
       if (r && r.tooLong) foot.go.disabled = true;
       return;
     }
+    running = true; stopAsked = false;
     drawProgress();
-    ctx.onApprove(draft.token, r.text);
+    ctx.onApprove(draft.token);
   }
 
   function drawProgress() {
@@ -278,12 +329,22 @@ export function openHandoff(ctx) {
     }
     body.append(h('div.group', {}, h('div.gt', {}, 'Switching'), h('div.gd', {}, 'Your workspace stays as it is until the new agent is ready.'), list));
     status.textContent = '';
-    foot.append(h('div.grow'), status);
+    // Until the text leaves, the switch can be stopped and nothing is sent.
+    const stop = h('button.small-btn', { 'data-act': 'stop', onclick: () => { stopAsked = true; stop.disabled = true; status.textContent = 'Stopping…'; } }, 'Stop');
+    foot.append(stop, h('div.grow'), status);
+    foot.stop = stop;
   }
 
   const handle = {
     alive: () => open,
-    close: () => { onDrop = null; if (open) closeIt(); },
+    /// The person stopped the switch, with the button or by closing the sheet.
+    stopped: () => stopAsked || !open,
+    /// The text is leaving now. It cannot be taken back: what can still be stopped is the wait.
+    sending(waits) {
+      if (!foot.stop) return;
+      if (waits && !stopAsked) { foot.stop.textContent = 'Stop waiting'; foot.stop.disabled = false; } else foot.stop.remove();
+    },
+    close: () => { onDrop = null; running = false; if (open) closeIt(); },
     step(id, state) {
       const el = stepEls[id];
       if (!el) return;
@@ -292,7 +353,7 @@ export function openHandoff(ctx) {
     },
     /// The switch did not go through. Nothing of the workspace changed.
     fail(result, { show, drop }) {
-      busy = false;
+      busy = false; running = false;
       onDrop = drop;
       for (const el of Object.values(stepEls)) if (el.getAttribute('data-state') === 'now') el.setAttribute('data-state', 'failed');
       status.textContent = '';
@@ -317,10 +378,13 @@ export function openHandoff(ctx) {
     native('handoff.prepare', { from: ctx.from ? ctx.from.id : undefined, fromName: ctx.fromName || undefined,
       fromMode: ctx.from && ctx.from.kind === 'unified' ? 'unified' : 'native', cwd: ctx.cwd, to: a.id }).then((d) => {
       if (!open) return;
-      for (const s of d.sections) { const o = kept.find((k) => k.id === s.id); if (o && s.kind !== 'checked') { s.text = o.text; s.on = o.on; } }
+      // A part the person switched off stays off, whatever kind it is. Their words are kept
+      // too, except in the parts Okkutsu reads fresh from the folder.
+      for (const s of d.sections) { const o = kept.find((k) => k.id === s.id); if (o) { s.on = o.on; if (s.kind !== 'checked') s.text = o.text; } }
       draft = d;
       drawRead();
-      setTimeout(() => { if (open && foot.go) foot.go.focus(); }, 0);
+      // The focus is not put on the button that sends: only a click on it, or Command Return, sends.
+      setTimeout(() => { if (open && panel) panel.focus(); }, 0);
     }, () => { if (open) status.textContent = 'The project could not be read.'; });
   }
 
@@ -337,6 +401,7 @@ export function openHandoff(ctx) {
   overlays.show('handoff', (close) => {
     closeIt = close;
     const p = h('div.panel.handoff', { role: 'dialog', 'aria-label': `Hand over to ${a.name}`, tabindex: '-1' });
+    panel = p;
     center(p, 760, 700);
     p.append(h('button.ibtn.close', { 'aria-label': 'Close', onclick: close }, frag(ico('close'))), body, foot);
     p.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.metaKey && !e.isComposing) { e.preventDefault(); approve(); } });

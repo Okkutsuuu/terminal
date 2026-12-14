@@ -196,7 +196,7 @@ export function openSwitch(ctx = {}) {
         handSwitch.disabled = !can;
         handSwitch.setAttribute('aria-checked', String(handoff && can));
         handText.textContent = can ? 'You read and approve exactly what is sent before anything starts.'
-          : `${a.name} has no place for a first message in its own terminal, so nothing can be handed to it there.`;
+          : `${a.name} cannot be started with a first message in its own terminal here, so nothing can be handed to it there.`;
       }
     }
 

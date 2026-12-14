@@ -18,7 +18,8 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 
 ## In flight
 
-**v0.2 Unification** (ROADMAP.md). Read PROVIDERS.md and D-027 to D-031 before touching agents.
+**v0.2 Unification** (ROADMAP.md). Read PROVIDERS.md and D-027 to D-031 before touching agents,
+CONTINUITY.md and D-032 to D-037 before touching project context, git reading or handoffs.
 
 | Part | State |
 |---|---|
@@ -26,7 +27,7 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 | Agent catalog as data (`app/config/agents.json`), agent checks (`AgentProbe`: version, sign-in, billing, models) | Done, in CI. Not yet run against the real agents on the development Mac |
 | Unified conversations in the host (`UnifiedHost`) and the bridge messages | Done, in CI |
 | The Switch (`web/js/switch.js`, `switchmodel.js`) and the conversation view (`web/js/unified.js`, `markdown.js`) | Written and wired in. Unit tests and the browser harness pass (69 checks); the self-test drives both with the stand-in agent. See the CI run of the latest commit for the macOS result |
-| Continuity (project context, handoff with consent, the switching transaction) | Not started |
+| Continuity (project context, reading git, handoff with consent, the switching transaction; CONTINUITY.md) | Built and passing in CI, then reviewed for security on its own and repaired (D-033, D-034, D-035 amended; D-037). See the CI run of the latest commit for the macOS result of the repairs. Not yet run with real agents on the development Mac |
 | Vision (images: paste, drop, thumbnails; Unified image blocks, Native path paste) | Not started. The conversation view's attach button is hidden until the host part exists |
 | Stage improvements | Not started |
 | Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Not started |
@@ -34,6 +35,9 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 ## How to resume
 
 1. Read AGENTS.md, then this file, then PROGRESS.md.
+   Known gaps to close before v0.2 is called done: nothing of v0.2 has run on the development
+   Mac; how the real agents treat `@path` in a first message is unchecked (SECURITY.md);
+   ARCHITECTURE.md and TESTING.md do not describe v0.2 yet.
 2. `cd app && scripts/build.sh && npm test && swift test && scripts/selftest.sh` on a Mac; or push
    and read the CI run. Without a Mac, `npm test` and `npm run check` cover the interface only.
 3. Three places can verify things, and they are not equal: the development Mac (real screen, GPU,

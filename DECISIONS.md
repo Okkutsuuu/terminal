@@ -354,6 +354,26 @@ Rejected: reading `.git` files directly (the format is git's business, and workt
 refs and sparse checkouts make it easy to get wrong), and a library such as libgit2 (a large
 dependency for three read-only questions).
 
+Amended after the security review of the same day. The first set of switches left ways for a
+repository to have its own code run by a read, so four more were added:
+
+- A file's filter program (`filter.<name>.clean`) is run by `git status` to see whether the
+  file changed. Filters that only the repository names are switched off for the call, through
+  `GIT_CONFIG_COUNT` in the environment and not `-c`, because a filter's name can hold an `=`.
+  A filter the person set up for all their repositories (git-lfs) is theirs and stays. The
+  reading says when a filter was left out, since a file can then be listed as changed when only
+  its time changed. If git does not show that it took the settings, nothing is read.
+- `safe.bareRepository=explicit`: a folder inside a repository laid out like a repository's own
+  store, with settings of its own, is not used.
+- A top folder is only taken when it holds the folder that was asked about (`core.worktree`
+  can point anywhere).
+- `GIT_ALLOW_PROTOCOL=none` and `GIT_NO_LAZY_FETCH=1`: a read never reaches a network or a
+  helper program for one. Renames are not paired up (`--no-renames`), which would read file
+  contents.
+
+"Git gave no answer" (time limit, failure) is now told apart from "not a repository". With no
+answer the project is not known, so nothing kept is shown, offered or recorded under a guess.
+
 ## D-034 A handoff is a text the person approves, given as a first message (accepted, 14 Dec 2026, v0.2)
 
 Moving from one provider's agent to another's sends project information to a different
@@ -377,6 +397,15 @@ agents' private formats, and for a subscription sign-in that is not Okkutsu's to
 the old agent to write a summary automatically (that sends a prompt on the person's behalf and
 spends their quota), and a hidden system prompt (the person could not see what was sent).
 
+Amended after the security review. The approved text is kept by the host and named by a token.
+The interface never passes a handoff's text back: it passes the token, the host gives the text
+once, to the agent it was prepared for, and only after the person's approval made it ready. So
+nothing in the interface can have an agent started with words the person did not approve. Each
+part of the sent text now says where it comes from in its title (read from the folder, written
+by the person, said by an agent and unchecked), and a part the person changed says so. Names
+and tasks are written on one line and file names with odd characters in quotes, so nothing
+read from a folder or said by an agent can pass for a part of its own.
+
 ## D-035 A switch changes the workspace only after the new agent is ready (accepted, 14 Dec 2026, v0.2)
 
 Switching used to mean: open a new tab and start the agent in it. If the agent then failed, the
@@ -398,6 +427,15 @@ The folder is fingerprinted when the sheet opens, when the button is pressed and
 agent is up. Files that changed in between are named. Nothing is copied or stashed to "protect"
 uncommitted work: the safest thing to do with it is nothing.
 
+Amended after the security review. "Delivered" was said too easily. A switch now ends in one of
+six ways, each with its own words on the sheet and in the record: delivered (a conversation's
+agent showed it took the message), started (an agent's own terminal was started with it as its
+first message; Okkutsu cannot see whether the agent read it), unconfirmed (the message was
+written to the agent and the person stopped waiting), unseen (the agent was started but never
+showed), stopped (the person stopped the switch before anything left) and failed. The sheet
+has a Stop button through the whole switch. Once the text has left, the new agent's session is
+always kept as a tab, because it holds the person's project information.
+
 ## D-036 Two agents in one folder: warnings in v0.2, isolation in v0.3 (accepted, 14 Dec 2026, v0.2)
 
 After a switch the earlier agent's session is still open, so two agents can now write in one
@@ -409,3 +447,36 @@ be at rest, the Switch says when another agent is at work in the folder, a messa
 agent in a busy folder is held for a second return with the reason, and two agents working at
 once in one folder are announced. Nothing is forbidden: the person may know the two are
 touching different files.
+
+## D-037 A first message travels in the session's environment, not on a command line (accepted, 14 Dec 2026, v0.2)
+
+A Native Mode agent takes its first message as its last command-line argument, and every
+session starts through the person's login shell, so the handoff text used to be quoted into a
+command line for that shell. The review found that this trusted one quoting rule for every
+shell. zsh, bash and sh read nothing inside single quotes, but fish reads a backslash there,
+and a text ending in one could close the quote early. A handoff holds file names, an agent's
+words and the person's notes, so that is a path from a file name to a command.
+
+The text is now never on a command line a shell reads. It waits in the environment variable
+`OKKUTSU_FIRST_MESSAGE` of the new session. What the shell reads is fixed:
+`/bin/sh -c 'p=$OKKUTSU_FIRST_MESSAGE; unset OKKUTSU_FIRST_MESSAGE; exec "$0" "$@" "$p"'`
+followed by the agent's program and its flags. `/bin/sh` takes the text from the variable,
+removes the variable and starts the agent with the text as one argument. The fixed part holds
+no quote and no backslash, so every supported shell reads it the same way. The shell that stays
+open after the agent ends is started through `env -u`, so it does not carry the text either.
+
+A first message is only passed through shells whose command line Okkutsu is sure how to write
+(zsh, bash, sh, dash, ksh, fish). With any other login shell the agent is not offered a handoff
+in its own terminal, and the Switch says so. A text that starts with a dash is not passed (the
+agent would read it as an option); a handoff's opening line is fixed, so this only guards the
+path. The agent's flags are still quoted for the shell that reads them, now by that shell's
+own rule.
+
+A test runs the real start through each shell the Mac has, with texts made of quotes,
+backticks, `$( )`, backslashes, line ends and other scripts, and checks that the stand-in for
+the agent got the text whole as one argument, that nothing in it ran, and that the variable was
+gone from the agent's environment.
+
+Rejected: writing the handoff to a file and telling the agent to read it (the agent's first
+action would then depend on a file Okkutsu must clean up, and an `@file` argument means
+different things to different agents), and typing it into the terminal (D-034).

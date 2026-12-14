@@ -353,7 +353,7 @@ public enum ShellEnvironment {
         // Claude Code's status reports.
         for key in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
                     "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "TERM_SESSION_ID", "ITERM_SESSION_ID",
-                    "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "__CFBundleIdentifier", "XPC_SERVICE_NAME"] {
+                    "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "__CFBundleIdentifier", "XPC_SERVICE_NAME", firstMessageKey] {
             env.removeValue(forKey: key)
         }
         env["TERM"] = "xterm-256color"
@@ -374,14 +374,36 @@ public enum ShellEnvironment {
     }
 
     /// argv for a login shell, and for a login shell that runs one command and then stays open
-    /// as an ordinary shell in the same folder.
-    public static func argv(shell: String, command: String?) -> [String] {
+    /// as an ordinary shell in the same folder. `clearing` names an environment variable the
+    /// shell that stays open must not carry on (a first message, D-037).
+    public static func argv(shell: String, command: String?, clearing: String? = nil) -> [String] {
         let name = (shell as NSString).lastPathComponent
         guard let command else { return ["-" + name] }
-        return ["-" + name, "-i", "-c", "\(command); exec \(shellQuote(shell)) -l"]
+        let stay = (clearing.map { "exec /usr/bin/env -u \($0) " } ?? "exec ") + quote(shell, for: shell) + " -l"
+        return ["-" + name, "-i", "-c", "\(command); \(stay)"]
     }
 
+    /// One word for a POSIX shell's command line (zsh, bash, sh, dash, ksh).
     public static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// The environment variable a first message travels in (D-037).
+    public static let firstMessageKey = "OKKUTSU_FIRST_MESSAGE"
+
+    static func kind(_ shell: String) -> String { (shell as NSString).lastPathComponent }
+
+    /// One word for the command line of the shell that will read it. fish reads two things
+    /// inside single quotes, `\\` and `\'`; the POSIX shells read nothing inside them.
+    public static func quote(_ s: String, for shell: String) -> String {
+        guard kind(shell) == "fish" else { return shellQuote(s) }
+        return "'" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'"
+    }
+
+    /// The shells an agent can be started through with a first message: the ones whose command
+    /// line Okkutsu is sure how to write. Through any other shell the agent starts without one,
+    /// and the interface says so.
+    public static func takesFirstMessage(shell: String) -> Bool {
+        ["zsh", "bash", "sh", "dash", "ksh", "fish"].contains(kind(shell))
     }
 }

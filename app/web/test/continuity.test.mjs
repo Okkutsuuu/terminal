@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import * as C from '../js/continuitymodel.js';
 
 test('the line about the repository says branch, changes and worktree', () => {
-  assert.equal(C.gitLine(null), 'This folder is not a git repository, or git gave no answer.');
+  assert.equal(C.gitLine(null), 'This folder is not a git repository.');
+  assert.equal(C.gitLine(null, true), 'Git gave no answer about this folder.', 'no answer is not the same as no repository');
   assert.equal(C.gitLine({ branch: 'main', head: 'abc', count: 0 }), 'On the branch main, no uncommitted changes.');
   assert.equal(C.gitLine({ branch: 'fix/x', head: 'abc', count: 1 }), 'On the branch fix/x, 1 uncommitted change.');
   assert.equal(C.gitLine({ branch: null, head: 'abc123', count: 3, truncated: true, worktree: true }),
@@ -88,7 +89,43 @@ test('the line about a session and the steps of a switch', () => {
   assert.equal(C.sessionLine({ mode: 'native', model: '', started: new Date(2026, 11, 14, 15, 1).toISOString() }, now), 'Native Mode, started today at 15:01');
   const u = C.steps('Codex', 'Grok Build', 'unified');
   assert.deepEqual(u.map((x) => x[0]), ['rest', 'git', 'start', 'send', 'check', 'open']);
-  assert.equal(u[3][1], 'Giving Grok Build the handoff');
+  assert.equal(u[3][1], 'Giving Grok Build the handoff, and waiting until it has taken it');
   assert.equal(C.steps(null, 'Claude Code', 'native')[0][1], 'No agent to wait for');
   assert.match(C.steps(null, 'Claude Code', 'native')[3][1], /starts with the handoff as its first message/);
+});
+
+test('a folder that could not be checked again, and where a secret sits, are said before sending', () => {
+  const fine = { tooLong: false, length: 900, state: 'resting', moved: [], secrets: 0, recheck: true };
+  const again = C.sendCheck({ ...fine, recheck: false }, 'Codex');
+  assert.equal(again.ask, 'recheck');
+  assert.match(again.text, /Git gave no answer this time/);
+  assert.equal(C.sendCheck({ ...fine, recheck: false }, 'Codex', { recheck: true }).ok, true);
+  assert.match(C.sendCheck({ ...fine, secrets: 2, secretsIn: ['Decisions', 'Tasks'] }, 'Codex').text, /2 things that look like a secret, in “Decisions”, “Tasks”\./);
+  assert.match(C.sendCheck({ ...fine, secrets: 1, secretsIn: [] }, 'Codex').text, /1 thing that looks like a secret\.$/);
+});
+
+test('how a handoff ended is said as it was: taken, started, unanswered, unseen, or not handed over', () => {
+  assert.equal(C.outcomeLine({ outcome: 'delivered', to: 'Grok Build' }), 'Delivered: Grok Build took the message');
+  assert.equal(C.outcomeLine({ outcome: 'started', to: 'Claude Code' }), 'Claude Code was started with it as its first message');
+  assert.match(C.outcomeLine({ outcome: 'unconfirmed', to: 'Grok Build' }), /^Sent\. Grok Build had not answered yet/);
+  assert.match(C.outcomeLine({ outcome: 'unseen', to: 'Codex' }), /its program was not seen/);
+  assert.equal(C.outcomeLine({ outcome: 'Grok Build stopped while starting.', to: 'Grok Build' }), 'Not handed over: Grok Build stopped while starting');
+  assert.equal(C.outcomeLine({ outcome: '', to: 'Codex' }), 'Not handed over: it did not go through');
+  // A Native Mode agent is never said to have "taken" a message nobody saw it take.
+  assert.doesNotMatch(C.outcomeLine({ outcome: 'started', to: 'Claude Code' }), /Delivered|took/);
+});
+
+test('two folders share files when one is the other or lies inside it', () => {
+  assert.equal(C.sameTree('/Users/you/api', '/Users/you/api'), true);
+  assert.equal(C.sameTree('/Users/you/api', '/Users/you/api/src'), true);
+  assert.equal(C.sameTree('/Users/you/api/src/deep', '/Users/you/api'), true);
+  assert.equal(C.sameTree('/Users/you/api/', '/Users/you/api'), true);
+  assert.equal(C.sameTree('/Users/you/api', '/Users/you/api-two'), false, 'a longer name is another folder');
+  assert.equal(C.sameTree('/Users/you/api', '/Users/you/web'), false);
+  assert.equal(C.sameTree('', '/Users/you/api'), false);
+  assert.equal(C.sameTree(null, null), false);
+});
+
+test('every kind of part has words for where it comes from', () => {
+  for (const kind of ['checked', 'yours', 'reported', 'ask']) assert.ok(C.KIND[kind] && C.KIND[kind].length > 5, kind);
 });

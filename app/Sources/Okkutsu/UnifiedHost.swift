@@ -75,7 +75,7 @@ final class UnifiedHost {
         e.problem = nil
         // Through the person's login shell, like every session: the agent sees the PATH and
         // environment it sees in their terminal. Whatever the shell prints first is skipped.
-        e.launch.arguments = ["-l", "-i", "-c", "exec " + AgentCatalog.command(executable: program, arguments: e.words)]
+        e.launch.arguments = ["-l", "-i", "-c", "exec " + AgentCatalog.command(executable: program, arguments: e.words, shell: e.launch.executable)]
         if let old = e.session {
             // A restart keeps the model and level the conversation had, not the first choice.
             old.close()
@@ -126,9 +126,10 @@ final class UnifiedHost {
 
     // MARK: From the person
 
-    func prompt(_ id: Int, text: String, images: [UnifiedSession.Image]) -> Bool {
+    /// `taken`: see `UnifiedSession.prompt`. Called once, and only when this returns true.
+    func prompt(_ id: Int, text: String, images: [UnifiedSession.Image], taken: ((Bool, Bool) -> Void)? = nil) -> Bool {
         guard let s = entries[id]?.session else { return false }
-        return s.prompt(text, images: images)
+        return s.prompt(text, images: images, taken: taken)
     }
 
     func cancel(_ id: Int) { entries[id]?.session?.cancel() }

@@ -54,7 +54,7 @@
   const SECTIONS = [['objectives', 'What this project is for'], ['requirements', 'What you asked for'], ['decisions', 'Decisions'],
     ['instructions', 'Instructions for agents'], ['defects', 'Known problems'], ['tests', 'Tests and what was verified']];
   const rootOf = (m) => (m.id !== undefined && H.sessions[m.id] && H.sessions[m.id].cwd) || m.cwd || '/Users/you';
-  const context = (root) => (H.contexts[root] = H.contexts[root] || { root, name: root.split('/').pop() || root, enabled: true, notes: {}, tasks: [], sessions: [], handoffs: [] });
+  const context = (root) => (H.contexts[root] = H.contexts[root] || { root, name: root.split('/').pop() || root, enabled: true, notes: {}, tasks: [], taskRev: 0, sessions: [], handoffs: [] });
   const on = () => H.settings['continuity.enabled'] !== false;
   const record = (id, agent, name, mode, m) => {
     if (!on()) return;
@@ -75,7 +75,15 @@
     return ss.state || (ss.agent ? 'resting' : 'resting');
   };
   const secret = /\bsk-[A-Za-z0-9_-]{20,}/g;
-  const compose = (d) => [d.intro, ...d.sections.filter((x) => x.on && x.text.trim()).map((x) => `## ${x.title}\n${x.text.trim()}`), d.closing].join('\n\n');
+  const ORIGIN = { checked: 'read from the folder by Okkutsu Terminal', yours: 'written by the person', reported: 'said by an agent earlier; nobody checked it', ask: 'from the person' };
+  const compose = (d) => [d.intro, ...d.sections.filter((x) => x.on && x.text.trim()).map((x) => `## ${x.title} (${ORIGIN[x.kind]})\n${x.text.trim()}`), d.closing].join('\n\n');
+  /// The approved text of a handoff, once, for the agent it was prepared for: like ContinuityHost.take.
+  const take = (token, agent) => {
+    const d = H.handoffs[token];
+    if (!d || !d.ready || d.taken || d.to !== agent || !d.text) return null;
+    d.taken = true;
+    return d.text;
+  };
   const talkPrompt = (t, text) => {
     putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
     setPhase(t, 'working'); presence(t, 'working');
@@ -151,12 +159,26 @@
       }
       case 'unified.prompt': {
         const t = H.talks[m.id];
+        if (m.handoff) {
+          // Named by its token: the text is the one this host kept. The answer comes when the
+          // agent has taken the message or refused it. `takeAs` lets a test choose which.
+          const text = t && t.phase === 'ready' ? take(m.handoff, t.agent) : null;
+          if (!text) return { ok: false, sent: false };
+          const how = H.takeAs || 'ok';
+          if (how === 'never') { putItem(t, { kind: 'user', id: 'i' + (++t.n), text }); setPhase(t, 'working'); return new Promise(() => {}); }
+          if (how === 'refuse' || how === 'signIn') {
+            putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
+            return new Promise((ok) => setTimeout(() => { if (how === 'signIn') setPhase(t, 'signIn'); ok({ ok: false, sent: true, signIn: how === 'signIn' }); }, 40));
+          }
+          // The stand-in agent just says it has it.
+          talkPrompt(t, 'say I have the handoff.');
+          t.items.find((x) => x.kind === 'user').text = text;
+          return new Promise((ok) => setTimeout(() => ok({ ok: true, sent: true, signIn: false }), H.takeDelay || 20));
+        }
         if (!t || t.phase !== 'ready') return { ok: false };
         const rec = on() && context(t.cwd).sessions.find((x) => x.key === (H.sessions[m.id] || {}).record);
-        if (rec && !m.handoff) rec.asked = [...rec.asked, m.text].slice(-5);
-        // A handoff is taken as a message like any other; the stand-in just says it has it.
-        talkPrompt(t, m.handoff ? 'say I have the handoff.' : m.text);
-        if (m.handoff) t.items.find((x) => x.kind === 'user').text = m.text;
+        if (rec) rec.asked = [...rec.asked, m.text].slice(-5);
+        talkPrompt(t, m.text);
         return { ok: true };
       }
       case 'unified.cancel': {
@@ -194,10 +216,18 @@
           loginShell: '/bin/zsh', a11y: H.a11y, active: true, fullscreen: false, selfTest: H.selfTest, stage: {}, live: H.live,
         };
       case 'spawn': {
+        // A first message is only ever an approved handoff, named by its token. `noFirst`
+        // stands for a shell the text cannot be passed through.
+        let prompt = null;
+        if (m.handoff) {
+          prompt = take(m.handoff, m.agent);
+          if (!prompt) throw new Error('This handoff is no longer open.');
+        }
         const id = H.nextID++;
-        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: m.prompt || null };
+        const dropped = prompt && H.noFirst ? ['prompt'] : [];
+        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: dropped.length ? null : prompt };
         setTimeout(() => H.output(id, `you@mac ${m.cwd || '~'} % `), 0);
-        const out = { id, shell: 'zsh', cwd: m.cwd };
+        const out = { id, shell: 'zsh', cwd: m.cwd, dropped };
         if (m.agent) {
           const a = AGENTS().find((x) => x.id === m.agent) || { name: m.agent };
           out.agentSession = m.resumeSession || 'native-' + id;
@@ -224,18 +254,27 @@
         const root = rootOf(m);
         const open = {};
         for (const [id, ss] of Object.entries(H.sessions)) if (ss.record && ss.cwd === root) open[ss.record] = Number(id);
-        return { on: on(), root, folder: root, git: H.git, files: ['AGENTS.md'], context: JSON.parse(JSON.stringify(context(root))), open,
+        return { on: on(), root, folder: root, git: H.noAnswer ? null : H.git, noAnswer: !!H.noAnswer, files: ['AGENTS.md'], context: JSON.parse(JSON.stringify(context(root))), open,
+          unreadable: !!H.unreadable, limits: { note: 16384, task: 500 },
           sections: SECTIONS.map(([id, title]) => ({ id, title, hint: `About: ${title.toLowerCase()}.` })) };
       }
       case 'continuity.save': {
         const c = context(m.root);
+        let stale = false;
         if (m.enabled !== undefined) c.enabled = m.enabled;
         if (m.notes) Object.assign(c.notes, m.notes);
-        if (m.tasks) c.tasks = m.tasks.filter((t) => t.text.trim());
-        return { context: JSON.parse(JSON.stringify(c)) };
+        // A list older than the one kept is not written over it.
+        if (m.tasks) { if (m.rev !== undefined && m.rev !== c.taskRev) stale = true; else { c.tasks = m.tasks.filter((t) => t.text.trim()); c.taskRev++; } }
+        return { context: JSON.parse(JSON.stringify(c)), stale, saved: !H.diskFull };
       }
       case 'continuity.clear': { const off = !context(m.root).enabled; delete H.contexts[m.root]; if (off) context(m.root).enabled = false; return { context: context(m.root) }; }
-      case 'continuity.clearAll': H.contexts = {}; return null;
+      case 'continuity.clearAll': {
+        // A project that was switched off stays switched off.
+        const off = Object.values(H.contexts).filter((c) => !c.enabled).map((c) => c.root);
+        H.contexts = {};
+        for (const root of off) context(root).enabled = false;
+        return null;
+      }
       case 'continuity.export': return { path: `/Users/you/Documents/${context(m.root).name} context.md` };
       case 'handoff.state': return { state: sessionState(m.from) };
       case 'handoff.prepare': {
@@ -258,37 +297,48 @@
           if (rec && rec.asked.length) lines.push('The person\'s last messages to it:', ...rec.asked.slice(-3).map((x) => `> ${x}`));
           sections.push({ id: 'session', title: 'The earlier session', kind: 'reported', on: true, text: clean(lines.join('\n')) });
         }
-        sections.push({ id: 'next', title: 'What to do next', kind: 'yours', on: true, text: rec && rec.asked.length ? 'Continue the task described above.' : 'Tell me in a few lines what you found, then wait for my next message.' });
+        sections.push({ id: 'next', title: 'What to do next', kind: 'ask', on: true, text: rec && rec.asked.length ? 'Continue the task described above.' : 'Tell me in a few lines what you found, then wait for my next message.' });
         const token = 'tok' + (H.nextID++);
-        H.handoffs[token] = { root, from: m.from, intro: m.fromName ? `You are taking over work in this folder from ${m.fromName}. Okkutsu Terminal put this note together.` : 'Here is the background of the project in this folder.',
+        H.handoffs[token] = { root, from: m.from, to: m.to, intro: m.fromName ? `You are taking over work in this folder from ${m.fromName}. Okkutsu Terminal put this note together.` : 'Here is the background of the project in this folder.',
           closing: 'Before you change anything, look at the repository yourself.', sections };
         const d = H.handoffs[token];
         return { token, intro: d.intro, closing: d.closing, removed, folder: root, sections: JSON.parse(JSON.stringify(sections)), git: H.git,
-          state: m.from === undefined ? 'none' : sessionState(m.from), kept, limit: H.limit || 48000 };
+          noAnswer: false, state: m.from === undefined ? 'none' : sessionState(m.from), kept, limit: H.limit || 48000, partLimit: H.limit || 48000 };
       }
       case 'handoff.compose': {
         const d = H.handoffs[m.token];
         if (!d) throw new Error('This handoff is no longer open.');
+        if (d.taken) throw new Error('This handoff is no longer open.');
         for (const e of m.sections || []) { const x = d.sections.find((y) => y.id === e.id); if (x) { x.on = e.on; x.text = e.text; } }
         d.text = compose(d);
         const moved = H.moved; H.moved = [];
-        return { text: d.text, length: d.text.length, tooLong: d.text.length > (H.limit || 48000), secrets: (d.text.match(secret) || []).length, moved,
-          state: d.from === undefined ? 'none' : sessionState(d.from) };
+        const state = d.from === undefined ? 'none' : sessionState(d.from);
+        const tooLong = d.text.length > (H.limit || 48000);
+        d.ready = !tooLong && state !== 'working' && state !== 'needs';
+        // The text stays here: the interface is told about it, not given it back. `composeDelay`
+        // gives a test time to change the sheet while the answer is on its way.
+        const out = { length: d.text.length, tooLong, secrets: (d.text.match(secret) || []).length,
+          secretsIn: d.sections.filter((x) => x.on && secret.test(x.text) | (secret.lastIndex = 0)).map((x) => x.title), moved, recheck: !H.noRecheck, state };
+        return H.composeDelay ? new Promise((ok) => setTimeout(() => ok(out), H.composeDelay)) : out;
       }
       case 'handoff.done': {
         const d = H.handoffs[m.token];
         if (!d) throw new Error('This handoff is no longer open.');
         delete H.handoffs[m.token];
+        const ok = ['delivered', 'started', 'unconfirmed', 'unseen'].includes(m.result);
         const changed = H.changedDuring || [];
-        const check = changed.length ? `These changed during the switch: ${changed.join(', ')}.` : 'The working folder was the same after the switch as before it.';
+        const check = changed.length ? `These changed after you approved the handoff: ${changed.join(', ')}. The new agent may have changed them itself.`
+          : 'The working folder was the same after the switch as when you approved it.';
         if (on() && context(d.root).enabled) {
           const c = context(d.root);
+          // A try that did not go through leaves no session behind in the record.
+          if (!ok && m.session !== undefined) { const key = (H.sessions[m.session] || {}).record; c.sessions = c.sessions.filter((x) => x.key !== key); }
           const rec = d.from !== undefined ? c.sessions.find((x) => x.key === (H.sessions[d.from] || {}).record) : null;
-          if (rec && m.ok) rec.handedTo = m.to;
+          if (rec && ok) rec.handedTo = m.to;
           c.handoffs.push({ at: new Date().toISOString(), from: m.fromName || undefined, to: m.to, provider: m.provider, billing: m.billing, mode: m.mode, text: d.text,
-            outcome: m.ok ? 'delivered' : (m.error || 'not delivered'), check });
+            outcome: ok ? m.result : (m.error || 'not handed over'), check });
         }
-        return { changed, check, compared: true };
+        return H.doneNever ? new Promise(() => {}) : { changed, check, compared: true, saved: true };
       }
       case 'stage.cover': return { snapshot: null };
       case 'notifications.authorize': return { granted: false };

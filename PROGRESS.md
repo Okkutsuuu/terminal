@@ -19,13 +19,15 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 | Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world, microphone refused. YouTube pause, mute, suspension verified signed out. Not verified: signed-in YouTube, Instagram, floating over full-screen apps |
 | Settings | Verified: all eight sections open and the dark appearance applies. Built, not checked automatically: shortcut rebinding, privacy actions |
 | Agents | Claude Code, Codex, Grok Build and OpenCode are recognised when installed. Grok Build was added in v0.1.1 |
+| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), and Continuity with the safe switch (CONTINUITY.md). Verified in CI on macOS with a stand-in agent. Not yet verified with real agents on the development Mac |
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image, from the lock file. Ad-hoc signed; not notarized |
 
 ## Next
 
-1. v0.2 Unification, in this order: agent adapters and the Switch selector; Unified Mode over ACP;
-   Continuity and safe switching; Vision; Stage improvements; the acceptance run on a real Mac.
+1. v0.2 Unification, what is left, in this order: Vision; Stage improvements; the documents for
+   v0.2 (ARCHITECTURE.md, TESTING.md, CHANGELOG.md, RELEASE-READINESS.md); the acceptance run on
+   a real Mac with Grok Build and Claude Code.
 2. Then v0.2.1 Orbital Motion and v0.3 Orchestration.
 3. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
@@ -41,3 +43,9 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 - Agent TUIs write their own config. Okkutsu never edits agent configuration in v0.1 (D-017).
 - Results under `app/results/` and `spikes/host/results/` contain personal paths; they are
   git-ignored.
+- The secret filter's rules are run by Apple's pattern engine, which is not the one a browser
+  or Node has. A rule it cannot read finds nothing, silently: `ContinuityTests` checks that
+  every rule compiles and that the longest sendable text is filtered whole. Change a rule only
+  with that test in CI.
+- Anything that reads a repository goes through `Git.read`. Do not add a git call beside it:
+  the safeguards (D-033) live there.

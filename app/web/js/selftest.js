@@ -559,6 +559,11 @@ export async function run(ctx) {
     const note = document.querySelector('.context-panel textarea.notes');
     if (note) { note.value = 'A retry library.'; note.dispatchEvent(new Event('input', { bubbles: true })); }
     check('context_note_kept_as_typed', await poll(async () => (await get()).context.notes.objectives === 'A retry library.', 5000));
+    // A note that holds something shaped like a key and a mail address, both made up here from
+    // pieces. The app's own filter has to take them out of the handoff.
+    const madeUpKey = ['sk', 'ant', 'a1B2'.repeat(8)].join('-');
+    const madeUpMail = ['someone', 'example.org'].join('@');
+    await native('continuity.save', { root: first.root, notes: { decisions: `The demo key is ${madeUpKey} and questions go to ${madeUpMail}. See icon@2x.png.` } });
     clickText('.context-panel nav button', 'Tasks');
     check('context_panel_lists_the_plan', await until(() => document.querySelectorAll('.context-panel .trow').length === 3, 3000), document.querySelectorAll('.context-panel .trow').length);
     await snap('context');
@@ -592,7 +597,16 @@ export async function run(ctx) {
     check('handoff_holds_the_note_the_plan_and_the_earlier_session', partText('objectives') === 'A retry library.' && /Run the tests/.test(partText('tasks'))
       && /> plan/.test(partText('session')) && /Plan finished\./.test(partText('session')), [partText('objectives'), partText('tasks'), partText('session')]);
     check('handoff_says_who_gets_it_and_who_pays', /Goes to/.test(sheetText()) && /Billing/.test(sheetText()) && /Fake Agent\. Its session stays open/.test(sheetText()));
+    check('handoff_takes_out_what_looks_like_a_secret', partText('decisions') === 'The demo key is [removed] and questions go to [address removed]. See icon@2x.png.'
+      && /took out 2 things that looked like a secret/.test(sheetText()), partText('decisions'));
+    check('handoff_send_button_does_not_hold_the_focus', document.activeElement !== sheetGo(), document.activeElement && document.activeElement.className);
     check('handoff_nothing_started_before_approval', sessions.size === before, sessions.size);
+    // Only a handoff the person approved can start an agent with a first message or be sent
+    // as one: a token nobody approved is refused, and this one is not approved yet.
+    const sheetToken = (await native('handoff.prepare', { cwd: repo.path, to: 'fake' })).token;
+    const unapproved = await native('spawn', { cwd: repo.path, cols: 80, rows: 24, agent: 'fake', handoff: sheetToken }).then(() => 'started', (e) => String(e && e.message ? e.message : e));
+    const madeUp = await native('unified.prompt', { id: U.id, handoff: 'made-up-token' }).catch(() => null);
+    check('handoff_text_needs_the_persons_approval', /no longer open/.test(unapproved) && !!madeUp && madeUp.ok === false && madeUp.sent === false && sessions.size === before, [unapproved, madeUp]);
     await snap('handoff');
     const nextArea = document.querySelector('.handoff .part[data-id="next"] textarea');
     if (nextArea) { nextArea.value = 'Run the tests, then stop.'; nextArea.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -606,8 +620,10 @@ export async function run(ctx) {
     const rec = await poll(async () => { const g = await get(); return g.context.handoffs.length === 1 ? g : null; });
     const hand = rec ? rec.context.handoffs[0] : null;
     check('handoff_recorded_as_delivered', !!hand && hand.outcome === 'delivered' && hand.from === 'Fake Agent' && hand.to === 'Fake Agent' && /same after the switch/.test(hand.check), hand && [hand.outcome, hand.check]);
-    check('handoff_text_is_what_was_approved', !!hand && hand.text.includes('Run the tests, then stop.') && !hand.text.includes('## Tasks')
-      && hand.text.includes('## The repository now\nBranch: okk-main') && hand.text.includes('## What this project is for\nA retry library.'), hand && hand.text.slice(0, 600));
+    check('handoff_text_is_what_was_approved', !!hand && hand.text.includes('## What to do next (from the person)\nRun the tests, then stop.') && !hand.text.includes('## Tasks')
+      && hand.text.includes('## The repository now (read from the folder by Okkutsu Terminal)\nBranch: okk-main')
+      && hand.text.includes('## What this project is for (written by the person)\nA retry library.'), hand && hand.text.slice(0, 900));
+    check('handoff_text_holds_no_secret', !!hand && !hand.text.includes(madeUpKey) && !hand.text.includes(madeUpMail) && hand.text.includes('[removed]'), hand && hand.text.slice(0, 900));
     check('handoff_delivered_whole', !!hand && await until(() => said(V).includes(`Received ${hand.text.length} characters.`), 8000), said(V));
     check('handoff_marks_the_earlier_session', !!rec && rec.context.sessions.some((x) => x.handedTo === 'Fake Agent'), rec && rec.context.sessions.map((x) => x.handedTo));
     check('handoff_is_not_kept_as_something_asked', await poll(async () => { const g = await get(); const x = g.context.sessions[g.context.sessions.length - 1]; return !!x && x.said.startsWith('Received') && x.asked.length === 0; }, 5000));
@@ -621,8 +637,10 @@ export async function run(ctx) {
     check('handoff_failed_start_is_said', await until(() => /did not go through/.test(sheetText()), 25000), sheetText().slice(-400));
     check('handoff_failed_start_leaves_the_workspace', ws().ids.join() === tabs && focused() === V, ws().ids);
     await snap('handoff-failed');
-    const failed = await poll(async () => { const g = await get(); return g.context.handoffs.length === 2 ? g.context.handoffs[1] : null; });
-    check('handoff_failure_recorded', !!failed && failed.outcome !== 'delivered', failed && failed.outcome);
+    const afterFail = await poll(async () => { const g = await get(); return g.context.handoffs.length === 2 ? g : null; });
+    const failed = afterFail ? afterFail.context.handoffs[1] : null;
+    check('handoff_failure_recorded', !!failed && !['delivered', 'started', 'unconfirmed', 'unseen'].includes(failed.outcome), failed && failed.outcome);
+    check('handoff_failed_try_leaves_no_session_record', !!afterFail && afterFail.context.sessions.length === rec.context.sessions.length, afterFail && afterFail.context.sessions.length);
     clickText('.handoff .sw-foot .pill.primary', 'Try again');
     check('handoff_try_again_reads_the_project_again', await until(() => document.querySelector('.handoff .part') && sheetGo() && !sheetGo().disabled, 8000));
     check('handoff_what_failed_was_ended', await until(() => sessions.size === count, 6000), sessions.size);

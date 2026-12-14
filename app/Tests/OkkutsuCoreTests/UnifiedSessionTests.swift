@@ -313,6 +313,53 @@ final class UnifiedSessionTests: XCTestCase {
 
     // MARK: Ending
 
+    // MARK: Whether a message was taken
+
+    func testAMessageIsToldTakenOnceTheAgentShowsItAndOnlyOnce() throws {
+        let (s, _) = try make()
+        ready(s)
+        var told: [[Bool]] = []
+        XCTAssertTrue(s.prompt("say hello wide world") { told.append([$0, $1]) })
+        XCTAssertTrue(told.isEmpty, "written to the agent is not the same as taken by it")
+        wait("taken") { !told.isEmpty }
+        wait("turn over") { s.phase == .ready }
+        XCTAssertEqual(told, [[true, false]])
+        XCTAssertTrue(s.prompt("say again"))
+        wait("second turn over") { s.phase == .ready }
+        XCTAssertEqual(told.count, 1, "a later message does not answer for an earlier one")
+    }
+
+    func testAMessageTheAgentRefusesIsToldNotTaken() throws {
+        let (s, _) = try make()
+        ready(s)
+        var told: [[Bool]] = []
+        XCTAssertTrue(s.prompt("refuse") { told.append([$0, $1]) })
+        wait("answered") { !told.isEmpty }
+        XCTAssertEqual(told, [[false, false]])
+        wait("ready again") { s.phase == .ready }
+    }
+
+    func testAMessageRefusedBecauseTheSignInEndedSaysSo() throws {
+        let (s, _) = try make()
+        ready(s)
+        var told: [[Bool]] = []
+        XCTAssertTrue(s.prompt("signout") { told.append([$0, $1]) })
+        wait("answered") { !told.isEmpty }
+        XCTAssertEqual(told, [[false, true]], "not taken, and the reason is the sign-in")
+    }
+
+    func testAMessageIsToldNotTakenWhenTheConversationEndsFirst() throws {
+        let (s, _) = try make()
+        ready(s)
+        var told: [[Bool]] = []
+        XCTAssertTrue(s.prompt("slow") { told.append([$0, $1]) })
+        s.close()
+        XCTAssertEqual(told, [[false, false]])
+        var never: [[Bool]] = []
+        XCTAssertFalse(s.prompt("say more") { never.append([$0, $1]) }, "nothing can be sent to a closed conversation")
+        XCTAssertTrue(never.isEmpty, "and a message that was not sent is not answered for")
+    }
+
     func testAnAgentThatDiesIsReportedWithWhatItSaid() throws {
         let (s, w) = try make()
         ready(s)

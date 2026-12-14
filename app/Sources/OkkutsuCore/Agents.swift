@@ -177,8 +177,10 @@ public struct AgentCatalog: Sendable {
 
     /// The arguments that start an agent in Native Mode with the person's choice. Only what the
     /// agent's catalog entry has a flag for is passed; the rest of the choice is left out, and
-    /// `dropped` says what, so the interface never claims a choice that was not made.
-    public static func nativeArguments(for spec: AgentSpec, choice: AgentChoice) -> (args: [String], dropped: [String]) {
+    /// `dropped` says what, so the interface never claims a choice that was not made. A first
+    /// message is given back on its own (`first`): it is the agent's last argument, and it does
+    /// not go through a shell's command line (`command(executable:arguments:shell:firstMessageIn:)`).
+    public static func nativeArguments(for spec: AgentSpec, choice: AgentChoice) -> (args: [String], dropped: [String], first: String?) {
         var args = [String](), dropped = [String]()
         func fill(_ template: [String], _ value: String) -> [String] { template.map { $0.replacingOccurrences(of: "{}", with: value) } }
         var lead = [String]()
@@ -200,15 +202,28 @@ public struct AgentCatalog: Sendable {
         }
         // A resume written as a subcommand ("resume --last") comes first; a flag can sit anywhere.
         args = lead + args
+        var first: String?
         if let p = choice.prompt, !p.isEmpty {
-            if spec.native.prompt == true { args.append(p) } else { dropped.append("prompt") }
+            // A text that starts with a dash would be read by the agent as one of its options.
+            if spec.native.prompt == true, !p.hasPrefix("-"), !p.unicodeScalars.contains(where: { $0.value == 0 }) { first = p } else { dropped.append("prompt") }
         }
-        return (args, dropped)
+        return (args, dropped, first)
     }
 
-    /// The command line for the person's shell: every argument quoted.
-    public static func command(executable: String, arguments: [String]) -> String {
-        ([executable] + arguments).map(ShellEnvironment.shellQuote).joined(separator: " ")
+    /// The command line for the person's shell: every argument quoted the way that shell reads it.
+    public static func command(executable: String, arguments: [String], shell: String = "/bin/zsh") -> String {
+        ([executable] + arguments).map { ShellEnvironment.quote($0, for: shell) }.joined(separator: " ")
+    }
+
+    /// The command line that starts a program with a first message as its last argument, where
+    /// the message itself is not on the command line. It waits in the environment variable
+    /// `key`; `/bin/sh` takes it from there, removes the variable, and starts the program with
+    /// it. What the person's shell reads is fixed text and the program's own flags, so nothing
+    /// in a message can ever be read as a command, whatever shell that is (D-037).
+    public static func command(executable: String, arguments: [String], shell: String, firstMessageIn key: String) -> String {
+        // Holds no quote and no backslash: every shell reads it the same inside single quotes.
+        let script = "p=$\(key); unset \(key); exec \"$0\" \"$@\" \"$p\""
+        return (["/bin/sh", "-c", script, executable] + arguments).map { ShellEnvironment.quote($0, for: shell) }.joined(separator: " ")
     }
 }
 
@@ -222,7 +237,7 @@ public enum LoginShell {
                            environment: [String: String]? = nil, maxBytes: Int = 16 << 20) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-l", "-i", "-c", "exec /bin/sh -c " + ShellEnvironment.shellQuote(script)]
+        p.arguments = ["-l", "-i", "-c", "exec /bin/sh -c " + ShellEnvironment.quote(script, for: shell)]
         var env = environment ?? ShellEnvironment.make(sessionID: 0)
         env["OKKUTSU_SESSION_ID"] = nil
         p.environment = env
@@ -238,7 +253,7 @@ public enum LoginShell {
         DispatchQueue.global().async {
             let handle = out.fileHandleForReading
             while true {
-                let chunk = handle.availableData
+                let chunk = PipeRead.some(handle)
                 if chunk.isEmpty { break }
                 box.lock.lock()
                 box.data.append(chunk)

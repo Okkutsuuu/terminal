@@ -14,6 +14,7 @@ import { UnifiedView } from './unified.js';
 import { openSwitch, openOptions } from './switch.js';
 import { openContinuity, openHandoff } from './continuity.js';
 import { billing as billingOf } from './switchmodel.js';
+import { sameTree } from './continuitymodel.js';
 
 export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
 
@@ -378,7 +379,9 @@ function estimateGrid(tree, id) {
 /// and `effort` are what was chosen in the Switch ('' leaves the choice to the agent).
 /// `signIn` runs an agent's own sign-in command in a terminal instead. `asleep` brings a
 /// conversation back without starting its agent.
-async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, prompt = null,
+/// `handoff` is the token of a handoff the person approved: the host starts the agent with
+/// that text as its first message. The text itself never passes through here.
+async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, handoff = null,
   project = false, signIn = null, asleep = false, quiet = false, hold = false, place }) {
   let s;
   try {
@@ -392,14 +395,15 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
       const grid = estimateGrid(place(w.tree, tmp), tmp);
       const size = { cwd, cols: grid.cols, rows: grid.rows };
       const r = signIn ? await native('agent.signIn', { ...size, agent: signIn })
-        : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, prompt });
+        : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, handoff: handoff || undefined });
       s = makeSession(r.id, w.id, { agent, shell: r.shell });
       s.agentSession = r.agentSession || null;
       s.cwd = r.cwd || cwd;
       s.signIn = signIn;
       // A choice the agent has no way to take is said, not dropped in silence.
       s.dropped = r.dropped || [];
-      if (r.dropped && r.dropped.length) live.textContent = `${agentName(agent)} was started without your choice of ${r.dropped.join(' and ')}: it has no option for it.`;
+      const left = s.dropped.filter((x) => x !== 'prompt');
+      if (left.length) live.textContent = `${agentName(agent)} was started without your choice of ${left.join(' and ')}: it has no option for it.`;
     }
   } catch (e) {
     if (!quiet) notice(String(e && e.message ? e.message : e));
@@ -512,10 +516,15 @@ function openSwitcher({ prefer = null, dir = null } = {}) {
   });
 }
 
+/// Waits for a promise, but not for ever: 'timeout' after `ms`. A promise that fails gives null.
+const within = (promise, ms) => Promise.race([promise.catch(() => null), sleep(ms).then(() => 'timeout')]);
+
 /// Switching agents with a handoff, as one transaction (CONTINUITY.md). The person reads and
-/// approves the text first. The new agent is then started out of sight; the workspace changes
-/// only once it is ready and has the text. If anything fails, the workspace is as it was, and
-/// the session being left is never touched.
+/// approves the text first; the host keeps it and gives it to the new agent by its token. The
+/// new agent is started out of sight, and the workspace changes only once it has the text. If
+/// the switch fails before that, the workspace is as it was. Once the text has left, the new
+/// agent's session is never ended behind the person's back: it gets a tab, whatever happened.
+/// The session being left is never touched.
 async function handover(choice, { from = null, dir = null } = {}) {
   const w = ws();
   const a = (S.agentsAll || []).find((x) => x.id === choice.agent);
@@ -527,29 +536,41 @@ async function handover(choice, { from = null, dir = null } = {}) {
     agent: a, choice, cwd, from: src, fromName,
     onPlain: () => startAgent(choice, { dir: cwd }),
     onSignIn: () => signIn(a.id),
-    onApprove: async (token, text) => {
-      const r = await runHandover(w, choice, cwd, text, sheet);
+    onApprove: async (token) => {
+      const r = await runHandover(w, choice, cwd, token, sheet);
       const s = r.session || null;
       sheet.step('check', 'now');
-      const rec = await native('handoff.done', { token, ok: !!r.ok, error: r.error || '', to: a.name, provider: a.vendor,
-        billing: billingOf(a).word, mode: choice.mode, fromName: fromName || undefined }).catch(() => null);
+      // The record is asked for, not waited on for ever: a folder that is slow to read does
+      // not hold the new agent's tab back.
+      const rec = await within(native('handoff.done', { token, result: r.result, error: r.error || '', session: s ? s.id : undefined, to: a.name,
+        provider: a.vendor, billing: billingOf(a).word, mode: choice.mode, fromName: fromName || undefined }), 15000);
+      const checked = rec && rec !== 'timeout' ? rec : null;
       sheet.step('check', 'done');
-      if (r.ok) {
+      if (r.handed) {
         sheet.step('open', 'done');
         attachHeld(w, s);
         sheet.close();
-        const said = `${a.name} has the handoff.${fromName ? ` ${fromName} stays open in its tab.` : ''}`;
-        // Quietly when all is well. Files that changed during the switch are worth a pause.
-        if (rec && rec.changed && rec.changed.length) notice(`${said} These changed in the folder during the switch: ${rec.changed.slice(0, 4).join(', ')}.`);
-        else live.textContent = said;
+        const stay = fromName ? ` ${fromName} stays open in its tab.` : '';
+        const said = r.result === 'delivered' ? `${a.name} has the handoff.${stay}`
+          : r.result === 'started' ? `${a.name} was started with the handoff as its first message.${stay}`
+            : r.result === 'unseen' ? `${a.name} was started with the handoff, but Okkutsu has not seen its program in its terminal yet. Its tab is open: have a look.`
+              : `The handoff was sent, but ${a.name} has not answered yet. Its tab is open: have a look.`;
+        // After approval the new agent is at work, so a change may well be its own.
+        const changed = checked && checked.changed && checked.changed.length
+          ? ` These changed in the folder after you approved the handoff: ${checked.changed.slice(0, 4).join(', ')}. ${a.name} may have changed them itself.` : '';
+        // Quietly when all is well. Anything short of that is worth a pause.
+        if (changed || r.result === 'unseen' || r.result === 'unconfirmed') notice(said + changed); else live.textContent = said;
         native('switch.used', { agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '' })
           .then((u) => { if (u && u.switch) S.switch = u.switch; }, () => {});
         return;
       }
-      // What was started is ended again, unless it is a terminal that says why it stopped.
+      // Nothing was handed over. What was started is ended again, unless it is a terminal
+      // that says why it stopped.
       const terminal = !!(s && r.terminal && s.exited === null);
-      if (!sheet.alive()) {
-        if (terminal) { attachHeld(w, s, { focus: false }); notice(`${a.name} did not start. Its terminal is in a new tab.`); } else dropHeld(s);
+      if (r.result === 'stopped' || !sheet.alive()) {
+        if (terminal && r.result !== 'stopped') { attachHeld(w, s, { focus: false }); notice(`${a.name} did not start. Its terminal is in a new tab.`); } else dropHeld(s);
+        sheet.close();
+        if (r.result === 'stopped') live.textContent = 'The switch was stopped. Nothing was sent.';
         return;
       }
       sheet.fail(r, { show: terminal ? () => attachHeld(w, s) : null, drop: () => dropHeld(s) });
@@ -557,41 +578,68 @@ async function handover(choice, { from = null, dir = null } = {}) {
   });
 }
 
-/// Start the chosen agent out of sight and give it the approved text. Says how far it got.
-async function runHandover(w, choice, cwd, text, sheet) {
+/// Start the chosen agent out of sight and have the host give it the approved text. Says how
+/// it ended: `result` is 'delivered' (a conversation: the agent took the message), 'started'
+/// (its own terminal interface: started with it as its first message), 'unconfirmed' (sent,
+/// no answer yet), 'unseen' (started with it, its program not seen yet), 'stopped' (by the
+/// person, before anything was sent) or 'failed'. `handed` is true when the agent has the text.
+async function runHandover(w, choice, cwd, token, sheet) {
   const name = agentName(choice.agent);
   const start = { cwd, agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '', hold: true, quiet: true, place: placeReplace(w) };
+  const stopped = (s) => ({ result: 'stopped', session: s || null, error: 'The switch was stopped before anything was sent.' });
   sheet.step('start', 'now');
   if (choice.mode === 'unified') {
     const s = await spawn(w, start);
-    if (!s) return { ok: false, error: `${name} could not be started.` };
-    const phase = await until(() => { const p = s.view.state && s.view.state.phase; return p && p !== 'starting' ? p : null; }, 90000, sheet.alive);
+    if (!s) return { result: 'failed', error: `${name} could not be started.` };
+    const phase = await until(() => { const p = s.view.state && s.view.state.phase; return p && p !== 'starting' ? p : null; }, 90000, () => !sheet.stopped());
+    if (phase === 'cancelled') return stopped(s);
     if (phase !== 'ready') {
       const st = s.view.state || {};
-      return { ok: false, session: s, signIn: phase === 'signIn',
+      return { result: 'failed', session: s, signIn: phase === 'signIn',
         error: phase === 'signIn' ? `${name} needs you to sign in again.` : phase === 'timeout' ? `${name} did not become ready in time.`
-          : phase === 'cancelled' ? 'The switch was stopped.' : [st.problem, st.detail].filter(Boolean).join(' ') || `${name} could not start.` };
+          : [st.problem, st.detail].filter(Boolean).join(' ') || `${name} could not start.` };
     }
     sheet.step('start', 'done');
+    // The last look before the text leaves.
+    if (sheet.stopped()) return stopped(s);
     sheet.step('send', 'now');
-    const r = await native('unified.prompt', { id: s.id, text, handoff: true }).catch(() => null);
-    if (!r || !r.ok) return { ok: false, session: s, error: `${name} did not take the handoff.` };
+    sheet.sending(true);
+    // The host answers when the agent has taken the message, or refused it: not when it was written.
+    let answer = null;
+    native('unified.prompt', { id: s.id, handoff: token }).then((v) => { answer = v || { ok: false, sent: false }; }, () => { answer = { ok: false, sent: false }; });
+    const r = await until(() => answer, 120000, () => !sheet.stopped());
+    if (r === 'timeout' || r === 'cancelled') return { result: 'unconfirmed', handed: true, session: s };
+    if (!r.ok) {
+      return { result: 'failed', session: s, signIn: !!r.signIn,
+        error: r.sent === false ? `${name} could not be given the handoff.` : r.signIn ? `${name} says its sign-in is no longer valid, and did not take the handoff.` : `${name} did not take the handoff.` };
+    }
     sheet.step('send', 'done');
-    return { ok: true, session: s };
+    return { result: 'delivered', handed: true, session: s };
   }
-  // Native Mode: the agent's own command takes the text as its first message. It counts as up
-  // when its program is in front in its terminal, or reports, and is still there a moment later.
-  const s = await spawn(w, { ...start, prompt: text });
-  if (!s) return { ok: false, error: `${name} could not be started.` };
-  // Never called delivered when the agent's command had no place for the text.
-  if ((s.dropped || []).includes('prompt')) return { ok: false, session: s, terminal: true, error: `${name} has no place for a first message, so it was started without the handoff.` };
+  // Native Mode: the agent is started with the text as its first message, so the text leaves
+  // the moment it starts. It counts as up when its program is in front in its terminal, or
+  // reports, and is still there a moment later.
+  if (sheet.stopped()) return stopped(null);
+  sheet.sending(false);
+  const s = await spawn(w, { ...start, handoff: token });
+  if (!s) return { result: 'failed', error: `${name} could not be started.` };
+  // Never called handed over when the agent was started without the text.
+  if ((s.dropped || []).includes('prompt')) {
+    return { result: 'failed', session: s, terminal: true, error: `${name} was started without the handoff: a first message cannot be passed to it through your shell.` };
+  }
   const up = () => s.exited === null && !!(s.program || s.presence.reporting);
-  await until(() => (s.exited !== null ? 'ended' : up() ? 'up' : null), 12000);
-  if (up()) await sleep(1500);
-  if (!up()) return { ok: false, session: s, terminal: true, error: `${name} stopped right after it started.` };
-  sheet.step('start', 'done');
-  sheet.step('send', 'done');
-  return { ok: true, session: s };
+  const seen = await until(() => (s.exited !== null ? 'ended' : up() ? 'up' : null), 12000);
+  if (seen === 'up') {
+    await sleep(1500);
+    if (!up()) return { result: 'failed', session: s, terminal: true, error: `${name} stopped right after it started.` };
+    sheet.step('start', 'done');
+    sheet.step('send', 'done');
+    return { result: 'started', handed: true, session: s };
+  }
+  if (s.exited !== null) return { result: 'failed', session: s, error: `${name}'s terminal ended as it started.` };
+  // Its terminal is running, but its program has not been seen in front. It was started with
+  // the text, so it is not ended and not called failed: it gets its tab, and the person looks.
+  return { result: 'unseen', handed: true, session: s };
 }
 
 /// Return to an earlier agent session through the agent's own resume.
@@ -772,7 +820,8 @@ const TOGETHER = 'Two agents in one folder can overwrite each other\'s changes.'
 function busyHere(cwd, except = null) {
   if (!cwd) return null;
   for (const o of sessions.values()) {
-    if (o === except || !o.agent || o.held || o.exited !== null || o.cwd !== cwd) continue;
+    // The same folder, or one inside the other: both write to the same files.
+    if (o === except || !o.agent || o.held || o.exited !== null || !sameTree(o.cwd, cwd)) continue;
     if (o.kind === 'unified' ? o.view.state.phase === 'working' : o.presence.state === 'working') return o;
   }
   return null;

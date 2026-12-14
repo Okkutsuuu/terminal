@@ -14,6 +14,8 @@
 //   usage           reports context use
 //   future          sends update kinds and notifications this client cannot know, then replies
 //   crash           exits in the middle of the turn
+//   refuse          fails the prompt without a word, as an agent that will not take it does
+//   signout         fails the prompt because the sign-in is no longer valid
 //   anything else   replies with the number of characters it was given
 //
 // Environment: FAKE_ACP_AUTH=required makes session/new fail until `authenticate` is called;
@@ -157,6 +159,8 @@ async function prompt(id, p) {
     say(s, 'agent_message_chunk', 'Still here.', mid);
     return done();
   }
+  if (word === 'refuse') return fail(id, -32603, 'Refused on purpose');
+  if (word === 'signout') { authenticated = false; return fail(id, -32000, 'Authentication required'); }
   if (word === 'crash') {
     say(s, 'agent_message_chunk', 'About to stop.', mid);
     process.stderr.write('fake agent: stopping on purpose\n');

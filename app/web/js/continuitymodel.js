@@ -6,13 +6,14 @@ export const KIND = {
   checked: 'Read by Okkutsu just now',
   yours: 'Your notes',
   reported: 'Said by an agent. Nobody checked it',
+  ask: 'What you ask the new agent to do',
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /// One line about the repository as it is now.
-export function gitLine(git) {
-  if (!git) return 'This folder is not a git repository, or git gave no answer.';
+export function gitLine(git, noAnswer = false) {
+  if (!git) return noAnswer ? 'Git gave no answer about this folder.' : 'This folder is not a git repository.';
   const where = git.branch ? `On the branch ${git.branch}` : git.head ? `No branch checked out, at the commit ${git.head}` : 'No commit yet';
   const changes = git.count ? `${plural(git.count, 'uncommitted change', 'uncommitted changes')}${git.truncated ? ' or more' : ''}` : 'no uncommitted changes';
   return `${where}, ${changes}${git.worktree ? ', in a linked worktree' : ''}.`;
@@ -39,10 +40,32 @@ export function sendCheck(r, fromName, agreed = {}) {
   if (r.moved && r.moved.length && !agreed.moved) {
     return { ok: false, ask: 'moved', text: `Something changed in the folder while you were reading: ${r.moved.slice(0, 4).join(', ')}${r.moved.length > 4 ? ' and more' : ''}. A program may still be writing there.` };
   }
+  if (r.recheck === false && !agreed.recheck) {
+    return { ok: false, ask: 'recheck', text: 'Git gave no answer this time, so Okkutsu could not check whether the folder changed while you were reading.' };
+  }
   if (r.secrets && !agreed.secrets) {
-    return { ok: false, ask: 'secrets', text: `The text still holds ${plural(r.secrets, 'thing that looks', 'things that look')} like a secret.` };
+    const where = (r.secretsIn || []).slice(0, 3).map((t) => `“${t}”`).join(', ');
+    return { ok: false, ask: 'secrets', text: `The text still holds ${plural(r.secrets, 'thing that looks', 'things that look')} like a secret${where ? `, in ${where}` : ''}.` };
   }
   return { ok: true, text: '' };
+}
+
+/// How a handoff ended, as the project's record says it, in words for the person.
+export function outcomeLine(x) {
+  switch (x.outcome) {
+    case 'delivered': return `Delivered: ${x.to} took the message`;
+    case 'started': return `${x.to} was started with it as its first message`;
+    case 'unconfirmed': return `Sent. ${x.to} had not answered yet when Okkutsu stopped waiting`;
+    case 'unseen': return `${x.to} was started with it as its first message, but its program was not seen in its terminal in time`;
+    default: return `Not handed over: ${String(x.outcome || 'it did not go through').replace(/[.\s]+$/, '')}`;
+  }
+}
+
+/// Is one folder the other, or inside it? Two agents in such folders write to the same files.
+export function sameTree(a, b) {
+  if (!a || !b) return false;
+  const x = a.replace(/\/+$/, '') || '/', y = b.replace(/\/+$/, '') || '/';
+  return x === y || x === '/' || y === '/' || x.startsWith(y + '/') || y.startsWith(x + '/');
 }
 
 /// A task's next state when its mark is pressed.
@@ -91,7 +114,7 @@ export function steps(fromName, toName, mode) {
     ['rest', fromName ? `${fromName} is at rest` : 'No agent to wait for'],
     ['git', 'The state of the folder is recorded'],
     ['start', `Starting ${toName}`],
-    ['send', mode === 'unified' ? `Giving ${toName} the handoff` : `${toName} starts with the handoff as its first message`],
+    ['send', mode === 'unified' ? `Giving ${toName} the handoff, and waiting until it has taken it` : `${toName} starts with the handoff as its first message`],
     ['check', 'Checking the folder again'],
     ['open', `Opening ${toName}'s tab`],
   ];

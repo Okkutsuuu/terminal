@@ -123,19 +123,55 @@ between them is the most important boundary in the product.
 - Before anything goes to another provider's agent, the person is shown where it goes, how that
   agent is billed, and the exact text. Nothing is started and nothing is sent before they press
   the button. What was sent is kept, word for word, in the project's record.
+- The approved text is kept by the host and named by a token. `spawn` and `unified.prompt` take
+  the token, never a handoff's text; the host gives the text once, to the agent it was prepared
+  for, and only when the approval made it ready. The interface cannot have an agent started
+  with words of its own.
 - Secrets are excluded by default: text shaped like a key, token, password, credential in a
-  URL or e-mail address is removed before a message or reply is stored and before a draft is
-  shown, and looked for again before sending. The filter is a safety net; the reading is the
-  control.
+  URL or e-mail address is removed before a message, reply or plan is stored and before a draft
+  is shown, and looked for again before sending. Text is filtered before it is shortened. The
+  filter is a safety net; the reading is the control.
 - A handoff reaches an agent only as a first message through what the agent supports. It is
-  never typed into a terminal. Control characters are stripped from it.
-- A handoff does not leave from an agent that is working or waiting for an answer. A switch
-  ends only the session it started itself, and only when that session failed.
-- Git is run read-only: no lock, no index write, no hooks, no file-watching helper, no prompt,
-  with time and size limits (D-033). No `reset`, `stash`, `checkout` or `clean` exists anywhere
-  in Okkutsu.
+  never typed into a terminal, and never written into a command line a shell reads: in Native
+  Mode it travels in the new session's environment and is handed to the agent as one argument
+  (D-037). Control characters and characters that are read but not seen are stripped from it.
+- What a handoff holds from the folder or from an agent is data: every part says where it
+  comes from, names are written on one line, odd file names in quotes, and what an agent said
+  is quoted. None of it can pass for a part of its own or for the person's words.
+- A handoff does not leave from an agent that is working or waiting for an answer. What an
+  agent reports about itself can hold a handoff back; it can never cause one. A switch ends
+  only the session it started itself, and only before the text has left; afterwards that
+  session is kept, because it holds the person's information.
+- "Delivered" is only said when the agent showed it took the message. An agent started in its
+  own terminal is said to be "started", which is all Okkutsu can see.
+
+#### Reading a repository
+
+A repository is content from somewhere else: cloning one and opening its folder must not run
+its code. Git is run read-only and with nothing the repository chose (D-033):
+
+- no lock and no index write (`GIT_OPTIONAL_LOCKS=0`), no prompt, time and size limits;
+- no hooks, no file-watching helper (`core.fsmonitor`, `core.hooksPath`);
+- no filter program that only the repository names (it is switched off for the call, and the
+  reading says so); the person's own, set for all their repositories, stay;
+- no store that merely lies in a folder (`safe.bareRepository=explicit`), and no top folder
+  that does not hold the folder asked about (`core.worktree`);
+- no network and no helper for one (`GIT_ALLOW_PROTOCOL=none`, `GIT_NO_LAZY_FETCH=1`);
+- submodules and untracked folders are not walked into.
+
+No `reset`, `stash`, `checkout` or `clean` exists anywhere in Okkutsu. When git gives no
+answer, nothing is assumed: no project is shown, offered or recorded under a guess.
+
+#### The record on disk
+
+- One file per project, readable by the person's account only from the moment it exists,
+  replaced whole, never written through a link. Its name is a hash, not the project's name.
+- Every text and list in it has a limit, applied on every read as well as every write, so a
+  file made by something else cannot make Okkutsu hold or send more than its limits.
+- A file that cannot be read is moved aside and reported, never written over.
 - The person can read, edit, export, clear and switch off project context, per project and for
-  all projects. Off means nothing more is written.
+  all projects. Off means nothing more is written, and forgetting everything keeps the off
+  switches.
 - The repository never contains credentials, tokens, personal paths or private machine details.
 
 ## Known risks to watch
@@ -153,9 +189,13 @@ between them is the most important boundary in the product.
 | A different program installed under an agent's name (`claude`, `codex`, `grok`) is shown as that agent | Detection is by name on the login `PATH` in v0.1.1; v0.2 asks each program for its version before offering it |
 | The Stage can open `http://` pages and addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Revisit with v0.2's Stage work |
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
-| In Native Mode a handoff is a command-line argument, visible in the process list to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
+| In Native Mode a handoff is the agent's command-line argument (and, until the agent starts, in the session's environment), visible to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
+| A login shell Okkutsu does not know how to write a command line for | Only zsh, bash, sh, dash, ksh and fish get a first message; with any other, a Native Mode handoff is not offered (D-037) |
+| An agent treats `@path` inside a first message as "attach this file" | Not yet checked on a Mac for Claude Code, Codex and Grok Build. The text names files only as git prints them and says file names are data; the agent runs as the person and could read the file anyway. To verify in the v0.2 acceptance run |
+| A git older than 2.31 does not take settings from the environment, so a repository's filter program would run | The reader checks that git took the settings and reads nothing if it did not |
 | The secret filter misses a secret of an unknown shape | The person reads the whole text before it is sent, and can edit or switch off any part |
-| An agent's reply or plan carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent, nobody checked it" on the sheet and in the text, can be switched off, and the closing tells the new agent to trust the repository over the note |
+| An agent's reply or plan, or a file's name, carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent earlier; nobody checked it" on the sheet and in the sent text, are quoted or written on one line so they cannot pass for a part of their own, can be switched off, and the opening and closing tell the new agent that they are data and to trust the repository over the note. This lowers the risk; it cannot remove it |
+| Agents run as the person, with the person's files and network | Okkutsu does not sandbox an agent: that is the agent's own job and its provider's. Okkutsu never answers an agent's permission request (D-029) |
 | A file git ignores changes during a switch and is not noticed | Said in CONTINUITY.md; the comparison covers what git reports as changed |
 
 ## Checked on every self-test run

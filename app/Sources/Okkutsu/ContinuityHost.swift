@@ -31,16 +31,26 @@ final class ContinuityHost {
     private var starting = Set<Int>()
     private var waiting: [Int: [(inout ProjectContext, Int) -> Void]] = [:]
     private var endedEarly = Set<Int>()
-    /// Conversations whose next message is a handoff, which is not kept as something "asked".
-    private var handoffNext = Set<Int>()
+    /// A conversation → the handoff text it was just given, which is not kept as something "asked".
+    private var handoffNext: [Int: String] = [:]
 
     private struct Prepared {
         let root: String
         let folder: String
         let from: Int?
+        /// Catalog id of the agent the handoff was prepared for. It goes to no other.
+        let to: String
         var before: [String]
+        /// The folder could be read when the text was last put together.
+        var compared: Bool
         var draft: HandoffDraft
+        /// Each part as Okkutsu built it, to tell when the person changed one.
+        let original: [String: String]
+        /// Exactly what the person approved. Only this is ever handed to an agent.
         var text = ""
+        /// Put together, within the limit, with the agent being left at rest.
+        var ready = false
+        var taken = false
     }
     private var prepared: [String: Prepared] = [:]
     private var order: [String] = []
@@ -58,6 +68,9 @@ final class ContinuityHost {
 
     private struct Reading {
         var state: GitState?
+        /// False when git was asked and gave no answer: then the project's top folder is not
+        /// known, and `root` is only the folder that was asked about.
+        var answered: Bool
         var root: String
         var files: [String]
         var print: [String]
@@ -67,18 +80,29 @@ final class ContinuityHost {
     private func read(_ folder: String, _ then: @escaping (Reading) -> Void) {
         let path = searchPath
         queue.async {
-            let state = self.program(path).flatMap { Git.state(git: $0, folder: folder) }
-            let root = state?.root ?? folder
+            // With no git on this Mac there is nothing to ask: the folder is the project.
+            var r = Git.Reading(state: nil, answered: true)
+            if let git = self.program(path) { r = Git.read(git: git, folder: folder, path: path) }
+            let root = r.state?.root ?? folder
             let files = ContinuityHost.instructionFiles.filter { FileManager.default.fileExists(atPath: root + "/" + $0) }
-            let reading = Reading(state: state, root: root, files: files, print: state?.fingerprint() ?? [])
+            let reading = Reading(state: r.state, answered: r.answered, root: root, files: files, print: r.state?.fingerprint() ?? [])
             DispatchQueue.main.async { then(reading) }
         }
     }
 
-    private func rootOf(_ folder: String, _ then: @escaping (String) -> Void) {
+    /// The project a folder belongs to: its repository's top folder, or the folder itself when
+    /// it is in no repository. Nil when git gave no answer: nothing is recorded under a guess.
+    private func rootOf(_ folder: String, _ then: @escaping (String?) -> Void) {
         let path = searchPath
         queue.async {
-            let root = self.program(path).flatMap { Git.root(git: $0, folder: folder) } ?? folder
+            var root: String? = folder
+            if let git = self.program(path) {
+                switch Git.top(git: git, folder: folder, path: path) {
+                case .found(let r): root = r
+                case .none: root = folder
+                case .noAnswer: root = nil
+                }
+            }
             DispatchQueue.main.async { then(root) }
         }
     }
@@ -100,6 +124,11 @@ final class ContinuityHost {
         starting.insert(id)
         rootOf(folder) { [weak self] root in
             guard let self, self.starting.remove(id) != nil else { return }
+            guard let root else {
+                self.waiting[id] = nil
+                self.endedEarly.remove(id)
+                return
+            }
             var key = UUID().uuidString
             self.store.record(root) { c in
                 if let sid = agentSession, let at = c.sessions.lastIndex(where: { $0.agent == agent && $0.agentSession == sid }) {
@@ -133,34 +162,57 @@ final class ContinuityHost {
     }
 
     /// A turn of a Unified conversation ended. What was asked and answered is kept with
-    /// anything that looks like a secret taken out.
+    /// anything that looks like a secret taken out: filtered first, shortened second.
     func turn(_ id: Int, agentName: String, _ t: UnifiedSession.Turn) {
-        let isHandoff = handoffNext.remove(id) != nil
+        let isHandoff = handoffNext.removeValue(forKey: id) == t.asked
         let home = self.home
+        let asked = t.asked.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keptAsked = asked.isEmpty || isHandoff ? "" : Redactor.bounded(asked, max: ProjectContext.maxWords, home: home)
+        let keptSaid = Redactor.bounded(t.said, max: ProjectContext.maxWords, home: home)
+        let plan = t.plan.map { (Redactor.bounded($0.0, max: ProjectContext.maxTask, home: home), $0.1) }
+        let files = t.files.filter { $0.utf8.count <= ProjectContext.maxPath }
         change(id) { c, at in
-            let asked = t.asked.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !asked.isEmpty, !isHandoff {
-                c.sessions[at].asked.append(Redactor.redact(String(asked.prefix(ProjectContext.maxWords)), home: home).text)
+            if !keptAsked.isEmpty {
+                c.sessions[at].asked.append(keptAsked)
                 let extra = c.sessions[at].asked.count - ProjectContext.maxAsked
                 if extra > 0 { c.sessions[at].asked.removeFirst(extra) }
             }
-            if !t.said.isEmpty { c.sessions[at].said = Redactor.redact(String(t.said.prefix(ProjectContext.maxWords)), home: home).text }
-            for f in t.files where !c.sessions[at].files.contains(f) { c.sessions[at].files.append(f) }
+            if !keptSaid.isEmpty { c.sessions[at].said = keptSaid }
+            for f in files where !c.sessions[at].files.contains(f) { c.sessions[at].files.append(f) }
             let more = c.sessions[at].files.count - ProjectContext.maxFiles
             if more > 0 { c.sessions[at].files.removeFirst(more) }
-            if !t.plan.isEmpty { c.setPlan(t.plan, by: agentName) }
+            if !plan.isEmpty { c.setPlan(plan, by: agentName) }
         }
     }
 
-    /// The next message to this conversation is a handoff.
-    func handoffComes(_ id: Int) { handoffNext.insert(id) }
+    /// This conversation was just given a handoff: that message is not something the person "asked".
+    func handoffComes(_ id: Int, _ text: String) { handoffNext[id] = text }
+
+    /// The text the person approved for a handoff, for the agent it was prepared for, once.
+    /// Nothing else is ever handed to an agent as a handoff: not a text the interface names.
+    func take(_ token: String, agent: String) -> String? {
+        guard var p = prepared[token], p.ready, !p.taken, p.to == agent, !p.text.isEmpty else { return nil }
+        p.taken = true
+        prepared[token] = p
+        return p.text
+    }
+
+    /// Takes a session out of the project's record: one started for a handoff that did not go through.
+    private func forget(_ id: Int) {
+        starting.remove(id)
+        waiting[id] = nil
+        endedEarly.remove(id)
+        handoffNext[id] = nil
+        guard let l = live.removeValue(forKey: id) else { return }
+        store.update(l.root) { c in c.sessions.removeAll { $0.key == l.key } }
+    }
 
     func sessionEnded(_ id: Int) {
         change(id) { c, at in c.sessions[at].ended = Date() }
         // A session that ends before its record exists is taken off the list once it does.
         if starting.contains(id) { endedEarly.insert(id) }
         live[id] = nil
-        handoffNext.remove(id)
+        handoffNext[id] = nil
     }
 
     // MARK: Messages from the interface
@@ -175,14 +227,22 @@ final class ContinuityHost {
             }
         case "continuity.save":
             guard let root = b["root"] as? String, root.hasPrefix("/") else { reply(nil, "bad"); return }
+            let keeping = on
+            var stale = false
             let c = store.update(root) { c in
                 if let on = b["enabled"] as? Bool { c.enabled = on }
+                // With project context switched off, the switch is the only thing that is kept.
+                guard keeping else { return }
                 if let notes = b["notes"] as? [String: String] { for (k, v) in notes { c.notes[k] = v } }
                 if let tasks = b["tasks"] as? [[String: Any]] {
+                    // The list the person changed is older than the one kept (an agent's plan
+                    // arrived meanwhile): it is not written over the newer one.
+                    if let rev = b["rev"] as? Int, rev != c.taskRev { stale = true; return }
                     c.tasks = tasks.map { ProjectContext.TaskItem(text: $0["text"] as? String ?? "", state: $0["state"] as? String ?? "pending", by: $0["by"] as? String ?? "you") }
+                    c.taskRev += 1
                 }
             }
-            reply(["context": contextJSON(c)], nil)
+            reply(["context": contextJSON(c), "stale": stale, "saved": !store.writeFailed], nil)
         case "continuity.clear":
             guard let root = b["root"] as? String, root.hasPrefix("/") else { reply(nil, "bad"); return }
             store.clear(root)
@@ -209,10 +269,13 @@ final class ContinuityHost {
     }
 
     private func describe(_ r: Reading, folder: String) -> [String: Any] {
-        let c = store.context(r.root)
+        // When git gave no answer the project is not known: nothing of one is shown or changed.
+        let c = r.answered ? store.context(r.root) : ProjectContext(root: r.root)
         var open = [String: Int]()
         for (id, l) in live where l.root == r.root { open[l.key] = id }
-        return ["on": on, "root": r.root, "folder": folder, "git": gitJSON(r.state), "files": r.files, "context": contextJSON(c), "open": open,
+        return ["on": on, "root": r.root, "folder": folder, "git": gitJSON(r.state), "noAnswer": !r.answered, "files": r.files,
+                "context": contextJSON(c), "open": open, "unreadable": store.unreadable.contains(r.root),
+                "limits": ["note": ProjectContext.maxNote, "task": ProjectContext.maxTask],
                 "sections": ProjectContext.sections.map { ["id": $0.id, "title": $0.title, "hint": $0.hint] }]
     }
 
@@ -221,8 +284,8 @@ final class ContinuityHost {
         let out: [String: Any] = [
             "branch": g.branch.map { $0 as Any } ?? NSNull(), "head": g.head.map { String($0.prefix(12)) as Any } ?? NSNull(),
             "upstream": g.upstream.map { $0 as Any } ?? NSNull(), "ahead": g.ahead, "behind": g.behind, "worktree": g.linkedWorktree,
-            "count": g.changes.count, "truncated": g.truncated,
-            "changes": g.changes.prefix(200).map { ["path": $0.path, "code": $0.code] },
+            "count": g.changes.count, "truncated": g.truncated, "filtersOff": g.filtersOff,
+            "changes": g.changes.prefix(200).map { ["path": GitState.display($0.path), "code": $0.code] },
         ]
         return out
     }
@@ -243,7 +306,7 @@ final class ContinuityHost {
             if let from = x.from { o["from"] = from }
             return o
         }
-        return ["root": c.root, "name": c.name, "enabled": c.enabled, "notes": c.notes,
+        return ["root": c.root, "name": c.name, "enabled": c.enabled, "notes": c.notes, "taskRev": c.taskRev,
                 "tasks": c.tasks.map { ["text": $0.text, "state": $0.state, "by": $0.by] }, "sessions": sessions, "handoffs": handoffs]
     }
 
@@ -272,52 +335,89 @@ final class ContinuityHost {
     /// Reads the project and puts a draft together. Nothing is sent, and nothing is started.
     private func prepare(_ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
         let from = b["from"] as? Int
+        let to = b["to"] as? String ?? ""
         let folder = from.flatMap { sessionFolder?($0) } ?? SessionHost.folder(b["cwd"] as? String)
         read(folder) { [weak self] r in
             guard let self else { return }
-            let stored = self.on ? self.store.load(r.root) : nil
+            // No answer from git: the project is not known, so nothing kept is offered.
+            let stored = self.on && r.answered ? self.store.load(r.root) : nil
             var source: HandoffDraft.Source?
             if let from, let name = b["fromName"] as? String {
-                source = HandoffDraft.Source(agentName: name, mode: b["fromMode"] as? String ?? "native")
+                source = HandoffDraft.Source(agentName: String(name.prefix(80)), mode: b["fromMode"] as? String ?? "native")
                 if let l = self.live[from], let s = stored?.sessions.first(where: { $0.key == l.key }), stored?.enabled == true {
                     source = HandoffDraft.Source(agentName: s.agentName, mode: s.mode, model: s.model, hasSessionID: s.agentSession != nil,
-                                   asked: s.asked, said: s.said, files: s.files)
+                                                 asked: s.asked, said: s.said, files: s.files)
                 }
             }
-            let draft = HandoffDraft.build(context: stored, git: r.state, folder: folder, source: source, instructionFiles: r.files, home: self.home)
-            let token = UUID().uuidString
-            self.prepared[token] = Prepared(root: r.root, folder: folder, from: from, before: r.print, draft: draft)
-            self.order.append(token)
-            while self.order.count > 4 { self.prepared[self.order.removeFirst()] = nil }
-            reply(["token": token, "intro": draft.intro, "closing": draft.closing, "removed": draft.removed, "folder": folder,
-                   "sections": draft.sections.map { ["id": $0.id, "title": $0.title, "kind": $0.kind, "text": $0.text, "on": $0.on] },
-                   "git": self.gitJSON(r.state), "state": from.flatMap { self.sessionState?($0) } ?? "none",
-                   "kept": stored?.enabled == true, "limit": ProjectContext.maxHandoffText], nil)
+            let home = self.home
+            let kept = self.on && r.answered && (stored?.enabled ?? true)
+            // The filter reads every part: off the main thread.
+            self.queue.async {
+                let draft = HandoffDraft.build(context: stored, git: r.state, answered: r.answered, folder: folder, source: source,
+                                               instructionFiles: r.files, home: home)
+                DispatchQueue.main.async {
+                    let token = UUID().uuidString
+                    var original = [String: String]()
+                    for s in draft.sections { original[s.id] = s.text }
+                    self.prepared[token] = Prepared(root: r.root, folder: folder, from: from, to: to, before: r.print, compared: r.state != nil,
+                                                    draft: draft, original: original)
+                    self.order.append(token)
+                    while self.order.count > 4 { self.prepared[self.order.removeFirst()] = nil }
+                    reply(["token": token, "intro": draft.intro, "closing": draft.closing, "removed": draft.removed, "folder": folder,
+                           "sections": draft.sections.map { ["id": $0.id, "title": $0.title, "kind": $0.kind, "text": $0.text, "on": $0.on] },
+                           "git": self.gitJSON(r.state), "noAnswer": !r.answered, "state": from.flatMap { self.sessionState?($0) } ?? "none",
+                           "kept": kept, "limit": ProjectContext.maxHandoffText, "partLimit": ProjectContext.maxHandoffText], nil)
+                }
+            }
         }
     }
 
     /// Puts together the text as the person left it, and looks at the folder again: files that
-    /// changed while they were reading mean something is still writing there.
+    /// changed while they were reading mean something is still writing there. The text is kept
+    /// here; the interface is told about it, and later names it only by its token.
     private func compose(_ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
-        guard let token = b["token"] as? String, var p = prepared[token] else { reply(nil, "This handoff is no longer open."); return }
+        guard let token = b["token"] as? String, var p = prepared[token], !p.taken else { reply(nil, "This handoff is no longer open."); return }
         for edit in b["sections"] as? [[String: Any]] ?? [] {
             guard let id = edit["id"] as? String, let at = p.draft.sections.firstIndex(where: { $0.id == id }) else { continue }
             if let on = edit["on"] as? Bool { p.draft.sections[at].on = on }
-            if let text = edit["text"] as? String { p.draft.sections[at].text = String(text.prefix(ProjectContext.maxNote)) }
+            if let text = edit["text"] as? String {
+                // No part is cut to fit. A handoff that is too long is refused whole: what is
+                // sent is never a shortened version of what was read.
+                let t = String(text.prefix(ProjectContext.maxHandoffText + 1))
+                p.draft.sections[at].text = t
+                p.draft.sections[at].edited = t != p.original[id]
+            }
         }
-        let text = p.draft.composed()
-        p.text = text
+        p.ready = false
+        p.text = ""
         prepared[token] = p
-        let before = p.before
-        read(p.folder) { [weak self] r in
-            guard let self, var p = self.prepared[token] else { reply(nil, "This handoff is no longer open."); return }
-            let moved = GitState.differences(before, r.print)
-            p.before = r.print
-            self.prepared[token] = p
-            reply(["text": text, "length": text.count, "tooLong": text.count > ProjectContext.maxHandoffText, "secrets": Redactor.count(text),
-                   "moved": Array(moved.prefix(12)), "state": p.from.flatMap { self.sessionState?($0) } ?? "none"], nil)
+        let draft = p.draft, before = p.before, folder = p.folder
+        queue.async {
+            let text = draft.composed()
+            let holding = draft.holding()
+            let secrets = Redactor.count(text)
+            DispatchQueue.main.async {
+                self.read(folder) { [weak self] r in
+                    guard let self, var p = self.prepared[token], !p.taken else { reply(nil, "This handoff is no longer open."); return }
+                    // A folder that could be read before and cannot be now is not "unchanged".
+                    let recheck = r.state != nil || before.isEmpty
+                    let moved = r.state != nil && !before.isEmpty ? GitState.differences(before, r.print) : []
+                    let state = p.from.flatMap { self.sessionState?($0) } ?? "none"
+                    let tooLong = text.count > ProjectContext.maxHandoffText
+                    if r.state != nil { p.before = r.print }
+                    p.compared = r.state != nil
+                    p.text = text
+                    p.ready = !tooLong && state != "working" && state != "needs"
+                    self.prepared[token] = p
+                    reply(["length": text.count, "tooLong": tooLong, "secrets": secrets, "secretsIn": holding, "moved": Array(moved.prefix(12)),
+                           "recheck": recheck, "state": state], nil)
+                }
+            }
         }
     }
+
+    /// The ways a switch can end with the new agent holding the text.
+    private static let handed: Set<String> = ["delivered", "started", "unconfirmed", "unseen"]
 
     /// The switch ended, one way or the other. The folder is looked at once more, and what
     /// happened goes into the project's record.
@@ -325,14 +425,30 @@ final class ContinuityHost {
         guard let token = b["token"] as? String, let p = prepared[token] else { reply(nil, "This handoff is no longer open."); return }
         prepared[token] = nil
         order.removeAll { $0 == token }
-        let ok = b["ok"] as? Bool ?? false
+        let result = b["result"] as? String ?? "failed"
+        let ok = Self.handed.contains(result)
+        // A try that did not go through leaves no session behind in the project's record.
+        if !ok, let session = b["session"] as? Int { forget(session) }
+        let home = self.home
         read(p.folder) { [weak self] r in
             guard let self else { return }
-            let changed = GitState.differences(p.before, r.print)
-            let check = r.state == nil ? "The folder is not a git repository, so its files were not compared."
-                : changed.isEmpty ? "The working folder was the same after the switch as before it."
-                : "These changed during the switch: \(changed.prefix(12).joined(separator: ", "))."
-            let to = b["to"] as? String ?? ""
+            let compared = r.state != nil && p.compared
+            let changed = compared ? GitState.differences(p.before, r.print) : []
+            let check: String
+            if r.state == nil {
+                check = r.answered ? "The folder is not a git repository, so its files were not compared."
+                                   : "Git gave no answer, so the folder's files were not compared."
+            } else if !p.compared {
+                check = "Git gave no answer before the switch, so the folder's files were not compared."
+            } else if changed.isEmpty {
+                check = "The working folder was the same after the switch as when you approved it."
+            } else {
+                let names = changed.prefix(12).map(GitState.display).joined(separator: ", ")
+                check = "These changed after you approved the handoff: \(names). The new agent may have changed them itself."
+            }
+            let to = String((b["to"] as? String ?? "").prefix(80))
+            // Why it failed can hold an agent's own words: filtered like everything that is kept.
+            let outcome = ok ? result : Redactor.bounded(b["error"] as? String ?? "not handed over", max: 300, home: home)
             if self.on {
                 self.store.record(p.root) { c in
                     var fromName: String?
@@ -342,11 +458,10 @@ final class ContinuityHost {
                     }
                     c.handoffs.append(.init(at: Date(), from: fromName ?? (b["fromName"] as? String), to: to, provider: b["provider"] as? String ?? "",
                                             billing: b["billing"] as? String ?? "", mode: b["mode"] as? String ?? "",
-                                            text: String(p.text.prefix(ProjectContext.maxHandoffText)),
-                                            outcome: ok ? "delivered" : String((b["error"] as? String ?? "not delivered").prefix(300)), check: check))
+                                            text: String(p.text.prefix(ProjectContext.maxHandoffText)), outcome: outcome, check: check))
                 }
             }
-            reply(["changed": Array(changed.prefix(12)), "check": check, "compared": r.state != nil], nil)
+            reply(["changed": Array(changed.prefix(12).map(GitState.display)), "check": check, "compared": compared, "saved": !self.store.writeFailed], nil)
         }
     }
 }

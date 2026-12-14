@@ -297,7 +297,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 "modelsFromAgent": st?.modelsFromAgent ?? false, "modelsNote": spec.models.note, "efforts": spec.efforts,
                 "canResume": spec.canResume, "unified": spec.unified != nil, "unifiedWhy": spec.unifiedWhy,
                 "capabilities": spec.capabilities, "canSignIn": spec.signIn != nil,
-                "native": ["model": spec.native.model != nil, "effort": spec.native.effort != nil, "prompt": spec.native.prompt == true,
+                "native": ["model": spec.native.model != nil, "effort": spec.native.effort != nil,
+                           "prompt": spec.native.prompt == true && ShellEnvironment.takesFirstMessage(shell: sessions.shell()),
                            "session": spec.native.sessionID != nil && spec.native.resumeSession != nil],
             ]
             if let signedIn = st?.signedIn { out["signedIn"] = signedIn }
@@ -504,7 +505,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             }
             do {
                 let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24, agent: nil,
-                                           command: AgentCatalog.command(executable: exe, arguments: words))
+                                           command: AgentCatalog.command(executable: exe, arguments: words, shell: sessions.shell()))
                 reply(["id": r.id, "shell": r.shell], nil)
             } catch { reply(nil, "The session could not start.") }
         case "agents.status":
@@ -542,11 +543,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "unified.snapshot":
             reply(unified.snapshot(id), nil)
         case "unified.prompt":
+            if let token = b["handoff"] as? String {
+                // A handoff is named by its token: the text is the one the person approved, as
+                // this process kept it, for the agent it was prepared for. The answer comes
+                // when the agent has taken the message or refused it, not when it was written.
+                guard let agent = unified.entries[id]?.agent, let text = continuity.take(token, agent: agent) else {
+                    reply(["ok": false, "sent": false], nil); return
+                }
+                let sent = unified.prompt(id, text: text, images: []) { taken, signIn in reply(["ok": taken, "sent": true, "signIn": signIn], nil) }
+                // A handoff is not something the person "asked": it is not kept as that.
+                if sent { continuity.handoffComes(id, text) } else { reply(["ok": false, "sent": false], nil) }
+                return
+            }
             let text = String((b["text"] as? String ?? "").prefix(1 << 20))
-            let sent = unified.prompt(id, text: text, images: [])
-            // A handoff is not something the person "asked": it is not kept as that.
-            if sent, b["handoff"] as? Bool == true { continuity.handoffComes(id) }
-            reply(["ok": sent], nil)
+            reply(["ok": unified.prompt(id, text: text, images: [])], nil)
         case "unified.cancel":
             unified.cancel(id)
             reply(nil, nil)
@@ -602,9 +612,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "settings.set":
             guard let key = b["key"] as? String, let value = b["value"] else { reply(nil, "bad"); return }
             reply(["ok": settings.set(key, value), "settings": settings.all], nil)
+            // What an agent can be started with depends on the shell it is started through.
+            if key == "general.shell" { pushAgents() }
         case "settings.reset":
             if let key = b["key"] as? String { settings.reset(key) }
             reply(["settings": settings.all], nil)
+            if b["key"] as? String == "general.shell" { pushAgents() }
         case "workspaces":
             workspacesJSON = b["json"] as? String
             reply(nil, nil)
@@ -693,7 +706,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 // The agent is given an id for its new session, so the session can be returned to.
                 choice.sessionID = UUID().uuidString.lowercased()
             }
-            if let p = b["prompt"] as? String, !p.isEmpty { choice.prompt = String(p.prefix(64 << 10)) }
+            // A first message is only ever a handoff the person approved, named by its token:
+            // the interface cannot have an agent started with a text of its own.
+            if let token = b["handoff"] as? String {
+                guard let text = continuity.take(token, agent: agent) else { reply(nil, "This handoff is no longer open."); return }
+                choice.prompt = text
+            }
         }
         do {
             let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,

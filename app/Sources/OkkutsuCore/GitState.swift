@@ -30,6 +30,9 @@ public struct GitState: Equatable, Sendable {
     public var changes: [Change] = []
     /// There were more changes than were read.
     public var truncated = false
+    /// The repository names filter programs of its own for some files. They are not run for a
+    /// reading, so a file whose time changed can be listed as changed when its content did not.
+    public var filtersOff = false
 
     public init(root: String) { self.root = root }
 
@@ -85,6 +88,29 @@ public struct GitState: Equatable, Sendable {
         return state
     }
 
+    /// A path as it is written into text for a person or an agent: as it is, unless it holds
+    /// something that could pass for another line (a line end, a control character), in which
+    /// case it is written in quotes with those spelled out, the way git itself prints such names.
+    public static func display(_ path: String) -> String {
+        // No real path is longer than this. One that claims to be is shown by its start.
+        let path = path.utf8.count > 1024 ? String(path.prefix(300)) + "…" : path
+        let plain = path.unicodeScalars.allSatisfy { c in c.value >= 0x20 && c.value != 0x7F && c != "\"" && c != "\\" }
+        guard !plain else { return path }
+        var out = "\""
+        for c in path.unicodeScalars {
+            switch c {
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            case "\r": out += "\\r"
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            default:
+                if c.value < 0x20 || c.value == 0x7F { out += "\\" + String(c.value, radix: 8) } else { out.unicodeScalars.append(c) }
+            }
+        }
+        return out + "\""
+    }
+
     /// Porcelain v2 writes an unchanged side as ".". The older, familiar form uses a space.
     private static func code(_ xy: Substring) -> String { xy.replacingOccurrences(of: ".", with: " ") }
 
@@ -120,7 +146,24 @@ public struct GitState: Equatable, Sendable {
     }
 }
 
-/// Runs git to read a folder. Every call is read-only.
+/// Reading from a pipe with the system's own call. `FileHandle.availableData` raises an
+/// exception when a read fails, and Swift cannot catch one.
+enum PipeRead {
+    /// What the pipe holds now, waiting until it holds something. Empty at its end, or when it
+    /// cannot be read. Only for a handle that this reader alone closes.
+    static func some(_ handle: FileHandle) -> Data {
+        var buffer = [UInt8](repeating: 0, count: 1 << 16)
+        let fd = handle.fileDescriptor
+        while true {
+            let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+            if n > 0 { return Data(buffer[0..<n]) }
+            if n < 0 && errno == EINTR { continue }
+            return Data()
+        }
+    }
+}
+
+/// Runs git to read a folder. Every call only reads (SECURITY.md, D-033).
 public enum Git {
     /// Finds git on the person's PATH. `/usr/bin/git` on a Mac without developer tools is a
     /// stand-in that opens an install window: it is only used when the tools are there.
@@ -142,63 +185,201 @@ public enum Git {
     }
 
     /// What every call starts with. A repository's own settings can name programs for git to
-    /// run (a file-watching helper, for one); these switch that off for the call.
-    static let guards = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+    /// run (a file-watching helper, hooks), and a folder inside a repository can be made to look
+    /// like a repository of its own; these switch that off for the call.
+    static let guards = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit"]
 
-    /// Runs a program and gives back what it printed, or nil when it failed, printed more than
-    /// `limit` bytes, or took longer than `timeout`. Blocks: call it off the main thread.
-    public static func run(_ program: String, in directory: String, _ arguments: [String], limit: Int = 8 << 20,
-                           timeout: TimeInterval = 8) -> Data? {
+    /// What a program answered: how it ended and what it printed.
+    public struct Answer {
+        public var status: Int32
+        public var data: Data
+    }
+
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var data = Data()
+    }
+
+    /// Runs a program and gives back how it ended and what it printed, or nil when it could not
+    /// be started, printed more than `limit` bytes, or took longer than `timeout`. `path` is the
+    /// PATH it runs with: the person's own, so that the tools they set up for git are found.
+    /// Blocks: call it off the main thread.
+    public static func launch(_ program: String, in directory: String, _ arguments: [String], path: String = "/usr/bin:/bin",
+                              extra: [String: String] = [:], limit: Int = 8 << 20, timeout: TimeInterval = 8) -> Answer? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: program)
         p.arguments = arguments
         p.currentDirectoryURL = URL(fileURLWithPath: directory)
-        var env = ["PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat"]
+        // Only folders named in full: a relative one would mean "wherever git happens to be".
+        let folders = path.split(separator: ":").filter { $0.hasPrefix("/") }.joined(separator: ":")
+        // Nothing is fetched: git is not let near a network or a helper program for one.
+        var env = ["PATH": folders.isEmpty ? "/usr/bin:/bin" : folders, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                   "GIT_PAGER": "cat", "GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1"]
         let own = ProcessInfo.processInfo.environment
         for key in ["HOME", "USER", "TMPDIR", "DEVELOPER_DIR"] { if let v = own[key] { env[key] = v } }
+        for (key, value) in extra { env[key] = value }
         p.environment = env
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
-        // Held weakly: the timer must not keep the process, and its pipe, alive until it fires.
-        let late = DispatchWorkItem { [weak p] in if let p, p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: late)
-        var data = Data()
+        // Read on another queue, so the time limit holds even when something the program
+        // started keeps its output open after the program itself is gone.
         let handle = out.fileHandleForReading
-        while true {
-            let chunk = handle.availableData
-            if chunk.isEmpty { break }
-            data.append(chunk)
-            if data.count > limit { p.terminate(); break }
+        let done = DispatchSemaphore(value: 0)
+        let box = Box()
+        DispatchQueue.global(qos: .userInitiated).async {
+            while true {
+                let chunk = PipeRead.some(handle)
+                if chunk.isEmpty { break }
+                box.lock.lock()
+                box.data.append(chunk)
+                let over = box.data.count > limit
+                box.lock.unlock()
+                if over { break }
+            }
+            try? handle.close()
+            done.signal()
+        }
+        let inTime = done.wait(timeout: .now() + timeout) == .success
+        box.lock.lock()
+        let data = box.data
+        box.lock.unlock()
+        guard inTime, data.count <= limit else {
+            // Asked to stop, then made to. The end of its output is not waited for.
+            let pid = p.processIdentifier
+            if p.isRunning { p.terminate() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { if p.isRunning { kill(pid, SIGKILL) } }
+            return nil
         }
         p.waitUntilExit()
-        late.cancel()
-        try? handle.close()
-        guard p.terminationReason == .exit, p.terminationStatus == 0, data.count <= limit else { return nil }
-        return data
+        guard p.terminationReason == .exit else { return nil }
+        return Answer(status: p.terminationStatus, data: data)
     }
 
-    /// The top folder of the repository `folder` is in, or nil when it is in none.
-    public static func root(git: String, folder: String) -> String? {
-        guard let out = run(git, in: folder, guards + ["rev-parse", "--show-toplevel"], timeout: 4),
-              let line = String(data: out, encoding: .utf8)?.split(separator: "\n").first, line.hasPrefix("/") else { return nil }
-        return String(line)
+    /// What the program printed, when it ended well. Nil otherwise.
+    public static func run(_ program: String, in directory: String, _ arguments: [String], path: String = "/usr/bin:/bin",
+                           extra: [String: String] = [:], limit: Int = 8 << 20, timeout: TimeInterval = 8) -> Data? {
+        guard let a = launch(program, in: directory, arguments, path: path, extra: extra, limit: limit, timeout: timeout), a.status == 0 else { return nil }
+        return a.data
     }
 
-    /// The state of the repository `folder` is in, or nil when it is in none or git gave no answer.
-    public static func state(git: String, folder: String) -> GitState? {
-        guard let root = root(git: git, folder: folder) else { return nil }
+    /// Where a folder's repository is.
+    public enum Root: Equatable, Sendable {
+        /// Its top folder.
+        case found(String)
+        /// The folder is in no repository that can be used.
+        case none
+        /// Git did not answer in time, so it is not known.
+        case noAnswer
+    }
+
+    /// The top folder of the repository `folder` is in.
+    public static func top(git: String, folder: String, path: String = "/usr/bin:/bin") -> Root {
+        guard let a = launch(git, in: folder, guards + ["rev-parse", "--show-toplevel"], path: path, timeout: 4) else { return .noAnswer }
+        guard a.status == 0, let line = String(data: a.data, encoding: .utf8)?.split(separator: "\n").first, line.hasPrefix("/") else { return .none }
+        let root = String(line)
+        // A repository's settings can say its files are somewhere else altogether. A top folder
+        // is only taken when it holds the folder that was asked about.
+        return holds(root, folder) ? .found(root) : .none
+    }
+
+    static func holds(_ root: String, _ folder: String) -> Bool {
+        let r = URL(fileURLWithPath: root).resolvingSymlinksInPath().path.lowercased()
+        let f = URL(fileURLWithPath: folder).resolvingSymlinksInPath().path.lowercased()
+        return f == r || r == "/" || f.hasPrefix(r + "/")
+    }
+
+    /// The top folder, or nil when there is none or git gave no answer.
+    public static func root(git: String, folder: String, path: String = "/usr/bin:/bin") -> String? {
+        if case .found(let root) = top(git: git, folder: folder, path: path) { return root }
+        return nil
+    }
+
+    /// Settings that switch off, for one call, the filter programs a repository names itself.
+    /// `git status` runs such a program on a file to see whether it changed. One the person set
+    /// up for all their repositories (git-lfs, say) is theirs and stays. One that only this
+    /// repository names is not run. Nil when git gave no usable answer; empty when there is
+    /// nothing to switch off.
+    static func filtersOff(git: String, root: String, path: String) -> [String: String]? {
+        let list = guards + ["config", "--show-scope", "-z", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"]
+        guard let a = launch(git, in: root, list, path: path, timeout: 4) else { return nil }
+        if a.status == 1 { return [:] }         // git's way of saying there are none
+        guard a.status == 0 else { return nil }
+        let env = overrides(listing: a.data)
+        guard !env.isEmpty else { return env }
+        // A git too old to take settings this way would run the programs after all. The list
+        // is asked for once more, and has to show that the settings were taken.
+        guard let b = launch(git, in: root, list, path: path, extra: env, timeout: 4), b.status == 0,
+              b.data.split(separator: 0).contains(where: { $0.elementsEqual("command".utf8) }) else { return nil }
+        return env
+    }
+
+    /// Reads `git config --show-scope -z --get-regexp`: "scope", NUL, "key", line end, "value", NUL.
+    static func overrides(listing: Data) -> [String: String] {
+        let parts = listing.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        var own = Set<String>()                 // "key\nvalue" as the person's own settings have them
+        var named: [(name: String, entry: String)] = []
+        var i = 0
+        while i + 1 < parts.count {
+            let scope = parts[i], entry = parts[i + 1]
+            i += 2
+            let key = entry.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? entry
+            guard key.hasPrefix("filter."), let dot = key.lastIndex(of: "."), key.distance(from: key.startIndex, to: dot) > 7 else { continue }
+            let name = String(key[key.index(key.startIndex, offsetBy: 7)..<dot])
+            if scope == "system" || scope == "global" { own.insert(entry) } else { named.append((name, entry)) }
+        }
+        var names = [String]()
+        for n in named where !own.contains(n.entry) && !names.contains(n.name) { names.append(n.name) }
+        var env = [String: String]()
+        var count = 0
+        for name in names {
+            for (key, value) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] {
+                env["GIT_CONFIG_KEY_\(count)"] = "filter.\(name).\(key)"
+                env["GIT_CONFIG_VALUE_\(count)"] = value
+                count += 1
+            }
+        }
+        if count > 0 { env["GIT_CONFIG_COUNT"] = String(count) }
+        return env
+    }
+
+    /// What was learned about a folder: its state, or why there is none.
+    public struct Reading: Sendable {
+        /// Nil when the folder is in no repository, or git gave no answer.
+        public var state: GitState?
+        /// False when git was asked and did not answer in time or failed: then nothing is known.
+        public var answered: Bool
+
+        public init(state: GitState?, answered: Bool) { self.state = state; self.answered = answered }
+    }
+
+    /// Reads the repository `folder` is in.
+    public static func read(git: String, folder: String, path: String = "/usr/bin:/bin") -> Reading {
+        let root: String
+        switch top(git: git, folder: folder, path: path) {
+        case .found(let r): root = r
+        case .none: return Reading(state: nil, answered: true)
+        case .noAnswer: return Reading(state: nil, answered: false)
+        }
+        guard let off = filtersOff(git: git, root: root, path: path) else { return Reading(state: nil, answered: false) }
         // A changed file inside a nested repository is not looked into: that would run git there.
-        guard let status = run(git, in: root, guards + ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal",
-                                                        "--ignore-submodules=dirty"]) else { return nil }
+        // Renames are not paired up: that needs the files' contents, and the list is enough without.
+        let arguments = guards + ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignore-submodules=dirty", "--no-renames"]
+        guard let status = run(git, in: root, arguments, path: path, extra: off) else { return Reading(state: nil, answered: false) }
         var state = GitState.parse(status: status, root: root)
-        if let dirs = run(git, in: root, guards + ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], timeout: 4),
+        state.filtersOff = !off.isEmpty
+        if let dirs = run(git, in: root, guards + ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], path: path, timeout: 4),
            let text = String(data: dirs, encoding: .utf8) {
             let lines = text.split(separator: "\n")
             if lines.count == 2 { state.linkedWorktree = lines[0] != lines[1] }
         }
-        return state
+        return Reading(state: state, answered: true)
+    }
+
+    /// The state of the repository `folder` is in, or nil when it is in none or git gave no answer.
+    public static func state(git: String, folder: String, path: String = "/usr/bin:/bin") -> GitState? {
+        read(git: git, folder: folder, path: path).state
     }
 }

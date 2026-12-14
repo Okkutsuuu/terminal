@@ -480,8 +480,19 @@ try {
   check('a task can be added and marked in progress', (await page.evaluate(() => window.__host.contexts['/Users/you/api'].tasks)).map((t) => `${t.text}:${t.state}:${t.by}`).join() === 'Add a test for the timeout:current:you');
   check('the panel is still open after return in a field', (await page.locator('.context-panel').count()) === 1);
   await shot(page, 'context-tasks');
+  // An agent's plan arrives while the list is on screen: the person's next change is not written over it.
+  await page.evaluate(() => { const c = window.__host.contexts['/Users/you/api']; c.tasks.push({ text: 'Fix the retry', state: 'pending', by: 'Grok Build' }); c.taskRev++; });
+  await page.locator('.context-panel .tmark').first().click();
+  await page.waitForFunction(() => /changed while you were editing/.test(document.querySelector('.context-panel .ctx-foot').textContent), null, { timeout: 4000 });
+  check('a task list that changed meanwhile is shown as it is now, not written over',
+    (await page.evaluate(() => window.__host.contexts['/Users/you/api'].tasks)).map((t) => `${t.text}:${t.state}`).join() === 'Add a test for the timeout:current,Fix the retry:pending'
+    && (await page.locator('.context-panel .trow').count()) === 2, await page.locator('.context-panel .ctx-foot').textContent());
+  check('notes and tasks have a length limit in the field itself', (await page.locator('.context-panel input[aria-label="Add a task"]').getAttribute('maxlength')) === '500');
   await clickText(page, '.context-panel nav button', 'Agent sessions');
   check('the agent session is listed, with a way to its tab', /Grok Build/.test(await panelText()) && /Unified Mode/.test(await panelText()) && (await page.locator('.context-panel .lr .small-btn').textContent()) === 'Go to its tab', await panelText());
+  await clickText(page, '.context-panel .lr .fold', 'What is kept from it');
+  check('everything kept from a session can be read in the panel', /Your last messages to it/.test(await panelText()) && (await page.locator('.context-panel .kept pre.sent').first().textContent()) === 'say the retry test is fixed'
+    && /your last messages, its last reply and the files it said it changed/.test(await panelText()), await panelText());
   await clickText(page, '.context-panel nav button', 'Handoffs');
   check('no handoff yet', /Nothing has been handed over/.test(await panelText()));
   await clickText(page, '.context-panel .ctx-foot .small-btn', 'Export');
@@ -492,7 +503,7 @@ try {
   // An agent whose command has no place for a first message is not offered a handoff it could not take.
   await startVia('codex', 'Native');
   check('no handoff is offered to an agent that cannot be given a first message', (await row()) === 'false' && await page.locator('.switch-panel .switch-row .switch').isDisabled()
-    && /^Start/.test(await page.locator('.sw-foot .pill.primary').textContent()) && /no place for a first message/.test(await page.locator('.switch-panel .switch-row').textContent()),
+    && /^Start/.test(await page.locator('.sw-foot .pill.primary').textContent()) && /cannot be started with a first message/.test(await page.locator('.switch-panel .switch-row').textContent()),
     await page.locator('.switch-panel .switch-row').textContent());
   await page.keyboard.press('Escape');
 
@@ -510,6 +521,8 @@ try {
   check('what git says and the earlier session are in it', /Branch: main/.test(ps[0].text) && /src\/retry\.ts/.test(ps[0].text) && /> say the retry test is fixed/.test(ps[4].text), ps);
   check('a secret in a note is taken out, and the sheet says so', /\[removed\]/.test(ps[2].text) && !/sk-abcdef/.test(ps[2].text) && /took out one thing that looked like a secret/.test(await sheet()), ps[2]);
   check('nothing has started or been sent yet', (await logged(page, 'spawn')).length === spawnsBefore && (await logged(page, 'handoff.compose')).length === 0);
+  check('the button that sends does not hold the focus: return alone sends nothing', await page.evaluate(() => document.activeElement === document.querySelector('.handoff')));
+  check('each part says where it comes from', /Read by Okkutsu just now/.test(await sheet()) && /Your notes/.test(await sheet()) && /What you ask the new agent to do/.test(await sheet()));
   await tick(page, 260);
   await shot(page, 'handoff-sheet');
   // Switch the tasks off, change what to do next, and put a secret in by hand.
@@ -517,7 +530,8 @@ try {
   await page.locator('.handoff .part[data-id="next"] textarea').fill(`Run the tests, then stop. Token ${fakeKey2}`);
   await page.locator('.handoff .sw-foot .pill.primary').click();
   await page.waitForFunction(() => /Hand over anyway/.test(document.querySelector('.handoff .sw-foot .pill.primary').textContent), null, { timeout: 4000 });
-  check('a secret typed into the text is pointed out before anything is sent', /still holds 1 thing that looks like a secret/.test(await page.locator('.handoff .why').textContent()) && (await logged(page, 'spawn')).length === spawnsBefore);
+  check('a secret typed into the text is pointed out before anything is sent, with the part it is in',
+    /still holds 1 thing that looks like a secret, in “What to do next”/.test(await page.locator('.handoff .why').textContent()) && (await logged(page, 'spawn')).length === spawnsBefore, await page.locator('.handoff .why').textContent());
   await page.locator('.handoff .part[data-id="next"] textarea').fill('Run the tests, then stop.');
   await page.evaluate(() => { window.__host.moved = ['src/retry.ts']; });
   await page.locator('.handoff .sw-foot .pill.primary').click();
@@ -528,20 +542,23 @@ try {
   await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'spawn').length === n + 1, spawnsBefore, { timeout: 5000 });
   await page.waitForFunction(() => !document.querySelector('.handoff'), null, { timeout: 8000 });
   const sp = (await logged(page, 'spawn')).pop();
+  const first = await page.evaluate(() => { const H = window.__host; return H.sessions[H.nextID - 1].prompt; });
+  check('the interface names the handoff by its token and never passes the text itself', typeof sp.handoff === 'string' && sp.handoff.length > 3 && sp.prompt === undefined && sp.text === undefined
+    && !(await logged(page, 'handoff.compose')).some((m) => 'text' in m), sp);
   check('the agent is started with exactly the approved text as its first message',
-    sp.agent === 'claude' && sp.prompt.startsWith('You are taking over work in this folder from Grok Build.') && sp.prompt.includes('## What to do next\nRun the tests, then stop.')
-    && !sp.prompt.includes('## Tasks') && !sp.prompt.includes('sk-') && sp.prompt.endsWith('look at the repository yourself.'), sp.prompt);
+    sp.agent === 'claude' && first.startsWith('You are taking over work in this folder from Grok Build.') && first.includes('## What to do next (from the person)\nRun the tests, then stop.')
+    && first.includes('## The repository now (read from the folder by Okkutsu Terminal)') && !first.includes('## Tasks') && !first.includes('sk-') && first.endsWith('look at the repository yourself.'), first);
   const doneMsg = (await logged(page, 'handoff.done')).pop();
-  check('the outcome is recorded with who it went to', doneMsg.ok === true && doneMsg.to === 'Claude Code' && doneMsg.provider === 'Anthropic' && doneMsg.billing === 'Subscription' && doneMsg.mode === 'native', doneMsg);
+  check('the outcome is recorded with who it went to: started with it, not "delivered"', doneMsg.result === 'started' && doneMsg.to === 'Claude Code' && doneMsg.provider === 'Anthropic' && doneMsg.billing === 'Subscription' && doneMsg.mode === 'native', doneMsg);
   const tabsAfter = await tabs(page);
   check('the new agent gets its tab only after it is up, and the one left stays open', tabsAfter.length === tabsBefore.length + 1 && tabsAfter.includes('Grok Build') && (await page.locator('.bar .tab.focused').textContent()).trim() === 'Claude Code', { tabsBefore, tabsAfter });
-  check('the switch is said for a screen reader', /Claude Code has the handoff\. Grok Build stays open in its tab\./.test(await page.locator('#live').textContent()));
+  check('the switch is said for a screen reader', /Claude Code was started with the handoff as its first message\. Grok Build stays open in its tab\./.test(await page.locator('#live').textContent()), await page.locator('#live').textContent());
   await page.evaluate(() => window.okk.command('continuity.open'));
   await page.waitForSelector('.context-panel');
   await clickText(page, '.context-panel nav button', 'Handoffs');
   await page.waitForSelector('.context-panel .hand');
   await clickText(page, '.context-panel .hand .fold', 'What was sent');
-  check('the handoff is kept with what was sent and what the check found', /Grok Build to Claude Code/.test(await panelText()) && /Delivered/.test(await panelText()) && /same after the switch/.test(await panelText())
+  check('the handoff is kept with what was sent and what the check found', /Grok Build to Claude Code/.test(await panelText()) && /Claude Code was started with it as its first message/.test(await panelText()) && !/Delivered/.test(await panelText()) && /same after the switch/.test(await panelText())
     && (await page.locator('.context-panel pre.sent').textContent()).includes('Run the tests, then stop.'), await panelText());
   await tick(page, 260);
   await shot(page, 'context-handoffs');
@@ -565,7 +582,8 @@ try {
   const failedDone = (await logged(page, 'handoff.done')).pop();
   await clickText(page, '.handoff .sw-foot .small-btn', 'Close');
   await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'close').length === n + 1, before.closes, { timeout: 4000 });
-  check('what was started for the switch is ended again, and the failure is recorded', failedDone.ok === false && /stopped while starting/.test(failedDone.error) && JSON.stringify(await tabs(page)) === JSON.stringify(before.tabs), failedDone);
+  check('what was started for the switch is ended again, and the failure is recorded', failedDone.result === 'failed' && /stopped while starting/.test(failedDone.error) && JSON.stringify(await tabs(page)) === JSON.stringify(before.tabs), failedDone);
+  check('a try that failed leaves no session behind in the project\'s record', (await page.evaluate(() => window.__host.contexts['/Users/you/api'].sessions.map((x) => x.agent))).join() === 'grok,claude');
   // An expired sign-in: the agent's own sign-in is offered.
   await page.evaluate(() => { window.__host.startAs = { grok: 'signIn' }; });
   await startVia('grok', 'Unified');
@@ -645,6 +663,149 @@ try {
   await clickText(page, '.handoff .sw-foot .small-btn', 'Show Claude Code');
   await page.waitForFunction((n) => document.querySelectorAll('.bar .tab').length === n + 1, tabsNow.length, { timeout: 4000 });
   check('its terminal can be looked at, when the person asks', (await tabs(page)).length === tabsNow.length + 1 && !(await page.locator('.handoff').count()));
+
+  await page.context().close();
+
+  // ---------- a switch can be stopped, and says honestly how it ended ----------
+  page = await open({ agents: found, agentsAll });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await startVia('claude', 'Native');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.bar .tab')].some((t) => t.textContent.trim() === 'Claude Code'), null, { timeout: 5000 });
+  const toSheet = async (agent, mode) => { await startVia(agent, mode); await page.locator('.sw-foot .pill.primary').click(); await page.waitForSelector('.handoff .part'); await tick(page, 60); };
+  const sendBtn = () => page.locator('.handoff .sw-foot .pill.primary');
+  const why = () => page.locator('.handoff .why').textContent();
+  const hostSet = (o) => page.evaluate((o) => Object.assign(window.__host, o), o);
+  const count = async (type) => (await logged(page, type)).length;
+
+  // Too long is refused whole: no part is cut to make it fit.
+  await hostSet({ limit: 300 });
+  await toSheet('grok', 'Unified');
+  check('a handoff that is too long cannot be sent, and no part is cut to make it fit', /Too long/.test(await why()) && await sendBtn().isDisabled()
+    && (await page.locator('.handoff .part textarea').first().getAttribute('maxlength')) === '300', await why());
+  await page.keyboard.press('Escape');
+  await hostSet({ limit: 0 });
+
+  // The text is changed while the host is checking it: nothing is sent on that press.
+  await toSheet('grok', 'Unified');
+  await hostSet({ composeDelay: 500 });
+  let opens = await count('unified.open');
+  await sendBtn().click();
+  await page.locator('.handoff .part[data-id="next"] textarea').fill('Something else entirely.');
+  await page.waitForFunction(() => /changed the text while it was being checked/.test(document.querySelector('.handoff .why').textContent), null, { timeout: 4000 });
+  check('a change made while the text is being checked stops the send', (await count('unified.open')) === opens && !(await sendBtn().isDisabled()), await why());
+  await hostSet({ composeDelay: 0 });
+
+  // Stopped before the new agent is ready: nothing is sent, and what was started is ended.
+  await hostSet({ startAs: { grok: 'hang' } });
+  let closes = await count('close');
+  const tabs0 = await tabs(page);
+  await sendBtn().click();
+  await page.waitForSelector('.handoff [data-act="stop"]');
+  check('while a switch runs it can be stopped', (await page.locator('.handoff [data-act="stop"]').textContent()) === 'Stop');
+  await page.locator('.handoff [data-act="stop"]').click();
+  await page.waitForFunction(() => !document.querySelector('.handoff'), null, { timeout: 5000 });
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'close').length === n + 1, closes, { timeout: 4000 });
+  let done = (await logged(page, 'handoff.done')).pop();
+  check('a switch that is stopped sends nothing, ends what it started and says so', done.result === 'stopped' && !(await logged(page, 'unified.prompt')).some((m) => m.handoff)
+    && /The switch was stopped\. Nothing was sent\./.test(await page.locator('#live').textContent()) && JSON.stringify(await tabs(page)) === JSON.stringify(tabs0), done);
+  // Closing the sheet while it runs is the same as stopping.
+  await toSheet('grok', 'Unified');
+  closes = await count('close');
+  let dones = await count('handoff.done');
+  await sendBtn().click();
+  await page.waitForSelector('.handoff [data-act="stop"]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'handoff.done').length === n + 1, dones, { timeout: 5000 });
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'close').length === n + 1, closes, { timeout: 4000 });
+  done = (await logged(page, 'handoff.done')).pop();
+  check('closing the sheet while a switch runs stops it: nothing is sent behind the person\'s back', done.result === 'stopped' && !(await logged(page, 'unified.prompt')).some((m) => m.handoff)
+    && JSON.stringify(await tabs(page)) === JSON.stringify(tabs0), done);
+  await hostSet({ startAs: {} });
+
+  // The agent is ready but refuses the message: that is not "delivered".
+  await hostSet({ takeAs: 'refuse' });
+  await toSheet('grok', 'Unified');
+  await page.locator('.handoff .part[data-id="git"] .switch').click();
+  await sendBtn().click();
+  await page.waitForFunction(() => /did not go through/.test((document.querySelector('.handoff') || {}).textContent || ''), null, { timeout: 8000 });
+  done = (await logged(page, 'handoff.done')).pop();
+  const refused = (await logged(page, 'unified.prompt')).pop();
+  check('a message the agent did not take is a failed switch, not a delivered one', done.result === 'failed' && /did not take the handoff/.test(done.error) && /did not take the handoff/.test(await page.locator('.handoff').textContent())
+    && typeof refused.handoff === 'string' && refused.text === undefined && JSON.stringify(await tabs(page)) === JSON.stringify(tabs0), done);
+  check('the failed try left no session in the record', (await page.evaluate(() => window.__host.contexts['/Users/you/api'].sessions.map((x) => x.agent))).join() === 'claude');
+  await hostSet({ takeAs: 'ok' });
+  closes = await count('close');
+  await clickText(page, '.handoff .sw-foot .pill.primary', 'Try again');
+  await page.waitForSelector('.handoff .part');
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'close').length === n + 1, closes, { timeout: 4000 });
+  check('trying again keeps a part switched off that the person switched off', (await page.locator('.handoff .part[data-id="git"] .switch').getAttribute('aria-checked')) === 'false'
+    && await page.locator('.handoff .part[data-id="git"] textarea').isDisabled());
+
+  // Taken by the agent: only now is it called delivered.
+  await tick(page, 60);
+  await sendBtn().click();
+  await page.waitForFunction(() => !document.querySelector('.handoff'), null, { timeout: 8000 });
+  done = (await logged(page, 'handoff.done')).pop();
+  const given = await page.evaluate(() => { const H = window.__host; const t = Object.values(H.talks).pop(); return t.items.find((x) => x.kind === 'user').text; });
+  check('a conversation is called delivered once the agent has taken the message', done.result === 'delivered' && /Grok Build has the handoff\. Claude Code stays open in its tab\./.test(await page.locator('#live').textContent())
+    && (await page.locator('.bar .tab.focused').textContent()).trim() === 'Grok Build' && given.startsWith('You are taking over work') && !given.includes('## The repository now'), { done, given });
+  await page.evaluate(() => window.okk.command('continuity.open'));
+  await page.waitForSelector('.context-panel');
+  await clickText(page, '.context-panel nav button', 'Handoffs');
+  await page.waitForSelector('.context-panel .hand');
+  const handText = await page.locator('.context-panel .body').textContent();
+  check('the record tells the tries apart', /Delivered: Grok Build took the message/.test(handText) && /Not handed over: Grok Build did not take the handoff/.test(handText) && /Not handed over: The switch was stopped before anything was sent/.test(handText), handText);
+  await page.keyboard.press('Escape');
+
+  // Sent, and no answer yet: the person can stop waiting. The agent has the text, so it is
+  // not ended: it gets its tab, and the record says what is known.
+  await ready(page);
+  await hostSet({ takeAs: 'never' });
+  await toSheet('grok', 'Unified');
+  const tabs1 = await tabs(page);
+  closes = await count('close');
+  await sendBtn().click();
+  await page.waitForFunction(() => { const b = document.querySelector('.handoff [data-act="stop"]'); return b && b.textContent === 'Stop waiting'; }, null, { timeout: 5000 });
+  await page.locator('.handoff [data-act="stop"]').click();
+  await page.waitForSelector('.dialog');
+  done = (await logged(page, 'handoff.done')).pop();
+  check('stopping the wait for an answer does not end the agent that has the text', done.result === 'unconfirmed' && /was sent, but Grok Build has not answered yet/.test(await page.locator('.dialog').textContent())
+    && (await tabs(page)).length === tabs1.length + 1 && (await count('close')) === closes, { done, tabs: await tabs(page) });
+  await page.locator('.dialog .pill.primary').click();
+  await hostSet({ takeAs: 'ok' });
+
+  // A shell the first message cannot be passed through: the agent starts without it, and that is said.
+  await page.context().close();
+  page = await open({ agents: found, agentsAll });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await startVia('grok', 'Unified');
+  await page.locator('.sw-foot .pill.primary').click();
+  await ready(page);
+  await hostSet({ noFirst: true });
+  await toSheet('claude', 'Native');
+  await sendBtn().click();
+  await page.waitForFunction(() => /did not go through/.test((document.querySelector('.handoff') || {}).textContent || ''), null, { timeout: 8000 });
+  done = (await logged(page, 'handoff.done')).pop();
+  check('an agent started without the text is never said to have it', done.result === 'failed' && /started without the handoff/.test(done.error) && /started without the handoff/.test(await page.locator('.handoff').textContent()), done);
+  await clickText(page, '.handoff .sw-foot .small-btn', 'Close');
+  await hostSet({ noFirst: false });
+
+  // A slow start: the terminal runs, the agent's program is not seen in time. It was started
+  // with the text, so it is neither called failed nor ended. It gets its tab, and the person looks.
+  await hostSet({ nativeUp: false });
+  await toSheet('claude', 'Native');
+  const tabs2 = await tabs(page);
+  closes = await count('close');
+  await sendBtn().click();
+  await page.waitForSelector('.dialog', { timeout: 20000 });
+  done = (await logged(page, 'handoff.done')).pop();
+  check('a slow start is not called a failure, and the agent that was given the text is not ended', done.result === 'unseen' && /has not seen its program in its terminal yet/.test(await page.locator('.dialog').textContent())
+    && (await tabs(page)).length === tabs2.length + 1 && (await count('close')) === closes, { done, tabs: await tabs(page) });
+  await page.locator('.dialog .pill.primary').click();
+  await hostSet({ nativeUp: true });
 
   // Switched off: nothing is kept, and the panel says so.
   await page.evaluate(() => { window.__host.settings['continuity.enabled'] = false; window.okk.settings(window.__host.settings); });

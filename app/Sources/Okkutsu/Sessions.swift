@@ -69,16 +69,25 @@ final class SessionHost {
         let shell = shell()
         var command = fixed
         var dropped = [String]()
+        var first: String?
         if let agent {
             guard let spec = catalog.spec(agent), let exe = agentPaths[agent] else { throw SpawnError.noAgent }
             let built = AgentCatalog.nativeArguments(for: spec, choice: choice)
             dropped = built.dropped
-            command = AgentCatalog.command(executable: exe, arguments: built.args)
+            first = built.first
+            // A first message only goes through a shell whose command line Okkutsu is sure of.
+            if first != nil, !ShellEnvironment.takesFirstMessage(shell: shell) { first = nil; dropped.append("prompt") }
+            // The message is not on the command line: it waits in the session's environment,
+            // and the agent is started with it as its last argument (D-037).
+            command = first == nil ? AgentCatalog.command(executable: exe, arguments: built.args, shell: shell)
+                : AgentCatalog.command(executable: exe, arguments: built.args, shell: shell, firstMessageIn: ShellEnvironment.firstMessageKey)
         }
         let dir = Self.folder(cwd)
         let id = newID()
-        guard let pty = PTYSession(id: id, path: shell, argv: ShellEnvironment.argv(shell: shell, command: command),
-                                   env: ShellEnvironment.make(sessionID: id), cwd: dir,
+        var env = ShellEnvironment.make(sessionID: id)
+        if let first { env[ShellEnvironment.firstMessageKey] = first }
+        let argv = ShellEnvironment.argv(shell: shell, command: command, clearing: first == nil ? nil : ShellEnvironment.firstMessageKey)
+        guard let pty = PTYSession(id: id, path: shell, argv: argv, env: env, cwd: dir,
                                    cols: UInt16(clamping: max(cols, 2)), rows: UInt16(clamping: max(rows, 1))) else {
             throw SpawnError.failed
         }

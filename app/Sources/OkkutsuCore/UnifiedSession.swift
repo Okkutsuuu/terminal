@@ -93,8 +93,19 @@ public final class UnifiedSession {
     private var turnAccepted = false
     private var turnUser: String?
     private var plan: [(String, String)] = []
+    /// Asked for with a message: told once whether the agent took it.
+    private var whenTaken: ((Bool, Bool) -> Void)?
 
     public init(_ launch: Launch) { self.launch = launch }
+
+    deinit { whenTaken?(false, false) }
+
+    /// Answers whoever sent the message that is on its way, once.
+    private func tell(_ taken: Bool, signIn: Bool = false) {
+        guard let f = whenTaken else { return }
+        whenTaken = nil
+        f(taken, signIn)
+    }
 
     // MARK: Starting
 
@@ -244,9 +255,13 @@ public final class UnifiedSession {
 
     // MARK: A turn
 
-    /// Sends the person's message. Returns false when it cannot be sent now.
+    /// Sends the person's message. Returns false when it cannot be sent now. When it is sent,
+    /// `taken` is called exactly once: with true as soon as the agent has shown it took the
+    /// message (its first word about the turn, a request, or the turn's end), with false when
+    /// the agent refused it or stopped first. Its second value says the refusal was about the
+    /// agent's sign-in. Written to the agent is not the same as taken by it.
     @discardableResult
-    public func prompt(_ text: String, images: [Image] = []) -> Bool {
+    public func prompt(_ text: String, images: [Image] = [], taken: ((Bool, Bool) -> Void)? = nil) -> Bool {
         guard phase == .ready, let c = connection, let sid = sessionID else { return false }
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard hasText || !images.isEmpty, images.isEmpty || acceptsImages else { return false }
@@ -265,6 +280,7 @@ public final class UnifiedSession {
         turnAccepted = false
         turnUser = id
         openText = nil
+        whenTaken = taken
         setPhase(.working)
         report(.working)
         c.call("session/prompt", ["sessionId": sid, "prompt": blocks]) { [weak self] r in self?.turnEnded(r, user: id) }
@@ -293,6 +309,7 @@ public final class UnifiedSession {
             return      // agentStopped says why
         case .failure(let f):
             if !turnAccepted, let at = position(user), items[at]["sent"] != nil { items[at]["sent"] = "no"; emit(["op": "item", "item": items[at]]) }
+            tell(false, signIn: f.code == ACPConnection.Failure.authRequired)
             if f.code == ACPConnection.Failure.authRequired {
                 note("\(launch.agentName) says its sign-in is no longer valid.", tone: "error")
                 askToSignIn()
@@ -314,6 +331,7 @@ public final class UnifiedSession {
     private func accepted() {
         guard !turnAccepted else { return }
         turnAccepted = true
+        tell(true)
         if let id = turnUser, let at = position(id), (items[at]["sent"] as? String) == "pending" {
             items[at]["sent"] = "yes"
             emit(["op": "item", "item": items[at]])
@@ -376,6 +394,7 @@ public final class UnifiedSession {
     public func close() {
         guard phase != .closed else { return }
         cancelPermissions()
+        tell(false)
         let c = connection, sid = sessionID, polite = canClose && phase != .failed
         setPhase(.closed)
         report(.idle)
@@ -550,6 +569,7 @@ public final class UnifiedSession {
 
     private func fail(_ what: String, _ why: String) {
         guard phase != .closed else { return }
+        tell(false)
         problem = what
         detail = String(why.prefix(2000))
         phase = .failed
