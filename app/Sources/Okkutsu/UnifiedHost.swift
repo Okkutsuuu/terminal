@@ -1,0 +1,185 @@
+import Foundation
+import OkkutsuCore
+
+/// The Unified Mode conversations: one agent process each, speaking the Agent Client Protocol
+/// (PROVIDERS.md). They share their ids with the terminal sessions, so a tab is a tab whichever
+/// kind it shows. Lives on the main thread.
+///
+/// The conversation itself is kept here, not in the interface, so an interface that starts over
+/// draws it again (D-022).
+final class UnifiedHost {
+    final class Entry {
+        let id: Int
+        let agent: String           // catalog id
+        let name: String
+        let statusApp: String
+        var launch: UnifiedSession.Launch
+        var session: UnifiedSession?
+        var machine: PresenceMachine
+        /// The agent's own id for the conversation, once it has one.
+        var agentSession: String?
+        /// Counts what has been sent to the interface, so a redraw knows where it stands.
+        var seq = 0
+
+        init(id: Int, agent: String, name: String, statusApp: String, launch: UnifiedSession.Launch, machine: PresenceMachine) {
+            self.id = id; self.agent = agent; self.name = name; self.statusApp = statusApp
+            self.launch = launch; self.machine = machine
+            agentSession = launch.resume
+        }
+    }
+
+    private(set) var entries: [Int: Entry] = [:]
+
+    /// id, the change, its number.
+    var onEvent: ((Int, [String: Any], Int) -> Void)?
+    var onPresence: ((Int, Presence, Presence) -> Void)?
+    var onSessionID: ((Int, String) -> Void)?
+    var onTurn: ((Int, UnifiedSession.Turn) -> Void)?
+
+    /// Makes a conversation. `asleep` leaves the agent unstarted until the person asks: a
+    /// conversation brought back when Okkutsu opens is not started on its own.
+    func open(id: Int, spec: AgentSpec, executable: String, shell: String, directory: String, clientVersion: String,
+              model: String?, effort: String?, resume: String?, speaking: Set<NoticeCause>, asleep: Bool) {
+        guard let unified = spec.unified else { return }
+        // Through the person's login shell, like every session: the agent sees the PATH and
+        // environment it sees in their terminal. Whatever the shell prints first is skipped.
+        let command = "exec " + AgentCatalog.command(executable: executable, arguments: unified.args)
+        var env = ShellEnvironment.make(sessionID: id)
+        env["TERM"] = "dumb"
+        let launch = UnifiedSession.Launch(executable: shell, arguments: ["-l", "-i", "-c", command], environment: env,
+                                           directory: directory, agentName: spec.name, clientVersion: clientVersion,
+                                           resume: resume, model: model, effort: effort, savedSignIn: unified.savedSignIn)
+        let e = Entry(id: id, agent: spec.id, name: spec.name, statusApp: spec.statusApp, launch: launch,
+                      machine: PresenceMachine(speaking: speaking))
+        entries[id] = e
+        if !asleep { start(id) }
+    }
+
+    /// Starts the agent, or starts it again after it stopped. An earlier conversation is asked
+    /// for by the agent's own id, and loaded from the agent's own record.
+    func start(_ id: Int) {
+        guard let e = entries[id] else { return }
+        if let old = e.session, old.phase != .failed, old.phase != .closed { return }
+        if let old = e.session {
+            // A restart keeps the model and level the conversation had, not the first choice.
+            old.close()
+            e.launch.model = nil
+            e.launch.effort = nil
+        }
+        e.launch.resume = e.agentSession
+        let s = UnifiedSession(e.launch)
+        e.session = s
+        send(e, ["op": "reset"])
+        s.onEvent = { [weak self, weak e, weak s] event in
+            guard let self, let e, let s, e.session === s else { return }
+            self.send(e, event)
+        }
+        s.onActivity = { [weak self, weak e, weak s] activity in
+            guard let self, let e, let s, e.session === s else { return }
+            self.activity(e, activity)
+        }
+        s.onSessionID = { [weak self, weak e, weak s] sid in
+            guard let self, let e, let s, e.session === s else { return }
+            e.agentSession = sid
+            self.onSessionID?(e.id, sid)
+        }
+        s.onTurn = { [weak self, weak e, weak s] turn in
+            guard let self, let e, let s, e.session === s else { return }
+            self.onTurn?(e.id, turn)
+        }
+        s.start()
+    }
+
+    private func send(_ e: Entry, _ event: [String: Any]) {
+        e.seq += 1
+        onEvent?(e.id, event, e.seq)
+    }
+
+    private func activity(_ e: Entry, _ a: UnifiedSession.Activity) {
+        let report: PresenceMachine.Report
+        switch a {
+        case .idle: report = e.session?.phase == .closed ? .cleared : .idle
+        case .working: report = .working
+        case .done: report = .done
+        case .failed: report = .failed
+        case .needsYou(let why): report = .needs(why.contains("sign in") ? .auth : .permission, why)
+        }
+        let before = e.machine.presence
+        if e.machine.report(report, app: e.statusApp) { onPresence?(e.id, before, e.machine.presence) }
+    }
+
+    // MARK: From the person
+
+    func prompt(_ id: Int, text: String, images: [UnifiedSession.Image]) -> Bool {
+        guard let s = entries[id]?.session else { return false }
+        return s.prompt(text, images: images)
+    }
+
+    func cancel(_ id: Int) { entries[id]?.session?.cancel() }
+    func answer(_ id: Int, item: String, option: String) { entries[id]?.session?.answer(item, option: option) }
+    func setOption(_ id: Int, option: String, value: Any) { entries[id]?.session?.setOption(option, value) }
+    func signIn(_ id: Int, method: String) { entries[id]?.session?.signIn(method) }
+
+    func close(_ id: Int) {
+        guard let e = entries[id] else { return }
+        e.session?.close()
+        let before = e.machine.presence
+        e.machine.exited()
+        if before != e.machine.presence { onPresence?(id, before, e.machine.presence) }
+        entries[id] = nil
+    }
+
+    func closeAll() {
+        for e in entries.values { e.session?.close() }
+        entries.removeAll()
+    }
+
+    // MARK: For the interface
+
+    func snapshot(_ id: Int) -> [String: Any] {
+        guard let e = entries[id] else { return [:] }
+        var out = e.session?.snapshot() ?? ["state": asleepState(e), "items": [[String: Any]]()]
+        out["seq"] = e.seq
+        return out
+    }
+
+    private func asleepState(_ e: Entry) -> [String: Any] {
+        ["phase": "asleep", "agent": e.name, "images": false, "options": [[String: Any]](), "problem": "", "detail": "",
+         "signingIn": false, "canReopen": e.agentSession != nil]
+    }
+
+    func live() -> [[String: Any]] {
+        entries.keys.sorted().compactMap { id in
+            guard let e = entries[id] else { return nil }
+            var out: [String: Any] = ["id": id, "kind": "unified", "agent": e.agent, "shell": e.name]
+            if let sid = e.agentSession { out["agentSession"] = sid }
+            return out
+        }
+    }
+
+    func info(_ id: Int) -> [String: Any]? {
+        guard let e = entries[id] else { return nil }
+        var out: [String: Any] = ["running": e.session?.phase == .working, "program": e.name, "cwd": e.launch.directory, "kind": "unified"]
+        if let sid = e.agentSession { out["agentSession"] = sid }
+        return out
+    }
+
+    var workingCount: Int { entries.values.filter { $0.session?.phase == .working }.count }
+
+    func setFocus(_ focusedID: Int?) {
+        for (id, e) in entries {
+            let before = e.machine.presence
+            if e.machine.setFocused(id == focusedID) { onPresence?(id, before, e.machine.presence) }
+        }
+    }
+
+    func touch(_ id: Int) {
+        guard let e = entries[id] else { return }
+        let before = e.machine.presence
+        if e.machine.touched() { onPresence?(id, before, e.machine.presence) }
+    }
+
+    func settingsChanged(_ speaking: Set<NoticeCause>) {
+        for e in entries.values { e.machine.speaking = speaking }
+    }
+}

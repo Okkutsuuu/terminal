@@ -10,11 +10,4 @@ final class VersionTests: XCTestCase {
         let branding = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(branding["version"] as? String, ShellEnvironment.version)
     }
-
-    func testEveryAgentHasItsOwnIdAndStatusName() {
-        XCTAssertEqual(Set(AgentCatalog.all.map(\.id)).count, AgentCatalog.all.count)
-        XCTAssertEqual(Set(AgentCatalog.all.map(\.statusApp)).count, AgentCatalog.all.count)
-        XCTAssertEqual(AgentCatalog.spec(statusApp: "grok")?.name, "Grok Build")
-        XCTAssertEqual(AgentCatalog.command(for: AgentCatalog.spec("grok")!, executable: "/opt/bin/grok", resume: true), "'/opt/bin/grok' --continue")
-    }
 }

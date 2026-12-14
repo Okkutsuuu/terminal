@@ -13,6 +13,9 @@ struct LaunchOptions {
     var testRestore: URL?
     /// Self-test only: end the interface's process on purpose and check the sessions carry on.
     var testCrash = false
+    /// Self-test only: a stand-in agent (Tests/fixtures/fake-acp-agent.mjs) offered as an agent,
+    /// so Unified Mode is checked end to end without anyone's account.
+    var testFakeAgent: String?
     var size: NSSize?
 
     init(_ args: [String]) {
@@ -26,6 +29,7 @@ struct LaunchOptions {
             case "--test-sites": testSites = true
             case "--test-restore": i += 1; if i < args.count { testRestore = URL(fileURLWithPath: args[i]) }
             case "--test-crash": testCrash = true
+            case "--test-fake-agent": i += 1; if i < args.count { testFakeAgent = args[i] }
             case "--size":
                 i += 1
                 if i < args.count {
@@ -45,6 +49,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private(set) var settings: SettingsStore!
     private(set) var appState: AppStateStore!
     private(set) var sessions: SessionHost!
+    private(set) var catalog = AgentCatalog(specs: [])
+    let unified = UnifiedHost()
+    private var agentStatus: [String: AgentStatus] = [:]
+    private var unifiedPending: [[String: Any]] = []
+    private var unifiedFlushScheduled = false
     private(set) var smartFocus: SmartFocus!
     private var menus: Menus!
     private(set) var window: NSWindow!
@@ -82,7 +91,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         appState = AppStateStore(url: test ? options.testRestore?.appendingPathComponent("state.json") : Storage.state)
         appState.pruneMissing { FileManager.default.fileExists(atPath: $0) }
         workspacesJSON = appState.workspaces
-        sessions = SessionHost(settings: settings, appState: appState)
+        catalog = AgentCatalog(url: config.webRoot.appendingPathComponent("config/agents.json"))
+        if test, let script = options.testFakeAgent, let fake = SelfTest.fakeAgent(script: script) { catalog = catalog.adding(fake) }
+        sessions = SessionHost(settings: settings, appState: appState, catalog: catalog)
         smartFocus = SmartFocus(settings: settings) { [weak self] in self?.stageController }
         smartFocus.nameOf = { [weak self] id in self?.sessionName(id) ?? "A session" }
         smartFocus.onChange = { [weak self] in self?.pushStage() }
@@ -194,6 +205,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // Output not yet handed over is part of what each session replays.
         pending.removeAll()
         carry.removeAll()
+        unifiedPending.removeAll()
         detached = Set(sessions.entries.keys)
         let now = ProcessInfo.processInfo.systemUptime
         crashes = crashes.filter { now - $0 < 60 } + [now]
@@ -210,24 +222,69 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         webView.reload()
     }
 
+    /// Finds the agents on the person's PATH, then asks each one found about itself: its
+    /// version, whether it is signed in and how that is billed, and its models (`AgentProbe`).
+    /// Only the agents' own commands are run; none of their files are read.
     private func detectAgents() {
         let shell = ShellEnvironment.loginShell()
+        let catalog = self.catalog
         DispatchQueue.global(qos: .userInitiated).async {
             let path = AgentCatalog.loginPath(shell: shell) ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
-            let found = AgentCatalog.detect(path: path)
+            let found = catalog.detect(path: path)
             DispatchQueue.main.async {
                 self.agents = found
                 self.agentsDetected = true
                 self.sessions.agentPaths = found
-                self.js("okk.agents(list)", ["list": self.agentList()])
+                self.agentStatus = self.agentStatus.filter { found[$0.key] != nil }
+                self.pushAgents()
+            }
+            for spec in catalog.specs where found[spec.id] != nil {
+                DispatchQueue.global(qos: .utility).async {
+                    var status = AgentProbe.run(spec: spec, shell: shell)
+                    if status.path == nil { status.path = found[spec.id] }
+                    DispatchQueue.main.async {
+                        self.agentStatus[spec.id] = status
+                        self.pushAgents()
+                    }
+                }
             }
         }
     }
 
+    private func pushAgents() { js("okk.agents(list, all)", ["list": agentList(), "all": agentAll()]) }
+
+    /// The agents found on this Mac, for the Launchpad and the menus.
     private func agentList() -> [[String: Any]] {
-        AgentCatalog.all.compactMap { spec in
-            guard let path = agents[spec.id] else { return nil }
-            return ["id": spec.id, "name": spec.name, "path": path, "canResume": spec.resumeArgs != nil]
+        catalog.specs.compactMap { spec in
+            guard let path = agents[spec.id], agentStatus[spec.id]?.genuine != false else { return nil }
+            return ["id": spec.id, "name": spec.name, "path": path, "canResume": spec.canResume]
+        }
+    }
+
+    /// Every agent Okkutsu knows, with what this Mac's copy says about itself, for the Switch.
+    private func agentAll() -> [[String: Any]] {
+        catalog.specs.map { spec in
+            let st = agentStatus[spec.id]
+            let found = agents[spec.id] != nil
+            var out: [String: Any] = [
+                "id": spec.id, "name": spec.name, "vendor": spec.vendor, "installed": found && st?.genuine != false,
+                "impostor": found && st?.genuine == false, "probed": st != nil || !found,
+                "version": st?.version ?? "", "checkedWith": spec.checkedWith,
+                "billing": st?.billing.rawValue ?? "unknown", "account": st?.account ?? "", "env": st?.env ?? [],
+                "models": (st?.models ?? spec.models.list).map { m -> [String: Any] in
+                    var o: [String: Any] = ["id": m.id, "name": m.name]
+                    if let e = m.efforts { o["efforts"] = e }
+                    if m.isDefault == true { o["isDefault"] = true }
+                    return o
+                },
+                "modelsFromAgent": st?.modelsFromAgent ?? false, "modelsNote": spec.models.note, "efforts": spec.efforts,
+                "canResume": spec.canResume, "unified": spec.unified != nil, "unifiedWhy": spec.unifiedWhy,
+                "capabilities": spec.capabilities, "canSignIn": spec.signIn != nil,
+                "native": ["model": spec.native.model != nil, "effort": spec.native.effort != nil, "prompt": spec.native.prompt == true,
+                           "session": spec.native.sessionID != nil && spec.native.resumeSession != nil],
+            ]
+            if let signedIn = st?.signedIn { out["signedIn"] = signedIn }
+            return out
         }
     }
 
@@ -250,6 +307,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         sessions.onProgram = { [weak self] id, name in self?.js("okk.program(id, name)", ["id": id, "name": name.map { $0 as Any } ?? NSNull()]) }
         sessions.onBell = { [weak self] _ in if self?.settings.string("terminal.bell") == "sound" { NSSound.beep() } }
+        unified.onPresence = sessions.onPresence
+        unified.onEvent = { [weak self] id, event, seq in self?.enqueueUnified(id, event, seq) }
+    }
+
+    /// Changes to Unified conversations go to the interface once per turn of the run loop: a
+    /// reply that streams in many small pieces is one call, not hundreds.
+    private func enqueueUnified(_ id: Int, _ event: [String: Any], _ seq: Int) {
+        guard booted else { return }    // an interface that starts over asks for the whole conversation
+        unifiedPending.append(["id": id, "seq": seq, "e": event])
+        if !unifiedFlushScheduled {
+            unifiedFlushScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.unifiedFlushScheduled = false
+                let batch = self.unifiedPending
+                self.unifiedPending.removeAll()
+                if !batch.isEmpty { self.js("okk.unified(list)", ["list": batch]) }
+            }
+        }
     }
 
     static func encode(_ p: Presence, agentName: String?) -> [String: Any] {
@@ -259,13 +335,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func agentName(_ statusApp: String?) -> String? {
         guard let a = statusApp else { return nil }
-        return AgentCatalog.spec(statusApp: a)?.name ?? a
+        return catalog.spec(statusApp: a)?.name ?? a
     }
 
     /// What the tab says, for notices and notifications.
     func sessionName(_ id: Int) -> String {
         if let names = interfaceState["names"] as? [String: String], let n = names[String(id)] { return n }
-        if let e = sessions.entries[id], let a = e.reportingAgent ?? e.launchedAgent, let spec = AgentCatalog.spec(a) { return spec.name }
+        if let e = sessions.entries[id], let a = e.reportingAgent ?? e.launchedAgent, let spec = catalog.spec(a) { return spec.name }
+        if let e = unified.entries[id] { return e.name }
         return "A session"
     }
 
@@ -366,16 +443,52 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(bootInfo(), nil)
             selfTest?.interfaceBooted()
         case "spawn":
-            do {
-                let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,
-                                           agent: b["agent"] as? String, resume: b["resume"] as? Bool ?? false)
-                if let cwd = b["cwd"] as? String, b["project"] as? Bool == true { appState.opened(cwd) }
-                reply(["id": r.id, "shell": r.shell], nil)
-            } catch SessionHost.SpawnError.noAgent {
-                reply(nil, "That agent was not found on this Mac.")
-            } catch {
-                reply(nil, "The session could not start.")
+            spawn(b, reply)
+        case "agent.signIn":
+            // The agent's own sign-in command, started in a terminal for the person to complete.
+            guard let agent = b["agent"] as? String, let spec = catalog.spec(agent), let words = spec.signIn, let exe = agents[agent] else {
+                reply(nil, "That agent was not found on this Mac."); return
             }
+            do {
+                let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24, agent: nil,
+                                           command: AgentCatalog.command(executable: exe, arguments: words))
+                reply(["id": r.id, "shell": r.shell], nil)
+            } catch { reply(nil, "The session could not start.") }
+        case "agents.status":
+            reply(["list": agentList(), "all": agentAll()], nil)
+        case "unified.open":
+            guard let agent = b["agent"] as? String, let spec = catalog.spec(agent), spec.unified != nil, let exe = agents[agent] else {
+                reply(nil, "That agent cannot be used in Unified Mode on this Mac."); return
+            }
+            let dir = SessionHost.folder(b["cwd"] as? String)
+            let new = sessions.newID()
+            unified.open(id: new, spec: spec, executable: exe, shell: sessions.shell(), directory: dir, clientVersion: config.version,
+                         model: Self.choiceWord(b["model"]), effort: Self.choiceWord(b["effort"]),
+                         resume: (b["resume"] as? String).flatMap { AgentCatalog.validSessionID($0) ? $0 : nil },
+                         speaking: sessions.speaking(), asleep: b["asleep"] as? Bool ?? false)
+            if b["project"] as? Bool == true { appState.opened(dir) }
+            reply(["id": new, "shell": spec.name, "cwd": dir], nil)
+        case "unified.start":
+            unified.start(id)
+            reply(nil, nil)
+        case "unified.snapshot":
+            reply(unified.snapshot(id), nil)
+        case "unified.prompt":
+            let text = String((b["text"] as? String ?? "").prefix(1 << 20))
+            reply(["ok": unified.prompt(id, text: text, images: [])], nil)
+        case "unified.cancel":
+            unified.cancel(id)
+            reply(nil, nil)
+        case "unified.answer":
+            // Only ever the person's own click or key on one of the agent's offered answers.
+            if let item = b["item"] as? String, let option = b["option"] as? String { unified.answer(id, item: item, option: option) }
+            reply(nil, nil)
+        case "unified.option":
+            if let option = b["option"] as? String, let value = b["value"] { unified.setOption(id, option: option, value: value) }
+            reply(nil, nil)
+        case "unified.signIn":
+            if let method = b["method"] as? String { unified.signIn(id, method: method) }
+            reply(nil, nil)
         case "input":
             if let s = b["data"] as? String {
                 // Binary input (old mouse reports) arrives one byte per character.
@@ -390,17 +503,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(attach(id), nil)
         case "touch":
             sessions.touch(id)
+            unified.touch(id)
             reply(nil, nil)
         case "resize":
             sessions.resize(id, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24)
             reply(nil, nil)
         case "info":
-            reply(sessions.info(id), nil)
+            reply(unified.info(id) ?? sessions.info(id), nil)
         case "close":
-            sessions.close(id)
+            if unified.entries[id] != nil {
+                unified.close(id)
+                smartFocus.sessionClosed(id)
+                js("okk.exit(id, code)", ["id": id, "code": 0])
+            } else {
+                sessions.close(id)
+            }
             reply(nil, nil)
         case "focus":
             sessions.setFocus(window.isKeyWindow ? b["id"] as? Int : nil)
+            unified.setFocus(window.isKeyWindow ? b["id"] as? Int : nil)
             reply(nil, nil)
         case "ui-state":
             // Names on the tabs and what the window holds, for notices and the menus.
@@ -479,6 +600,42 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
     }
 
+    /// A model or reasoning level as chosen in the Switch: a short plain word, or nothing.
+    static func choiceWord(_ v: Any?) -> String? {
+        guard let s = v as? String, AgentCatalog.validModel(s) else { return nil }
+        return s
+    }
+
+    /// Starts a terminal session: a shell, or an agent's own terminal interface (Native Mode)
+    /// with the model, reasoning level, resume and first message the person chose.
+    private func spawn(_ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        let agent = b["agent"] as? String
+        var choice = AgentChoice(model: Self.choiceWord(b["model"]), effort: Self.choiceWord(b["effort"]))
+        if let agent, let spec = catalog.spec(agent) {
+            if let sid = b["resumeSession"] as? String, AgentCatalog.validSessionID(sid), spec.native.resumeSession != nil {
+                choice.resume = .session(sid)
+            } else if b["resume"] as? Bool == true {
+                choice.resume = .last
+            } else if spec.native.sessionID != nil, spec.native.resumeSession != nil {
+                // The agent is given an id for its new session, so the session can be returned to.
+                choice.sessionID = UUID().uuidString.lowercased()
+            }
+            if let p = b["prompt"] as? String, !p.isEmpty { choice.prompt = String(p.prefix(64 << 10)) }
+        }
+        do {
+            let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,
+                                       agent: agent, choice: choice)
+            if let cwd = b["cwd"] as? String, b["project"] as? Bool == true { appState.opened(cwd) }
+            var out: [String: Any] = ["id": r.id, "shell": r.shell, "dropped": r.dropped]
+            if let sid = sessions.entries[r.id]?.agentSession { out["agentSession"] = sid }
+            reply(out, nil)
+        } catch SessionHost.SpawnError.noAgent {
+            reply(nil, "That agent was not found on this Mac.")
+        } catch {
+            reply(nil, "The session could not start.")
+        }
+    }
+
     private func bootInfo() -> [String: Any] {
         let launch: String
         switch settings.string("general.startup") {
@@ -487,8 +644,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         default: launch = (workspacesJSON?.isEmpty == false) ? "restore" : "launchpad"
         }
         // After the interface's process died, the sessions that kept running are handed back.
-        let live = recovering ? sessions.live(agentName: { self.agentName($0) }) : []
+        var live = recovering ? sessions.live(agentName: { self.agentName($0) }) : []
         detached = Set(live.compactMap { $0["id"] as? Int })
+        if recovering { live += unified.live() }
         let restoring = recovering && (workspacesJSON?.isEmpty == false || !live.isEmpty)
         recovering = false
         let persists = !options.selfTest || options.testRestore != nil
@@ -497,7 +655,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         return [
             "branding": config.branding, "platforms": config.platforms, "commands": config.commands,
             "settings": settings.all, "recents": recents(), "resumables": resumables(), "agents": agentList(),
-            "agentsKnown": AgentCatalog.all.map { ["id": $0.id, "name": $0.name] },
+            "agentsKnown": catalog.specs.map { ["id": $0.id, "name": $0.name] }, "agentsAll": agentAll(),
             "workspaces": remembers ? (workspacesJSON.map { $0 as Any } ?? NSNull()) : NSNull(),
             "launch": restoring ? "restore" : (!persists ? "launchpad" : launch), "agentsDetected": agentsDetected,
             "persist": remembers,
@@ -513,7 +671,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func resumables() -> [[String: Any]] {
         appState.resumables.compactMap { r in
-            guard let spec = AgentCatalog.spec(r.agent), FileManager.default.fileExists(atPath: r.path) else { return nil }
+            guard let spec = catalog.spec(r.agent), FileManager.default.fileExists(atPath: r.path) else { return nil }
             return ["agent": r.agent, "name": spec.name, "path": r.path, "project": (r.path as NSString).lastPathComponent,
                     "title": r.title, "stoppedAt": r.stoppedAt.timeIntervalSince1970 * 1000]
         }
@@ -601,7 +759,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func settingChanged(_ key: String) {
         if key == "shortcuts" { menus.applyShortcuts() }
-        if key.hasPrefix("smartFocus.") || key == "terminal.bell" { sessions.settingsChanged() }
+        if key.hasPrefix("smartFocus.") || key == "terminal.bell" { sessions.settingsChanged(); unified.settingsChanged(sessions.speaking()) }
         if key == "appearance.interface" { applyAppearanceSetting() }
         js("okk.settings(s)", ["s": settings.all])
     }
@@ -703,7 +861,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     // MARK: Window and quitting
 
     func windowDidBecomeKey(_ n: Notification) { js("okk.window(w)", ["w": windowState()]) }
-    func windowDidResignKey(_ n: Notification) { sessions.setFocus(nil); js("okk.window(w)", ["w": windowState()]) }
+    func windowDidResignKey(_ n: Notification) { sessions.setFocus(nil); unified.setFocus(nil); js("okk.window(w)", ["w": windowState()]) }
     func windowDidEnterFullScreen(_ n: Notification) { web.dragEnabled = false; js("okk.window(w)", ["w": windowState()]) }
     func windowDidExitFullScreen(_ n: Notification) { web.dragEnabled = true; js("okk.window(w)", ["w": windowState()]) }
     func applicationDidBecomeActive(_ n: Notification) { js("okk.window(w)", ["w": windowState()]) }
@@ -725,7 +883,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let running = sessions.runningCount
+        let running = sessions.runningCount + unified.workingCount
         if running > 0 && settings.bool("general.confirmClose") && !options.selfTest {
             let a = NSAlert()
             a.messageText = "Quit \(config.appName)?"
@@ -741,6 +899,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     func applicationWillTerminate(_ n: Notification) {
         if !options.selfTest || options.testRestore != nil { appState.setWorkspaces(enrichedWorkspaces()) }
         sessions.hangUpAll()
+        unified.closeAll()
     }
 
     /// The interface's description of the open workspaces, with each session's current folder,
@@ -751,7 +910,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
               var list = root["workspaces"] as? [[String: Any]] else { return workspacesJSON }
         for i in list.indices {
             guard var ss = list[i]["sessions"] as? [[String: Any]] else { continue }
-            for j in ss.indices { if let id = ss[j]["id"] as? Int, let cwd = sessions.cwd(id) { ss[j]["cwd"] = cwd } }
+            for j in ss.indices {
+                guard let id = ss[j]["id"] as? Int else { continue }
+                if let cwd = sessions.cwd(id) { ss[j]["cwd"] = cwd }
+                // A Unified conversation is found again by the agent's own id for it.
+                if let u = unified.info(id) { ss[j]["cwd"] = u["cwd"]; ss[j]["agentSession"] = u["agentSession"] }
+            }
             list[i]["sessions"] = ss
         }
         root["workspaces"] = list

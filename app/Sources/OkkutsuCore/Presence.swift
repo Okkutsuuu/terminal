@@ -77,6 +77,33 @@ public struct PresenceMachine: Sendable {
         }
     }
 
+    /// What an agent that Okkutsu talks to directly (Unified Mode) is doing, in the same terms
+    /// as a terminal agent's own reports.
+    public enum Report: Equatable, Sendable {
+        case working, done, idle, failed
+        case needs(NoticeCause, String)
+        /// The agent is gone.
+        case cleared
+    }
+
+    @discardableResult
+    public mutating func report(_ r: Report, app: String) -> Bool {
+        let before = presence
+        presence.agent = app
+        presence.reporting = r != .cleared
+        switch r {
+        case .working: settle(.working)
+        case .done: settle(focused ? .idle : .done)
+        case .idle: settle(.idle)
+        case .failed: raise(.error, reason: "Stopped with an error")
+        case .needs(let cause, let reason): raise(cause, reason: Self.shorten(reason))
+        case .cleared:
+            settle(.idle)
+            presence.agent = nil
+        }
+        return presence != before
+    }
+
     /// Enter "needs you". A repeat of the same request does not bring back a notice the person
     /// already dismissed by touching the session.
     private mutating func raise(_ cause: NoticeCause, reason: String) {

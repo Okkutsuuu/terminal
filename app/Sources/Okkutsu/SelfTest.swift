@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import OkkutsuCore
 
 /// The app's own end-to-end check (TESTING.md). The interface drives itself through the real
 /// controls (web/js/selftest.js) and asks the host for what only the host can do: snapshots of
@@ -12,6 +13,26 @@ final class SelfTest {
     window.addEventListener('error', (e) => { try { webkit.messageHandlers.okkutsu.postMessage({ type: 'test.error', message: String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0) }); } catch (x) {} });
     window.addEventListener('unhandledrejection', (e) => { try { webkit.messageHandlers.okkutsu.postMessage({ type: 'test.error', message: 'unhandled: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason) }); } catch (x) {} });
     """
+
+    /// The stand-in agent of the tests, as a catalog entry. It is run with Node, so `node` is the
+    /// program looked for on the PATH. Only a run started with --selftest ever has it.
+    nonisolated static func fakeAgent(script: String) -> AgentSpec? {
+        guard FileManager.default.isReadableFile(atPath: script) else { return nil }
+        var levels = [String: [String]]()
+        for key in ["authentication", "models", "reasoning", "sessionCreate", "sessionRestore", "modelSwitch", "agentSwitch",
+                    "permissions", "attachments", "streaming", "lifecycle", "cancel", "recovery"] { levels[key] = ["yes", ""] }
+        levels["accountSelection"] = ["no", "The stand-in has no accounts"]
+        levels["usage"] = ["partial", "What the stand-in reports"]
+        let spec: [String: Any] = [
+            "id": "fake", "binary": "node", "name": "Fake Agent", "vendor": "Okkutsu tests", "statusApp": "fake", "checkedWith": "test",
+            "version": ["--version"], "billingEnv": [String](), "efforts": [String](), "native": [String: Any](),
+            "models": ["kind": "catalog", "note": "", "list": [Any]()] as [String: Any],
+            "unified": ["args": [script], "savedSignIn": "fake-token"] as [String: Any], "unifiedWhy": "",
+            "capabilities": ["unified": levels],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: spec) else { return nil }
+        return try? JSONDecoder().decode(AgentSpec.self, from: data)
+    }
 
     private unowned let app: AppController
     private let dir: URL

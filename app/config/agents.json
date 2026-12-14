@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "checked": "2026-12-14",
+  "about": "The coding agents Okkutsu knows how to start, and what each one really supports. Facts here come from PROVIDERS.md. Where an agent can list its own models, Okkutsu asks it; the lists below are only used where it cannot.",
+  "agents": [
+    {
+      "id": "claude",
+      "binary": "claude",
+      "name": "Claude Code",
+      "vendor": "Anthropic",
+      "statusApp": "claude-code",
+      "checkedWith": "2.1.346",
+      "version": ["--version"],
+      "identity": { "args": ["--version"], "contains": "Claude Code" },
+      "auth": { "kind": "claude", "args": ["auth", "status", "--json"] },
+      "signIn": ["auth", "login"],
+      "billingEnv": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"],
+      "models": {
+        "kind": "catalog",
+        "note": "Claude Code's own short names. Each one means its newest model of that family. You can also type a full model name.",
+        "list": [
+          { "id": "fable", "name": "Fable" },
+          { "id": "opus", "name": "Opus" },
+          { "id": "sonnet", "name": "Sonnet" },
+          { "id": "haiku", "name": "Haiku" }
+        ]
+      },
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "native": {
+        "model": ["--model", "{}"],
+        "effort": ["--effort", "{}"],
+        "resumeLast": ["--continue"],
+        "resumeSession": ["--resume", "{}"],
+        "sessionID": ["--session-id", "{}"],
+        "prompt": true
+      },
+      "unifiedWhy": "Anthropic's terms let a Claude subscription be used only in Claude Code's own interface, so Okkutsu runs Claude Code itself, in a real terminal.",
+      "capabilities": {
+        "native": {
+          "authentication": ["yes", "Claude Code's own sign-in, in its terminal"],
+          "accountSelection": ["partial", "One account at a time. Change it with Claude Code's own sign-out and sign-in"],
+          "models": ["partial", "Short names from Okkutsu's catalog, or a name you type"],
+          "reasoning": ["yes", "Chosen when the session starts"],
+          "sessionCreate": ["yes", ""],
+          "sessionRestore": ["yes", "Claude Code's own resume, by session"],
+          "modelSwitch": ["partial", "Okkutsu starts a new session with the new model. Inside a session, Claude Code's /model still works"],
+          "agentSwitch": ["yes", "With a handoff you read and approve"],
+          "permissions": ["yes", "Claude Code's own prompts, answered by you in the terminal"],
+          "attachments": ["partial", "The image is saved to a private file and its path is put in the terminal for you to send"],
+          "streaming": ["yes", "Drawn by Claude Code"],
+          "lifecycle": ["yes", "Working, needs you and finished, as Claude Code reports them"],
+          "usage": ["no", "Only inside Claude Code, with /usage"],
+          "cancel": ["yes", "Claude Code's own keys"],
+          "recovery": ["partial", "Okkutsu says when it stops. Its session can be resumed"]
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "binary": "codex",
+      "name": "Codex",
+      "vendor": "OpenAI",
+      "statusApp": "codex",
+      "checkedWith": "0.177.1",
+      "version": ["--version"],
+      "identity": { "args": ["--version"], "contains": "codex" },
+      "auth": { "kind": "codex", "args": ["login", "status"] },
+      "signIn": ["login"],
+      "billingEnv": ["OPENAI_API_KEY", "CODEX_API_KEY"],
+      "models": {
+        "kind": "codex",
+        "args": ["debug", "models", "--bundled"],
+        "note": "From the model list built into your copy of Codex. You can also type a model name.",
+        "list": []
+      },
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "native": {
+        "model": ["-m", "{}"],
+        "effort": ["-c", "model_reasoning_effort={}"],
+        "resumeLast": ["resume", "--last"],
+        "resumeSession": ["resume", "{}"],
+        "prompt": true
+      },
+      "unifiedWhy": "OpenAI's terms do not yet allow Codex's app interface inside a product like Okkutsu, so Okkutsu runs Codex itself, in a real terminal.",
+      "capabilities": {
+        "native": {
+          "authentication": ["yes", "Codex's own sign-in, in its terminal"],
+          "accountSelection": ["partial", "One account at a time. Change it with Codex's own sign-out and sign-in"],
+          "models": ["yes", "Read from your copy of Codex"],
+          "reasoning": ["yes", "Chosen when the session starts, from the levels each model offers"],
+          "sessionCreate": ["yes", ""],
+          "sessionRestore": ["partial", "Codex's own resume of its last session in the folder"],
+          "modelSwitch": ["partial", "Okkutsu starts a new session with the new model. Inside a session, Codex's /model still works"],
+          "agentSwitch": ["yes", "With a handoff you read and approve"],
+          "permissions": ["yes", "Codex's own prompts, answered by you in the terminal"],
+          "attachments": ["partial", "The image is saved to a private file and its path is put in the terminal for you to send"],
+          "streaming": ["yes", "Drawn by Codex"],
+          "lifecycle": ["yes", "Working, needs you and finished, as Codex reports them"],
+          "usage": ["no", "Only inside Codex, with /status"],
+          "cancel": ["yes", "Codex's own keys"],
+          "recovery": ["partial", "Okkutsu says when it stops. Its last session can be resumed"]
+        }
+      }
+    },
+    {
+      "id": "grok",
+      "binary": "grok",
+      "name": "Grok Build",
+      "vendor": "xAI",
+      "statusApp": "grok",
+      "checkedWith": "2.0.21",
+      "version": ["--version"],
+      "identity": { "args": ["--help"], "contains": "Grok Build" },
+      "auth": { "kind": "grok", "args": ["models"] },
+      "signIn": ["login"],
+      "billingEnv": ["XAI_API_KEY"],
+      "models": {
+        "kind": "grok",
+        "args": ["models"],
+        "note": "From Grok Build's own list. You can also type a model name.",
+        "list": []
+      },
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "native": {
+        "model": ["-m", "{}"],
+        "effort": ["--reasoning-effort", "{}"],
+        "resumeLast": ["--continue"],
+        "resumeSession": ["--resume", "{}"],
+        "sessionID": ["--session-id", "{}"],
+        "prompt": true
+      },
+      "unified": { "args": ["agent", "stdio"], "savedSignIn": "cached_token" },
+      "unifiedWhy": "",
+      "capabilities": {
+        "native": {
+          "authentication": ["yes", "Grok Build's own sign-in, in its terminal"],
+          "accountSelection": ["partial", "One account at a time. Change it with Grok Build's own sign-out and sign-in"],
+          "models": ["yes", "Read from Grok Build"],
+          "reasoning": ["yes", "Chosen when the session starts"],
+          "sessionCreate": ["yes", ""],
+          "sessionRestore": ["yes", "Grok Build's own resume, by session"],
+          "modelSwitch": ["partial", "Okkutsu starts a new session with the new model. Inside a session, Grok Build's own commands still work"],
+          "agentSwitch": ["yes", "With a handoff you read and approve"],
+          "permissions": ["yes", "Grok Build's own prompts, answered by you in the terminal"],
+          "attachments": ["partial", "The image is saved to a private file and its path is put in the terminal for you to send"],
+          "streaming": ["yes", "Drawn by Grok Build"],
+          "lifecycle": ["partial", "Notifications and the bell. Fuller reports depend on Grok Build"],
+          "usage": ["no", "Only inside Grok Build"],
+          "cancel": ["yes", "Grok Build's own keys"],
+          "recovery": ["partial", "Okkutsu says when it stops. Its session can be resumed"]
+        },
+        "unified": {
+          "authentication": ["yes", "The sign-in Grok Build already has. To sign in, Okkutsu opens Grok Build's own sign-in in a terminal"],
+          "accountSelection": ["partial", "One account at a time. Change it with Grok Build's own sign-out and sign-in"],
+          "models": ["yes", "Live, from the conversation itself"],
+          "reasoning": ["yes", "Live, from the conversation itself"],
+          "sessionCreate": ["yes", ""],
+          "sessionRestore": ["yes", "The earlier conversation is loaded from Grok Build's own record"],
+          "modelSwitch": ["yes", "In the same conversation"],
+          "agentSwitch": ["yes", "With a handoff you read and approve"],
+          "permissions": ["yes", "Each request is shown in the conversation and waits for your answer"],
+          "attachments": ["yes", "Images are sent with your message"],
+          "streaming": ["yes", ""],
+          "lifecycle": ["yes", "Working, needs you, finished and stopped"],
+          "usage": ["partial", "Only what Grok Build reports about the conversation"],
+          "cancel": ["yes", "Stop ends the turn"],
+          "recovery": ["yes", "If Grok Build stops, the conversation can be started again from its record"]
+        }
+      }
+    },
+    {
+      "id": "opencode",
+      "binary": "opencode",
+      "name": "OpenCode",
+      "vendor": "OpenCode",
+      "statusApp": "opencode",
+      "checkedWith": "",
+      "version": ["--version"],
+      "billingEnv": [],
+      "models": { "kind": "catalog", "note": "OpenCode chooses its model itself. Change it inside OpenCode.", "list": [] },
+      "efforts": [],
+      "native": {},
+      "unifiedWhy": "OpenCode has not been checked on a Mac for this version of Okkutsu, so it runs in a real terminal, as itself.",
+      "capabilities": {
+        "native": {
+          "authentication": ["yes", "OpenCode's own sign-in, in its terminal"],
+          "accountSelection": ["partial", "Inside OpenCode"],
+          "models": ["no", "Choose the model inside OpenCode"],
+          "reasoning": ["no", "Choose it inside OpenCode"],
+          "sessionCreate": ["yes", ""],
+          "sessionRestore": ["no", "Resume it from inside OpenCode. Okkutsu has not checked its resume command"],
+          "modelSwitch": ["no", "Inside OpenCode"],
+          "agentSwitch": ["partial", "Okkutsu can start it, but has not checked a way to hand it a first message"],
+          "permissions": ["yes", "OpenCode's own prompts, answered by you in the terminal"],
+          "attachments": ["partial", "The image is saved to a private file and its path is put in the terminal for you to send"],
+          "streaming": ["yes", "Drawn by OpenCode"],
+          "lifecycle": ["partial", "As OpenCode reports them"],
+          "usage": ["no", "Only inside OpenCode"],
+          "cancel": ["yes", "OpenCode's own keys"],
+          "recovery": ["partial", "Okkutsu says when it stops"]
+        }
+      }
+    }
+  ]
+}
