@@ -350,6 +350,31 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertEqual(try r.run(["branch", "--list", "trunk2"]), "")
     }
 
+    /// macOS keeps temporary folders behind a link (/var is /private/var). Named by its real
+    /// spelling, the place for working copies exists once the first copy is made, and a second
+    /// copy, not made yet, is still one of its own. It was refused once (the Mac's round at
+    /// 8cdc859, with the self-test's folders under /tmp).
+    func testASecondWorkingCopyIsMadeUnderAPlaceSpelledWithPrivate() throws {
+        guard let real = realpath(folder.path, nil) else { throw XCTSkip("the test folder has no real path") }
+        let spelled = String(cString: real)
+        free(real)
+        guard spelled.hasPrefix("/private/") else { throw XCTSkip("the temporary folder is not behind /private here") }
+        let r = try repository()
+        try r.start()
+        let place = URL(fileURLWithPath: spelled).appendingPathComponent("copies-private")
+        let home = GitWork.home(for: r.dir, under: place)
+        for n in 1...2 {
+            let made = GitWork.make(git: r.git, repo: r.dir, folder: home.appendingPathComponent("r00000a-t\(n)").path,
+                                    branch: "okkutsu/r00000a/t\(n)", under: place, path: r.path)
+            XCTAssertNoThrow(try made.get(), "working copy \(n)")
+        }
+        XCTAssertThrowsError(try GitWork.make(git: r.git, repo: r.dir, folder: place.path + "/x/../../elsewhere/r00000a-t3",
+                                              branch: "okkutsu/r00000a/t3", under: place, path: r.path).get(), "still not outside it")
+        XCTAssertEqual(GitWork.words("/a/./b//c/../d"), "/a/b/d")
+        XCTAssertNil(GitWork.words("/a/../../b"), "nothing above the top")
+        XCTAssertNil(GitWork.words("a/b"), "only a whole path")
+    }
+
     func testTheRepositorysHooksDoNotRunForOkkutsusCommands() throws {
         let r = try repository()
         try r.start()

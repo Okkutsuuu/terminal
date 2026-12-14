@@ -106,6 +106,22 @@ public enum GitWork {
         return base.appendingPathComponent(word + "-" + String(ContinuityStore.fileName(root: root).prefix(8)))
     }
 
+    /// An absolute path's words with "." and ".." worked out, and nothing looked up on disk.
+    /// Nil for a path that is not whole, or that climbs above the top.
+    static func words(_ path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        var kept: [Substring] = []
+        for part in path.split(separator: "/") {
+            if part == "." { continue }
+            if part == ".." {
+                guard kept.popLast() != nil else { return nil }
+                continue
+            }
+            kept.append(part)
+        }
+        return "/" + kept.joined(separator: "/")
+    }
+
     /// Whether `folder` lies inside `base` (and is not `base` itself), with links followed.
     /// The folder itself need not exist yet: its parent is what is followed.
     public static func inside(_ folder: String, _ base: URL) -> Bool {
@@ -126,9 +142,12 @@ public enum GitWork {
             return .failure(Failure("This repository has no commit yet, so there is nothing to make a working copy from."))
         }
         // Asked before anything is made, by the words of the path alone, and again once the
-        // folders exist, with links followed.
-        let wanted = URL(fileURLWithPath: folder).standardizedFileURL.path, top = base.standardizedFileURL.path
-        guard wanted.hasPrefix(top + "/"), !wanted.contains("/../") else { return .failure(Failure("That is not a place for one of Okkutsu's working copies.")) }
+        // folders exist, with links followed. The words alone means nothing is looked up on
+        // disk: Foundation's standardizing drops a leading /private only from a path that
+        // exists, so the place, once made, and a copy not made yet were spelled apart there.
+        guard let wanted = words(folder), let top = words(base.path), wanted.hasPrefix(top + "/") else {
+            return .failure(Failure("That is not a place for one of Okkutsu's working copies."))
+        }
         let parent = URL(fileURLWithPath: folder).deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
