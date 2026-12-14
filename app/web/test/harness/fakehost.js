@@ -21,8 +21,12 @@
     a11y: { reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false },
     // Runs of several agents: what is kept per project, what an agent "wrote" as its report
     // (by task), what git "says" each task changed, how the tests end (in order; 0 when none
-    // is left), and whether a working copy's changes fit.
+    // is left), and whether a working copy's changes fit. `noCopies`: why the repository gets
+    // no working copies. `ignored`: how much git ignores in a copy. `unstaged`: branches whose
+    // staged work the person took out of their folder again. `review`: what to add to what
+    // a look at a copy's changes answers (a long diff, a Git LFS file).
     orch: {}, plain: false, reports: {}, changedBy: {}, outside: {}, testExits: [], testsHang: false, merge: 'clean',
+    noCopies: '', ignored: 1, unstaged: [], review: {},
     echo: true, nextID: 1, sessions: {}, log: [], acked: {}, sent: {}, settings: { ...C.settings },
     ...JSON.parse(sessionStorage.getItem('okk-host') || '{}'),
   };
@@ -124,7 +128,13 @@
   };
 
   // ----- Runs of several agents: a small stand-in for OrchestrationHost -----
-  const book = (root) => (H.orch[root] = H.orch[root] || { run: null, areas: [], starts: {}, marks: {}, testCommand: '' });
+  const book = (root) => {
+    const k = (H.orch[root] = H.orch[root] || {});
+    for (const [key, v] of Object.entries({ run: null, areas: [], starts: {}, marks: {}, testCommand: '', unread: {}, files: {} })) if (k[key] === undefined) k[key] = v;
+    return k;
+  };
+  /// Staged before, and still in the person's folder as it was staged.
+  const held = (a) => !!a.integrated && !H.unstaged.includes(a.branch);
   const ownerOf = (run, id, seen = []) => {
     const t = run.tasks.find((x) => x.id === id);
     if (!t || !run.git || seen.includes(id)) return null;
@@ -153,6 +163,9 @@
     if (k.run.state !== 'going') return 'This run is not going, so nothing is started.';
     const no = notAllowed(k.run, d.brief.task);
     if (no) return no;
+    const t = k.run.tasks.find((x) => x.id === d.brief.task);
+    if (t.agent !== d.brief.agent) return `${d.brief.task} was given to another agent after this brief was written. Read its brief again.`;
+    if (H.folderGone) return `The folder ${d.brief.task} works in is no longer there.`;
     const most = Math.min(k.run.limits.attempts, 5);
     return (k.starts[d.brief.task] || 0) >= most ? `${d.brief.task} has been started ${most} ${most === 1 ? 'time' : 'times'}, which is this run's limit for a task.` : null;
   };
@@ -161,12 +174,21 @@
     if (!d || !d.brief) return;
     const k = book(d.brief.root);
     k.starts[d.brief.task] = (k.starts[d.brief.task] || 0) + 1;
+    // Only the file this attempt was told to write is its report.
+    k.files[d.brief.task] = d.brief.report;
+    delete k.unread[d.brief.task];
     H.sessions[id].task = { ...d.brief };
   };
-  /// As the host's watcher does when a task's agent has written its report file.
-  H.agentReports = (task, said) => {
-    const hit = Object.values(H.sessions).find((x) => x.task && x.task.task === task);
-    if (hit) window.okk.orch({ root: hit.task.root, run: hit.task.run, task, kind: 'report', said });
+  /// As the host's watcher does when a task's agent has written its report file: it is read,
+  /// kept until the task's work is checked, and the interface is told, with the session it is
+  /// from. `from`: a session other than the task's newest (an earlier attempt's, read late).
+  H.agentReports = (task, said, from = null) => {
+    const hits = Object.entries(H.sessions).filter(([, x]) => x.task && x.task.task === task);
+    const hit = from === null ? hits[hits.length - 1] : hits.find(([id]) => Number(id) === from);
+    if (!hit) return;
+    const [id, x] = hit;
+    book(x.task.root).unread[task] = said;
+    window.okk.orch({ root: x.task.root, run: x.task.run, task, kind: 'report', said, session: Number(id) });
   };
   /// A task's tests end, as the host says it once their terminal has ended.
   H.endTest = (id, exit) => {
@@ -264,7 +286,8 @@
           // Named by its token: the text is the one this host kept. The answer comes when the
           // agent has taken the message or refused it. `takeAs` lets a test choose which.
           const brief = (H.handoffs[m.handoff] || {}).brief;
-          if (brief && (!t || t.cwd !== brief.folder || refusal(m.handoff))) return { ok: false, sent: false };
+          if (brief && refusal(m.handoff)) return { ok: false, sent: false, why: refusal(m.handoff) };
+          if (brief && (!t || t.cwd !== brief.folder)) return { ok: false, sent: false };
           const text = t && t.phase === 'ready' ? take(m.handoff, t.agent) : null;
           if (!text) return { ok: false, sent: false };
           briefStarted(m.handoff, m.id);
@@ -465,13 +488,18 @@
         const root = m.cwd || '/Users/you';
         const k = book(root);
         const working = (a) => Object.values(H.sessions).some((x) => x.task && x.cwd === a.real);
-        return { root, git: !H.plain, noAnswer: false, changes: H.plain ? 0 : H.git.count, ...(H.plain ? {} : { branch: H.git.branch, head: H.git.head }),
-          areas: k.areas.map((a) => ({ run: a.run, task: a.task, path: a.path, branch: a.branch, base: 'abc123def456', there: a.there, working: working(a), commits: a.commits, integrated: !!a.integrated })),
-          testCommand: k.testCommand, limits: { agents: 4, attempts: 5, tasks: 12 }, ...(k.run ? { run: JSON.parse(JSON.stringify(k.run)), starts: { ...k.starts } } : {}) };
+        // The sessions this host started for the project's tasks, and its test runs: a kept
+        // run takes back only these.
+        const of = (key) => Object.entries(H.sessions).filter(([, x]) => x[key] && x[key].root === root).map(([id, x]) => ({ session: Number(id), run: x[key].run, task: x[key].task }));
+        return { root, git: !H.plain && !H.noCopies, noAnswer: !!H.orchNoAnswer, changes: H.plain ? 0 : H.git.count, ...(H.plain ? {} : { branch: H.git.branch, head: H.git.head }),
+          ...(H.noCopies && !H.plain ? { noCopies: H.noCopies } : {}),
+          areas: k.areas.map((a) => ({ run: a.run, task: a.task, path: a.path, branch: a.branch, base: 'abc123def456', there: a.there, working: working(a), commits: a.commits, integrated: held(a) })),
+          testCommand: k.testCommand, limits: { agents: 4, attempts: 5, tasks: 12 }, ...(k.run ? { run: JSON.parse(JSON.stringify(k.run)), starts: { ...k.starts } } : {}),
+          sessions: of('task'), tests: of('test'), reports: k.run ? { ...k.unread } : {}, context: on() && context(root).enabled };
       }
       case 'orch.save': {
         const k = book(m.root);
-        if (m.run) { if (!k.run || k.run.id !== m.run.id) k.starts = {}; k.run = JSON.parse(JSON.stringify(m.run)); k.testCommand = m.run.testCommand || k.testCommand; } else k.run = null;
+        if (m.run) { if (!k.run || k.run.id !== m.run.id) { k.starts = {}; k.unread = {}; k.files = {}; } k.run = JSON.parse(JSON.stringify(m.run)); k.testCommand = m.run.testCommand || k.testCommand; } else k.run = null;
         return { kept: true, saved: !H.diskFull };
       }
       case 'orch.brief': {
@@ -480,7 +508,10 @@
         if (run.state !== 'going') throw new Error('This run is not going, so nothing is started.');
         if (notAllowed(run, t.id)) throw new Error(notAllowed(run, t.id));
         if (H.briefFails) throw new Error(H.briefFails);
+        if (H.noCopies && ownerOf(run, t.id)) throw new Error(H.noCopies);
         const owner = ownerOf(run, t.id);
+        // Each attempt reports in a file of its own name, told nowhere but in its brief.
+        const file = `OKKUTSU-REPORT-${t.id}-${(0x5eed00000000 + H.nextID).toString(16).padStart(12, '0')}.md`;
         let a = owner && k.areas.find((x) => x.run === run.id && x.task === owner), made = false;
         if (owner && !a) {
           const tail = `api-1a2b3c4d/${run.id}-${owner.toLowerCase()}`;
@@ -490,21 +521,26 @@
         const folder = a ? a.real : m.root;
         const sections = [{ id: 'task', title: 'Your task', kind: 'ask', on: true, text: `${t.id}: ${t.title}${t.cause ? `\nYour last attempt was sent back: ${t.cause.kind}.` : ''}` },
           { id: 'place', title: 'Where you work', kind: 'checked', on: true, text: a ? `A working copy of your own, on the branch ${a.branch}.` : "The project's own folder." },
-          { id: 'report', title: 'When you stop', kind: 'ask', on: true, text: `Write a file named OKKUTSU-REPORT-${t.id}.md at the top of this folder. Its first line is STATUS: finished or STATUS: blocked.` }];
+          { id: 'report', title: 'When you stop', kind: 'ask', on: true, text: `Write a file named ${file} at the top of this folder. Its first line is STATUS: finished or STATUS: blocked.` }];
         const token = 'tok' + (H.nextID++);
         const d = H.handoffs[token] = { root: m.root, from: undefined, to: t.agent, intro: 'You are one of several coding agents on this project. Okkutsu Terminal put this brief together.',
-          closing: 'Do only this task.', sections, brief: { root: m.root, run: run.id, task: t.id, folder } };
+          closing: 'Do only this task.', sections, brief: { root: m.root, run: run.id, task: t.id, folder, agent: t.agent, report: file } };
         return { token, intro: d.intro, closing: d.closing, removed: 0, folder, sections: JSON.parse(JSON.stringify(sections)), git: H.git, noAnswer: false, state: 'none', kept: true,
-          limit: H.limit || 48000, partLimit: H.limit || 48000, task: t.id, where: a ? a.path : '~/api', made, ...(a ? { branch: a.branch } : {}) };
+          limit: H.limit || 48000, partLimit: H.limit || 48000, task: t.id, where: a ? a.path : '~/api', made, saved: !H.diskFull, ...(a ? { branch: a.branch } : {}) };
       }
       case 'orch.report': {
-        named(m);
-        const said = H.reports[m.task];
+        // The file of the task's last started attempt is read, if it is there. A report that
+        // was read before and not yet checked is given again.
+        const { k } = named(m);
+        if (H.reports[m.task] !== undefined && k.files[m.task]) k.unread[m.task] = H.reports[m.task];
         delete H.reports[m.task];
+        const said = k.unread[m.task];
+        (H.rested = H.rested || []).push(m.task);
         return { found: said !== undefined, said: said || '' };
       }
       case 'orch.check': {
         const { k, run, t } = named(m);
+        delete k.unread[m.task];
         if (H.checkProblem) return { compared: false, files: [], commits: 0, outside: [], problem: H.checkProblem };
         const late = H.reports[m.task];
         delete H.reports[m.task];
@@ -529,18 +565,20 @@
         if (!a) throw new Error('That working copy is not known.');
         H.seen = 'seen' + (H.nextID++);
         const files = a.commits ? [{ path: 'src/calc.js', added: 3, deleted: 1 }, { path: 'test/calc.test.js', added: 12, deleted: 0 }] : [];
-        return { run: a.run, task: a.task, branch: a.branch, base: 'abc123def456', tip: 'fed456cba321', head: H.git.head, there: a.there, path: a.path, integrated: !!a.integrated,
-          files, count: files.length, commits: a.commits, onto: H.git.branch, ignored: a.there ? 1 : 0, seen: H.seen,
+        return { run: a.run, task: a.task, branch: a.branch, base: 'abc123def456', tip: 'fed456cba321', head: H.git.head, there: a.there, path: a.path, integrated: held(a),
+          files, count: files.length, commits: a.commits, onto: H.git.branch, ignored: a.there ? H.ignored : 0, seen: H.seen,
           diff: files.length ? 'diff --git a/src/calc.js b/src/calc.js\n--- a/src/calc.js\n+++ b/src/calc.js\n@@ -1,2 +1,4 @@\n const add = (a, b) => a + b;\n-const old = 1;\n+const divide = (a, b) => a / b;\n+<img src=x onerror="window.__pwned = 1">' : '',
           merge: H.merge, ...(H.merge === 'conflicts' ? { conflicts: ['src/calc.js'] } : {}),
-          ...(H.merge === 'programs' ? { why: `This repository names a merge program of its own (sneaky). Okkutsu does not run it. Merge ${a.branch} yourself.` } : {}) };
+          ...(H.merge === 'programs' ? { why: `This repository names a merge program of its own (sneaky). Okkutsu does not run it. Merge ${a.branch} yourself.` } : {}),
+          ...(files.length ? H.review : {}) };
       }
       case 'orch.integrate': {
-        const a = book(m.root).areas.find((x) => x.commits && !x.integrated);
+        const a = book(m.root).areas.find((x) => x.commits && !held(x));
         if (!m.seen || m.seen !== H.seen || !a) return { ok: false, why: 'Look at the changes again first: what you saw is no longer what is there.' };
         H.seen = null;
         if (H.merge !== 'clean') return { ok: false, why: 'Nothing was brought in.' };
         a.integrated = true;
+        H.unstaged = H.unstaged.filter((x) => x !== a.branch);
         H.staged = (H.staged || []).concat(a.branch);
         return { ok: true, saved: true };
       }
@@ -549,9 +587,16 @@
         const a = k.areas.find((x) => x.run === m.run && x.task === m.task);
         if (!a) throw new Error('That working copy is not known.');
         if (Object.values(H.sessions).some((x) => x.cwd === a.real)) return { ok: false, why: 'A session is still open in this copy. Close it first.' };
+        // A copy the run still has work to do in is not removed.
+        if (k.run && k.run.id === a.run && ['going', 'paused'].includes(k.run.state) && k.run.tasks.some((t) => t.status !== 'done' && ownerOf(k.run, t.id) === a.task)) {
+          return { ok: false, why: 'This run still has work to do in this copy. End the run first, or wait until its tasks there are done.' };
+        }
+        // What git ignores in the folder is on no branch: it is asked about before the folder goes.
+        if (a.there && H.ignored && !m.ignored) return { ok: false, confirm: true, ignored: H.ignored };
         a.there = false;
         if (!m.branch) return { ok: true, folderGone: true, branchGone: false };
-        if (a.commits && !a.integrated && !m.lose) return { ok: false, confirm: true, files: 2, commits: a.commits, folderGone: true, branchGone: false };
+        // The branch goes unasked only while its work is still in the folder as it was staged.
+        if (a.commits && !held(a) && !m.lose) return { ok: false, confirm: true, files: 2, commits: a.commits, folderGone: true, branchGone: false };
         k.areas = k.areas.filter((x) => x !== a);
         return { ok: true, folderGone: true, branchGone: true };
       }

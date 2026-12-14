@@ -20,8 +20,9 @@
 //   signout         fails the prompt because the sign-in is no longer valid
 //   anything else   replies with the number of characters it was given
 //
-// A prompt that names a report file (OKKUTSU-REPORT-<task>.md) is a task's brief from a run of
-// several agents. What the stand-in then does is written in the brief itself, on a line that
+// A prompt that names a report file (OKKUTSU-REPORT-<task>-<word>.md, a name of its own for each
+// attempt) is a task's brief from a run of several agents. The report is written under exactly
+// the name the brief gives. What the stand-in then does is written in the brief itself, on a line that
 // holds `FAKE:` (a test puts it in the task's requirements). Attempts are parted by `|` (the
 // last one repeats); within an attempt, steps are parted by `;`:
 //   write <file> <text>   writes <file> under the session's folder
@@ -104,7 +105,9 @@ async function prompt(id, p) {
   const mid = `m${s.turn}`;
   const done = (stopReason = 'end_turn') => reply(id, { stopReason });
 
-  const brief = /OKKUTSU-REPORT-(T\d{1,3})\.md/.exec(text);
+  // The name with an attempt's own word in it is the one to report under, wherever else the
+  // text may mention a report file.
+  const brief = /OKKUTSU-REPORT-(T\d{1,3})-[0-9a-f]{12}\.md/.exec(text) || /OKKUTSU-REPORT-(T\d{1,3})\.md/.exec(text);
   if (brief) {
     const task = brief[1];
     const line = (/FAKE:\s*(.+)$/m.exec(text) || [])[1] || 'status finished';
@@ -130,7 +133,7 @@ async function prompt(id, p) {
       else if (w === 'noreport') report = false;
     }
     if (report) {
-      writeFileSync(resolve(s.cwd, `OKKUTSU-REPORT-${task}.md`), [`STATUS: ${status}`, ...(verdict ? [`VERDICT: ${verdict}`] : []), '', '## What I did',
+      writeFileSync(resolve(s.cwd, brief[0]), [`STATUS: ${status}`, ...(verdict ? [`VERDICT: ${verdict}`] : []), '', '## What I did',
         wrote.length ? `Wrote ${wrote.join(', ')}.` : 'Changed nothing.', ''].join('\n'));
     }
     say(s, 'agent_message_chunk', `Stand-in, ${task}, attempt ${n + 1}: ${steps}`, mid);

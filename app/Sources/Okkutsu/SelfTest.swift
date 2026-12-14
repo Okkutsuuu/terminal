@@ -373,6 +373,8 @@ final class SelfTest {
         }
         write("tracked.txt", "one\n")
         write("AGENTS.md", "# A project made for the self-test\n")
+        // Something for git to ignore, so a working copy can hold a file that is on no branch.
+        write(".gitignore", "*.log\n")
         let made = run(["init", "-q", "-b", "okk-main"]) && run(["add", "."]) && run(["commit", "-q", "-m", "first"])
         write("tracked.txt", "one\ntwo\n")
         write("notes.txt", "new\n")

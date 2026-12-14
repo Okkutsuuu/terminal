@@ -5,8 +5,6 @@
 
 export const LIMITS = { agents: { min: 1, max: 4, def: 2 }, attempts: { min: 1, max: 5, def: 2 } };
 export const ROLES = ['plan', 'build', 'test', 'review', 'repair', 'verify', 'other'];
-/// The file a task's agent writes when it stops (the host names it the same way).
-export const reportFile = (id) => `OKKUTSU-REPORT-${id}.md`;
 export const MAX_TASKS = 12;
 
 /// A task that holds an agent, or is about to.
@@ -44,7 +42,7 @@ export function newTask(run, f = {}) {
   return {
     id: 'T' + n, title: one(f.title, 200), requirements: many(f.requirements, 4000), criteria: many(f.criteria, 2000),
     role, needs: [...(f.needs || [])], agent: f.agent || '', mode: f.mode || 'native', model: f.model || '', effort: f.effort || '',
-    writes, area: f.area || (writes ? 'own' : 'project'), tests: !!f.tests, reviews: f.reviews || null,
+    writes, area: f.area || (writes && run.git ? 'own' : 'project'), tests: !!f.tests, reviews: f.reviews || null,
     status: 'waiting', attempts: 0, why: '', cause: null, result: null, past: [], session: null,
   };
 }
@@ -56,10 +54,19 @@ export function chain(run, objective, pick = () => ({})) {
   const what = one(objective, 160) || 'the work';
   const plan = add({ role: 'plan', title: `Plan: ${what}`, criteria: 'A short plan: the steps, the files each step touches, and how to tell it works.' });
   const build = add({ role: 'build', title: `Build: ${what}`, needs: [plan.id], tests: true });
-  const tests = add({ role: 'test', title: `Tests for: ${what}`, needs: [build.id], area: `with:${build.id}`, tests: true });
-  const review = add({ role: 'review', title: `Review: ${what}`, needs: [tests.id], area: `with:${build.id}`, reviews: build.id });
-  add({ role: 'verify', title: `Final check: ${what}`, needs: [review.id], area: `with:${build.id}`, tests: true });
+  // With git the later tasks work in the build's working copy. Without, there is only the folder.
+  const area = out.git ? `with:${build.id}` : 'project';
+  const tests = add({ role: 'test', title: `Tests for: ${what}`, needs: [build.id], area, tests: true });
+  const review = add({ role: 'review', title: `Review: ${what}`, needs: [tests.id], area, reviews: build.id });
+  add({ role: 'verify', title: `Final check: ${what}`, needs: [review.id], area, tests: true });
   return out;
+}
+
+/// A draft is written for the folder as it is. With git, a task that changes files has a
+/// working copy; without, everything happens in the folder itself.
+export function ground(run, git) {
+  if (run.state !== 'draft' || run.git === !!git) return run;
+  return { ...run, git: !!git, tasks: run.tasks.map((t) => ({ ...t, area: git ? (t.writes && t.area === 'project' ? 'own' : t.area) : 'project' })) };
 }
 
 export const task = (run, id) => run.tasks.find((t) => t.id === id) || null;
@@ -139,7 +146,9 @@ export function problems(run, agents = null, allowed = null) {
       if (!target) out.push(`${t.id} is a review, but does not say which task it reviews.`);
       else if (!after(run, t, target.id)) out.push(`${t.id} reviews ${target.id}, so it must come after it.`);
     } else if (t.reviews) out.push(`${t.id} is not a review, so it cannot send another task back.`);
-    if (t.tests && !run.testCommand) out.push(`${t.id} asks for the tests to be run, but the project has no test command yet.`);
+    if (t.tests && !String(run.testCommand || '').trim()) out.push(`${t.id} asks for the tests to be run, but the project has no test command yet.`);
+    const twin = t.reviews && run.tasks.find((x) => x.id !== t.id && x.role === 'review' && x.reviews === t.reviews);
+    if (t.role === 'review' && twin) out.push(`${[t.id, twin.id].sort().join(' and ')} both review ${t.reviews}. A task has one review.`);
   }
   if (cyclic(run)) out.push('The tasks depend on each other in a circle.');
   return [...new Set(out)];
@@ -156,6 +165,8 @@ function cyclic(run) {
 }
 
 const log = (run, text, at = Date.now()) => [...run.log, { at, text: one(text, 300) }].slice(-200);
+/// A reason as it goes into a sentence that ends with its own full stop.
+const bare = (s) => String(s || '').replace(/[.\s]+$/, '');
 
 /// Tasks that wait become ready once everything they need is done. A run whose tasks are all
 /// done has ended.
@@ -163,12 +174,20 @@ function settle(run) {
   const done = (id) => { const t = task(run, id); return !!t && t.status === 'done'; };
   // A review also waits for the task it reviews, however many tasks lie between the two.
   const open = (t) => t.needs.every(done) && (!t.reviews || done(t.reviews));
+  let entries = run.log;
   const tasks = run.tasks.map((t) => (t.status === 'waiting' && open(t) ? { ...t, status: 'ready' }
-    : t.status === 'ready' && !open(t) ? { ...t, status: 'waiting' } : t));
-  let state = run.state, entries = run.log;
+    : t.status === 'ready' && !open(t) ? { ...t, status: 'waiting' } : t)).map((t) => {
+    // Ready, with no attempt left (the limit was lowered, say): it cannot start, so it is said
+    // to have failed, where the person can raise the limit and try again or call it done.
+    if (t.status !== 'ready' || run.state === 'draft' || t.attempts < run.limits.attempts) return t;
+    const why = `it has been started ${t.attempts} ${t.attempts === 1 ? 'time' : 'times'}, which is this run's limit`;
+    entries = [...entries, { at: Date.now(), text: `${t.id} failed: ${why}.` }].slice(-200);
+    return { ...t, status: 'failed', why, session: null };
+  });
+  let state = run.state;
   if ((state === 'going' || state === 'paused') && tasks.length && tasks.every((t) => t.status === 'done')) {
     state = 'ended';
-    entries = log(run, 'Every task is done. The run has ended.');
+    entries = [...entries, { at: Date.now(), text: 'Every task is done. The run has ended.' }].slice(-200);
   }
   return { ...run, tasks, state, log: entries };
 }
@@ -195,11 +214,17 @@ function conclude(run, id) {
   if (r.status === 'blocked') {
     return { ...change(run, id, () => ({ status: 'ask', why: 'The agent says it is blocked.' })), log: log(run, `${id}: the agent says it is blocked.`) };
   }
-  if (t.tests && r.test && !Number.isInteger(r.test.exit)) {
+  // The person's own verdict, given in a review's place, stands whatever the tests did.
+  const judged = r.decided && t.role === 'review' && (r.verdict === 'approve' || r.verdict === 'changes');
+  if (t.role !== 'review' && !r.decided && r.status !== 'finished') {
+    // Only "STATUS: finished" is taken as finished. Anything else is the person's to read.
+    return { ...change(run, id, () => ({ status: 'ask', why: 'Its report does not say that it finished.' })), log: log(run, `${id}: its report does not say that it finished.`) };
+  }
+  if (!judged && t.tests && r.test && !Number.isInteger(r.test.exit)) {
     // Ended from outside, or never started: there is no result, so it is not called a failure.
     return { ...change(run, id, () => ({ status: 'ask', why: 'The tests did not run to their end, so there is no result.' })), log: log(run, `${id}: the tests gave no result.`) };
   }
-  if (t.tests && r.test && r.test.exit !== 0) {
+  if (!judged && t.tests && r.test && r.test.exit !== 0) {
     return again(run, id, { kind: 'tests', command: r.test.command, exit: r.test.exit }, `the tests failed (exit status ${r.test.exit})`);
   }
   if (t.role === 'review' && t.reviews) {
@@ -214,22 +239,25 @@ function conclude(run, id) {
 }
 
 /// A review asked for changes: the task it reviewed is tried again, and the review after it.
+/// When the person asked in the review's place, that is said as theirs, with their own words.
 function sendBack(run, review) {
   const target = task(run, review.reviews);
-  const said = (review.result && review.result.said) || '';
+  const r = review.result || {};
+  const yours = !!r.decided;
+  const said = yours ? (r.note || 'You asked for changes to this work.') : (r.said || '');
   if (!target) return change(run, review.id, () => ({ status: 'ask', why: 'The task it reviews is no longer in the run.' }));
   if (target.attempts >= run.limits.attempts) {
     // No attempt is left: the work fails, and the review waits for it like everything after it.
-    const why = `the review (${review.id}) still asks for changes, after ${target.attempts} ${target.attempts === 1 ? 'attempt' : 'attempts'}`;
+    const why = `${yours ? 'you still ask' : `the review (${review.id}) still asks`} for changes, after ${target.attempts} ${target.attempts === 1 ? 'attempt' : 'attempts'}`;
     let out = change(run, target.id, () => ({ status: 'failed', why, session: null }));
     out = change(out, review.id, (x) => ({ status: 'waiting', why: '', past: keep(x), result: null, session: null }));
     return { ...out, log: log(out, `${target.id} failed: ${why}.`) };
   }
-  let out = change(run, target.id, (x) => ({ status: 'ready', cause: { kind: 'review', by: review.id, said }, why: '', past: keep(x), result: null, session: null }));
+  let out = change(run, target.id, (x) => ({ status: 'ready', cause: yours ? { kind: 'person', said } : { kind: 'review', by: review.id, said }, why: '', past: keep(x), result: null, session: null }));
   // The review runs again after it. Tasks between the two are not done again: what they made
   // is still in the working copy, and the project's tests run with the new attempt.
   out = change(out, review.id, (x) => ({ status: 'waiting', why: '', past: keep(x), result: null, session: null }));
-  return { ...out, log: log(out, `${review.id} asks for changes: ${target.id} goes back for another attempt.`) };
+  return { ...out, log: log(out, `${yours ? `You asked for changes in ${review.id}'s place` : `${review.id} asks for changes`}: ${target.id} goes back for another attempt.`) };
 }
 
 /// The run after something happened. Unknown or out-of-place events change nothing.
@@ -280,12 +308,12 @@ export function apply(run, e) {
       // `spent`: a session was started with the brief before it failed, so the start counts.
       if (!on('brief', 'starting')) return run;
       out = { ...change(run, t.id, (x) => ({ status: 'ask', why: one(e.why, 300) || 'Its agent could not be started.', session: null, attempts: x.attempts + (e.spent ? 1 : 0) })),
-        log: log(run, `${t.id} could not start: ${one(e.why, 200) || 'its agent could not be started'}.`) };
+        log: log(run, `${t.id} could not start: ${bare(one(e.why, 200)) || 'its agent could not be started'}.`) };
       break;
     case 'usage': {
       // What a conversation's agent reports about itself. A cost that reaches the run's limit
       // pauses scheduling; nothing that is working is ended.
-      if (!on('working', 'ask')) return run;
+      if (!on('working', 'ask', 'checking', 'testing')) return run;
       const u = e.usage || {};
       const cost = u.cost && Number.isFinite(Number(u.cost.amount)) ? { amount: Number(u.cost.amount), currency: one(u.cost.currency, 8) } : null;
       out = change(run, t.id, (x) => ({ result: { ...x.result, usage: { used: Number(u.used) || 0, size: Number(u.size) || 0, cost } } }));
@@ -297,12 +325,19 @@ export function apply(run, e) {
     case 'reported': {
       if (!on('working', 'ask')) return run;
       const read = parseReport(e.said || '');
+      // The agent's own report takes the place of anything the person said for it before.
       out = change(run, t.id, (x) => ({ status: 'checking', why: '',
-        result: { ...x.result, said: many(e.said, 8000), status: read.status, verdict: read.verdict, ended: e.at || Date.now() } }));
+        result: { ...x.result, said: many(e.said, 8000), status: read.status, verdict: read.verdict, decided: false, ended: e.at || Date.now() } }));
       break;
     }
     case 'silent':
       // Its session ended, or its turn did, and there is no report: the person says what that means.
+      if (on('ask') && e.how === 'exit' && t.session !== null) {
+        // It was already waiting for the person, and now its session is gone as well.
+        const reported = !!(t.result && t.result.said);
+        out = change(run, t.id, (x) => ({ session: null, why: reported ? x.why : one(e.why, 300) || 'Its session ended without a report.' }));
+        break;
+      }
       if (!on('working')) return run;
       out = { ...change(run, t.id, (x) => ({ status: 'ask', session: e.how === 'exit' ? null : x.session,
         why: one(e.why, 300) || (e.how === 'exit' ? 'Its session ended without a report.' : 'It stopped without a report. It may be waiting for you in its conversation.') })),
@@ -335,7 +370,7 @@ export function apply(run, e) {
         out = change(run, t.id, (x) => ({ status: 'checking', why: '', result: { ...(x.result || {}), status: 'finished', decided: true, ended: Date.now() } }));
       } else if (e.as === 'approve' || e.as === 'changes') {
         if (t.role !== 'review') return run;
-        out = conclude(change(run, t.id, (x) => ({ result: { ...(x.result || {}), verdict: e.as, status: 'finished', decided: true } })), t.id);
+        out = conclude(change(run, t.id, (x) => ({ result: { ...(x.result || {}), verdict: e.as, status: 'finished', decided: true, note: many(e.note, 2000) } })), t.id);
       } else return run;
       break;
     case 'retry':
@@ -359,13 +394,20 @@ export function apply(run, e) {
         log: log(run, `${t.id} was given to another agent.`) };
       break;
     case 'interrupted':
-      // Okkutsu was closed in the middle of the run. Nothing is started again by itself.
-      // `alive`: sessions that kept running (only the interface started over). Their tasks carry on.
-      out = { ...run, state: run.state === 'going' ? 'paused' : run.state, tasks: run.tasks.map((x) => (
-        x.status === 'working' && (e.alive || []).includes(x.session) ? x
-        : HOLDING.includes(x.status) ? { ...x, status: x.status === 'working' ? 'ask' : 'ready', session: null, why: x.status === 'working' ? 'Okkutsu was closed while it was working. Its working copy is as it left it.' : '' }
-          : x.status === 'checking' || x.status === 'testing' ? { ...x, status: 'ask', session: null, why: 'Okkutsu was closed before its work was checked.' } : x)) };
-      if (out.state !== run.state) out = { ...out, log: log(out, 'Okkutsu was closed during the run. It is paused: nothing starts until you say so.') };
+      // Okkutsu was closed in the middle of the run, or its window started over. Nothing is
+      // started again by itself. `alive`: sessions that kept running (only the window started
+      // over). Their tasks carry on; a task at rest keeps its session only if it is one of them.
+      out = { ...run, state: run.state === 'going' ? 'paused' : run.state, tasks: run.tasks.map((x) => {
+        const there = (e.alive || []).includes(x.session);
+        if (x.status === 'working' && there) return x;
+        if (HOLDING.includes(x.status)) return { ...x, status: x.status === 'working' ? 'ask' : 'ready', session: null, why: x.status === 'working' ? 'Okkutsu was closed, or its window started over, while it was working. What it changed is where it left it.' : '' };
+        if (x.status === 'checking' || x.status === 'testing') return { ...x, status: 'ask', session: there ? x.session : null, why: 'Okkutsu was closed, or its window started over, before its work was checked.' };
+        return there || x.session === null ? x : { ...x, session: null };
+      }) };
+      if (out.state !== run.state) out = { ...out, log: log(out, 'Okkutsu was closed, or its window started over, during the run. It is paused: nothing starts until you say so.') };
+      break;
+    case 'counted':
+      // The host's count of a task's starts was taken over: the rules are applied to it.
       break;
     default:
       return run;
@@ -415,15 +457,37 @@ export function spent(run) {
 /// The two words Okkutsu reads from a report. Anything else is "none", and goes to the person.
 export function parseReport(text) {
   const out = { status: 'none', verdict: 'none' };
-  const lines = String(text || '').split(/\r?\n/).slice(0, 12);
+  const lines = String(text || '').split(/\r\n|[\n\r\u2028\u2029]/).slice(0, 12);
   for (const line of lines) {
-    const m = /^\s*(?:\*\*)?(STATUS|VERDICT)(?:\*\*)?\s*:\s*(?:\*\*)?\s*([A-Za-z]+)/i.exec(line);
+    // A line may be written as a list item, a quotation or a heading.
+    const m = /^\s*(?:[-*>#]+\s*)?(?:\*\*)?(STATUS|VERDICT)(?:\*\*)?\s*:\s*(?:\*\*)?\s*([A-Za-z]+)/i.exec(line);
     if (!m) continue;
     const word = m[2].toLowerCase();
     if (m[1].toUpperCase() === 'STATUS' && out.status === 'none' && (word === 'finished' || word === 'blocked')) out.status = word;
     if (m[1].toUpperCase() === 'VERDICT' && out.verdict === 'none' && (word === 'approve' || word === 'changes')) out.verdict = word;
   }
   return out;
+}
+
+/// Characters that cannot be seen, or that change the order in which text is shown. Where a
+/// person reads what an agent wrote in order to decide on it, they are written out, so that
+/// what is read is what is there. (The same characters are written out in file names by the host.)
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
+export function plain(text) {
+  // A line that ends with a carriage return is a file with Windows line ends, not a trick.
+  const source = String(text == null ? '' : text).replace(/\r(?=\n|$)/g, '');
+  const parts = [];
+  let hidden = 0, last = 0;
+  for (const m of source.matchAll(UNSEEN)) {
+    if (m.index > last) parts.push(source.slice(last, m.index));
+    parts.push({ code: `U+${m[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` });
+    last = m.index + m[0].length;
+    hidden++;
+  }
+  if (last < source.length) parts.push(source.slice(last));
+  // `parts`: the text, and between its pieces each such character by its number, for a page
+  // that sets them apart. `text`: the same in one string.
+  return { text: parts.map((x) => (typeof x === 'string' ? x : `\u27e8${x.code}\u27e9`)).join(''), hidden, parts };
 }
 
 /// Counts for the bar and the panel's first line.
@@ -451,7 +515,7 @@ export function statusLine(run, t, waits = {}) {
       return bad.length ? `Waiting for ${bad.join(', ')}, which ${bad.length === 1 ? 'is' : 'are'} not going on` : `Waiting for ${open.join(', ')}`;
     }
     case 'ready': return run.state === 'going' ? (waits[t.id] || 'Ready') : run.state === 'paused' ? 'Ready. Scheduling is paused' : 'Ready';
-    case 'brief': return 'Brief ready for you to read';
+    case 'brief': return run.state === 'going' ? 'Brief ready for you to read' : 'Ready to start. Scheduling is paused';
     case 'starting': return 'Starting';
     case 'working': return `Working, ${n}`;
     case 'checking': return 'Looking at what changed';
@@ -464,26 +528,30 @@ export function statusLine(run, t, waits = {}) {
   }
 }
 
+const list = (x) => (Array.isArray(x) ? x : []);
+const thing = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : null);
+
 /// A run as it is kept: only known fields, cut to size. Used before saving and after loading.
 export function tidy(run) {
   if (!run || typeof run !== 'object' || !Array.isArray(run.tasks)) return null;
   const states = ['draft', 'going', 'paused', 'ended'];
   const statuses = ['waiting', 'ready', 'brief', 'starting', 'working', 'checking', 'testing', 'ask', 'done', 'failed', 'stopped'];
-  const ids = run.tasks.map((t) => String(t.id)).filter((id) => /^T\d{1,3}$/.test(id));
+  const all = run.tasks.filter((t) => thing(t));
+  const ids = all.map((t) => String(t.id)).filter((id) => /^T\d{1,3}$/.test(id));
   return {
     version: 1, id: /^r[0-9a-f]{6}$/.test(run.id) ? run.id : newRun({}).id, root: String(run.root || ''), name: one(run.name, 80), git: !!run.git,
     state: states.includes(run.state) ? run.state : 'draft', created: Number(run.created) || Date.now(),
     limits: { agents: clamp(run.limits && run.limits.agents, LIMITS.agents), attempts: clamp(run.limits && run.limits.attempts, LIMITS.attempts), cost: amount(run.limits && run.limits.cost) },
-    askEach: run.askEach !== false, trusted: (run.trusted || []).map((a) => one(a, 40)).slice(0, 12), testCommand: one(run.testCommand, 300),
-    tasks: run.tasks.filter((t) => ids.includes(String(t.id))).slice(0, MAX_TASKS).map((t) => ({
+    askEach: run.askEach !== false, trusted: list(run.trusted).map((a) => one(a, 40)).slice(0, 12), testCommand: one(run.testCommand, 300),
+    tasks: all.filter((t) => ids.includes(String(t.id))).slice(0, MAX_TASKS).map((t) => ({
       id: t.id, title: one(t.title, 200), requirements: many(t.requirements, 4000), criteria: many(t.criteria, 2000),
-      role: ROLES.includes(t.role) ? t.role : 'other', needs: (t.needs || []).filter((n) => ids.includes(n) && n !== t.id),
+      role: ROLES.includes(t.role) ? t.role : 'other', needs: list(t.needs).filter((n) => ids.includes(n) && n !== t.id),
       agent: one(t.agent, 40), mode: t.mode === 'unified' ? 'unified' : 'native', model: one(t.model, 80), effort: one(t.effort, 40),
       writes: !!t.writes, area: /^(own|project|with:T\d{1,3})$/.test(t.area) ? t.area : 'project', tests: !!t.tests,
       reviews: ids.includes(t.reviews) ? t.reviews : null, status: statuses.includes(t.status) ? t.status : 'waiting',
-      attempts: Math.max(0, Math.min(LIMITS.attempts.max, Number(t.attempts) || 0)), why: one(t.why, 300), cause: t.cause || null,
-      result: t.result || null, past: (t.past || []).slice(-5), session: Number.isInteger(t.session) ? t.session : null,
+      attempts: Math.max(0, Math.min(LIMITS.attempts.max, Number(t.attempts) || 0)), why: one(t.why, 300), cause: thing(t.cause),
+      result: thing(t.result), past: list(t.past).filter((r) => thing(r)).slice(-5), session: Number.isInteger(t.session) ? t.session : null,
     })),
-    log: (run.log || []).slice(-200).map((l) => ({ at: Number(l.at) || 0, text: one(l.text, 300) })),
+    log: list(run.log).slice(-200).map((l) => ({ at: Number(l && l.at) || 0, text: one(l && l.text, 300) })),
   };
 }

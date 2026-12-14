@@ -53,8 +53,9 @@ export function ensure(w) {
       b = { root: info.root, info, run: null, saving: Promise.resolve(), doing: new Set(), manual: new Map(), said: new Map(), early: new Map(), unsaved: false, timer: 0 };
       books.set(info.root, b);
       adopt(b, info);
-    } else b.info = info;
+    }
     w.orch = b;
+    took(b, info);
     changed(b);
   }, () => { w.orch = false; changed(null); });
   return null;
@@ -67,9 +68,38 @@ function adopt(b, info) {
   b.run = run;
   if (!run) return;
   run.root = b.root;
+  // A task takes back only a session the host says it started for that task of this run. The
+  // number a kept run remembers is not enough: after Okkutsu was closed it names another session.
+  const held = (list) => new Set((list || []).filter((x) => x.run === run.id).map((x) => `${x.task}:${x.session}`));
+  const agents = held(info.sessions), tests = held(info.tests);
   const kept = [];
-  for (const t of run.tasks) { const s = alive(t.session); if (s) { kept.push(s.id); s.task = t.id; s.orchRoot = b.root; } }
+  for (const t of run.tasks) {
+    const s = alive(t.session);
+    if (s && agents.has(`${t.id}:${s.id}`)) { kept.push(s.id); s.task = t.id; s.orchRoot = b.root; }
+    for (const x of sessions.values()) if (x.exited === null && tests.has(`${t.id}:${x.id}`)) { x.testOf = t.id; x.orchRoot = b.root; }
+  }
   if (run.state === 'going' || run.state === 'paused') set(b, M.apply(run, { type: 'interrupted', alive: kept }));
+}
+
+/// What the host says about the project now. A draft follows the folder as it is (a
+/// repository or not). How often a task was started is counted by the host, where a start
+/// cannot be uncounted, and the run here follows that count. A report the host read while
+/// nobody here was listening is taken up.
+function took(b, info) {
+  b.info = info;
+  if (!b.run) return;
+  // (Not while git gives no answer: the next answer says which it is.)
+  if (b.run.state === 'draft') { if (!info.noAnswer) set(b, M.ground(b.run, !!info.git)); return; }
+  const starts = info.starts || {};
+  const tasks = b.run.tasks.map((t) => {
+    const n = Math.min(M.LIMITS.attempts.max, Number(starts[t.id]) || 0);
+    return n > t.attempts && !b.doing.has('send:' + t.id) ? { ...t, attempts: n } : t;
+  });
+  if (tasks.some((t, i) => t !== b.run.tasks[i])) set(b, M.apply({ ...b.run, tasks }, { type: 'counted' }));
+  for (const [id, said] of Object.entries(info.reports || {})) {
+    const t = M.task(b.run, id);
+    if (t && (t.status === 'working' || t.status === 'ask')) act(b, { type: 'reported', task: id, said });
+  }
 }
 
 function saveNow(b) {
@@ -111,8 +141,13 @@ function changed(b, quiet = false) {
       else if (t.status === 'ask') api.say(`${t.id} needs you. ${t.why}`);
       else if (t.status === 'failed') api.say(`${t.id} failed: ${t.why}.`);
     }
-    if (b.run.state === 'ended' && b.said.get('run') !== 'ended') api.say('The run has ended: every task is done.');
+    // The run's own state is said when it changes, not when a kept run is first read.
+    const before = b.said.get('run');
     b.said.set('run', b.run.state);
+    if (before !== undefined && before !== b.run.state) {
+      if (b.run.state === 'ended') api.say('The run has ended: every task is done.');
+      else if (b.run.state === 'paused' && b.run.log.length) api.say(b.run.log[b.run.log.length - 1].text);
+    }
   }
   api.renderBar();
   if (!quiet && panel && (!b || panel.book === b || !panel.book)) panel.draw();
@@ -120,24 +155,34 @@ function changed(b, quiet = false) {
 
 // ---------- what moves a run forward ----------
 
-const trusted = (b, t) => {
-  const a = agentOf(t.agent);
-  return !!a && (b.run.trusted || []).includes(t.agent) && SW.billing(a).kind !== 'api' && !b.manual.has(t.id);
-};
+/// "Do not ask again for this agent in this run" is only offered, and only goes by, where the
+/// agent says its use comes out of a subscription. Paid per use, or billing that is not
+/// known: every brief is shown first.
+const mayTrust = (a) => !!a && SW.billing(a).kind === 'subscription';
+const trusted = (b, t) => mayTrust(agentOf(t.agent)) && (b.run.trusted || []).includes(t.agent) && !b.manual.has(t.id);
 
 function pump(b) {
   if (!b.run || b.pumping) return;
   b.pumping = true;
   try {
-    if (!workspaceOf(b)) {
-      if (b.run.state === 'going') set(b, M.apply(b.run, { type: 'pause', why: "The project's workspace was closed, so scheduling was paused." }));
-      return;
-    }
-    for (const id of M.schedule(b.run).start) set(b, M.apply(b.run, { type: 'picked', task: id }));
-    for (const t of b.run.tasks) {
-      if (t.status === 'brief' && !b.doing.has('send:' + t.id) && trusted(b, t)) sendUnasked(b, t.id);
-      else if (t.status === 'checking' && !b.doing.has('check:' + t.id)) check(b, t.id);
-      else if (t.status === 'testing' && !b.doing.has('test:' + t.id)) test(b, t.id);
+    // What one round changes (a task that could not start leaves its place to the next) is
+    // taken up by the round after it. A handful of rounds is always enough.
+    for (let round = 0; round < 6 && b.run; round++) {
+      const before = b.run;
+      if (!workspaceOf(b)) {
+        if (b.run.state === 'going') set(b, M.apply(b.run, { type: 'pause', why: "The project's workspace was closed, so scheduling was paused." }));
+        return;
+      }
+      for (const id of M.schedule(b.run).start) set(b, M.apply(b.run, { type: 'picked', task: id }));
+      for (const id of b.run.tasks.map((t) => t.id)) {
+        const t = b.run && M.task(b.run, id);
+        if (!t) continue;
+        // Nothing is started by itself on a run that is paused. Looking at finished work goes on.
+        if (t.status === 'brief' && b.run.state === 'going' && !b.doing.has('send:' + id) && trusted(b, t)) sendUnasked(b, id);
+        else if (t.status === 'checking' && !b.doing.has('check:' + id)) check(b, id);
+        else if (t.status === 'testing' && !b.doing.has('test:' + id)) test(b, id);
+      }
+      if (b.run === before) break;
     }
   } finally { b.pumping = false; }
 }
@@ -160,12 +205,14 @@ function starter(b, id) {
 
 /// The person reads a task's brief, and sends it or not.
 function readBrief(b, id) {
+  // A paused run starts nothing, so there is no brief to send yet.
+  if (!b.run || b.run.state !== 'going' || b.doing.has('send:' + id)) return;
   const st = starter(b, id);
-  if (!st || b.doing.has('send:' + id)) return;
+  if (!st) return;
   const { t, a, choice } = st;
   const sheet = openHandoff({
     agent: a, choice, cwd: b.root, from: null, fromName: null,
-    brief: { id, title: t.title, canTrust: SW.billing(a).kind !== 'api',
+    brief: { id, title: t.title, canTrust: mayTrust(a),
       note: [b.manual.get(id) || '', sessionsOf(b, t).some((x) => x.task === id) ? `${id}'s earlier session is still open. It is closed when this attempt starts.` : ''].filter(Boolean).join(' ') },
     prepare: st.prepare,
     onUnprepared: (e) => { act(b, { type: 'startFailed', task: id, why: words(e) }); open(st.w); },
@@ -199,7 +246,13 @@ async function sendUnasked(b, id) {
 
 /// The approved brief goes to its agent, which starts in its task's folder (the host sees to both).
 async function deliver(b, id, { a, w, choice }, draft, sheet, unasked = false) {
-  act(b, { type: 'sending', task: id });
+  const run = b.run.id;
+  // Paused, or stopped, while its brief was being read or looked at: nothing is sent.
+  if (b.run.state !== 'going' || !act(b, { type: 'sending', task: id })) {
+    sheet.close();
+    api.say(`${id} was not started: its run was paused or the task was stopped meanwhile. Nothing was sent.`);
+    return;
+  }
   await saved(b);
   // An earlier attempt's session for this same task is at rest and has been replaced: it is
   // closed, so two agents are never left on one task. Other tasks' sessions are not touched.
@@ -211,24 +264,36 @@ async function deliver(b, id, { a, w, choice }, draft, sheet, unasked = false) {
   native('handoff.done', { token: draft.token, result: r.result, error: r.error || '', session: s ? s.id : undefined, to: a.name, provider: a.vendor,
     billing: SW.billing(a).word, mode: choice.mode, fromName: `Task ${id}` }).catch(() => null);
   b.manual.delete(id);
+  // Starting took a while. If the task was stopped meanwhile, or its run ended or its
+  // workspace was closed, nobody waits for this agent: its session is ended, not left at work.
+  const now = b.run && b.run.id === run ? M.task(b.run, id) : null;
+  if (!now || now.status !== 'starting' || !S.workspaces.includes(w)) {
+    b.early.delete(id);
+    if (s) api.dropHeld(s);
+    sheet.close();
+    if (s) api.say(`${a.name} was being started for ${id} when the task was stopped or its run ended, so that session was closed.`);
+    if (b.run) refresh(b);
+    return;
+  }
   if (r.handed && s) {
     s.task = id; s.orchRoot = b.root;
     api.attachHeld(w, s, { focus: !unasked });
     sheet.close();
     act(b, { type: 'started', task: id, session: s.id });
-    // What happened while it was starting is taken up now: a report that was already written,
-    // or a conversation whose first turn is already over.
+    // What happened while it was starting is taken up now: a report that was already written
+    // by this session, or a conversation whose first turn is already over.
     const before = b.early.get(id);
     b.early.delete(id);
-    if (before) pushed(before);
-    else if (s.kind === 'unified' && s.view.state.phase === 'ready') report(b, id, 'turn');
+    if (before && (!Number.isInteger(before.session) || before.session === s.id)) pushed(before);
+    else if (s.kind === 'unified' && s.view.state.phase !== 'working') sessionRested(s);
     api.say(r.result === 'unseen' || r.result === 'unconfirmed' ? `${id}: ${a.name} was given its brief but has not been seen to start yet. Its tab is open.` : `${id} started: ${a.name} has its brief.`);
     return;
   }
   // Nothing was handed over. A terminal that says why it stopped is kept for the person to read.
   b.early.delete(id);
   const shown = !!(s && r.terminal && s.exited === null);
-  if (shown) api.attachHeld(w, s, { focus: false }); else if (s) api.dropHeld(s);
+  // The terminal that is kept is this task's: it is named for it, and closed with it.
+  if (shown) { s.task = id; s.orchRoot = b.root; api.attachHeld(w, s, { focus: false }); } else if (s) api.dropHeld(s);
   if (r.result === 'stopped') {
     act(b, { type: 'unpicked', task: id });
     sheet.close();
@@ -236,6 +301,9 @@ async function deliver(b, id, { a, w, choice }, draft, sheet, unasked = false) {
     return;
   }
   act(b, { type: 'startFailed', task: id, why: r.error || `${a.name} could not be started.`, spent: !!r.spent });
+  // An agent that was started and then failed is not at work: the host is told, so it does
+  // not count against the run's limit of agents.
+  if (r.spent) report(b, id, 'turn');
   if (unasked) return;
   if (sheet.alive()) sheet.fail(r, { show: null, drop: null });
 }
@@ -249,14 +317,23 @@ const ownSession = (s) => {
 /// A session ended. Where it was a working task's agent, its report is looked for one last time.
 export function sessionExited(s) {
   const own = ownSession(s);
-  if (own && own.t.status === 'working') report(own.b, own.t.id, 'exit');
+  if (own && (own.t.status === 'working' || own.t.status === 'ask')) report(own.b, own.t.id, 'exit');
   else if (own) changed(own.b);
 }
 
-/// A task's agent ended its turn.
+/// A task's agent ended its turn, or (a conversation) stopped in the middle of one.
 export function sessionRested(s) {
   const own = ownSession(s);
-  if (own && (own.t.status === 'working' || own.t.status === 'ask')) report(own.b, own.t.id, 'turn');
+  if (!own || !(own.t.status === 'working' || own.t.status === 'ask')) return;
+  const phase = s.kind === 'unified' ? s.view.state.phase : 'ready';
+  report(own.b, own.t.id, 'turn', phase === 'ready' ? '' : phase === 'signIn' ? 'Its agent needs you to sign in again. Its conversation is in its tab.'
+    : 'Its agent stopped in the middle of its work without a report. Its conversation, in its tab, says why.');
+}
+
+/// A task's agent left its terminal, and the shell is back: it will write no report now.
+export function agentQuit(s) {
+  const own = ownSession(s);
+  if (own && own.t.status === 'working') report(own.b, own.t.id, 'quit', 'Its agent quit without a report. Its terminal is still open.');
 }
 
 /// A conversation's agent reported its usage.
@@ -265,7 +342,7 @@ export function usage(s) {
   if (own && s.view.state.usage) set(own.b, M.apply(own.b.run, { type: 'usage', task: own.t.id, usage: s.view.state.usage }), { later: true });
 }
 
-async function report(b, id, how) {
+async function report(b, id, how, why = '') {
   if (b.doing.has('report:' + id)) return;
   b.doing.add('report:' + id);
   try {
@@ -274,7 +351,7 @@ async function report(b, id, how) {
     const t = b.run && M.task(b.run, id);
     if (!t) return;
     if (r && r.found) act(b, { type: 'reported', task: id, said: r.said });
-    else if (t.status === 'working') act(b, { type: 'silent', task: id, how });
+    else act(b, { type: 'silent', task: id, how, why });
   } finally { b.doing.delete('report:' + id); }
 }
 
@@ -285,8 +362,12 @@ export function pushed(e) {
   if (e.kind === 'report') {
     // Its agent is still being started here: the report waits until it counts as started.
     const t = M.task(b.run, e.task);
-    if (t && (t.status === 'brief' || t.status === 'starting')) b.early.set(e.task, e);
-    else act(b, { type: 'reported', task: e.task, said: e.said });
+    if (!t) return;
+    if (t.status === 'brief' || t.status === 'starting') { b.early.set(e.task, e); return; }
+    // Read from a session that is not this attempt's (an earlier attempt's, read late): it is
+    // not this attempt's report.
+    if (Number.isInteger(e.session) && t.session !== e.session) return;
+    act(b, { type: 'reported', task: e.task, said: e.said });
   } else if (e.kind === 'tested') {
     b.doing.delete('test:' + e.task);
     act(b, { type: 'tested', task: e.task, command: e.command, exit: e.exit, seconds: e.seconds });
@@ -304,15 +385,25 @@ async function check(b, id) {
 
 async function test(b, id) {
   b.doing.add('test:' + id);
+  const run = b.run.id;
+  // Whether the task still waits for its tests, in the run it was asked for.
+  const still = () => { const t = b.run && b.run.id === run ? M.task(b.run, id) : null; return !!t && t.status === 'testing'; };
   await saved(b);
+  if (!still()) { b.doing.delete('test:' + id); return; }
   const w = workspaceOf(b);
   // The tab of this task's last test run, if it is still there with its failure, makes room.
   for (const x of [...sessions.values()]) if (x.testOf === id && x.orchRoot === b.root && x.exited !== null) api.closeSession(x.id);
   const r = w ? await native('orch.test', { root: b.root, task: id, ...api.grid(w) }).catch(() => null) : null;
-  if (!r || !w) {
+  if (r && (!still() || !S.workspaces.includes(w))) {
+    // The task was stopped, or its run ended, while the tests were being started: they are ended.
+    b.doing.delete('test:' + id);
+    native('close', { id: r.id }).catch(() => null);
+    return;
+  }
+  if (!r) {
     // Never started: no result, which the rules do not call a failure.
     b.doing.delete('test:' + id);
-    act(b, { type: 'tested', task: id, command: b.run.testCommand, exit: null, seconds: 0 });
+    if (still()) act(b, { type: 'tested', task: id, command: b.run.testCommand, exit: null, seconds: 0 });
     return;
   }
   api.adoptCommand(w, r, { testOf: id, orchRoot: b.root });
@@ -348,7 +439,7 @@ function endRun(b) {
 function refresh(b) {
   const w = workspaceOf(b);
   if (!w) return Promise.resolve();
-  return saved(b).then(() => native('orch.get', { cwd: w.root })).then((info) => { if (info && info.root === b.root) { b.info = info; changed(b); } }, () => {});
+  return saved(b).then(() => native('orch.get', { cwd: w.root })).then((info) => { if (info && info.root === b.root) { took(b, info); changed(b); } }, () => {});
 }
 
 // ---------- the bar ----------
@@ -413,10 +504,17 @@ export function allowControl(after = () => {}) {
   return box;
 }
 
+/// What an agent wrote, as it is shown where a person decides on it: a character that cannot
+/// be seen, or that turns text around, is written out by its number and set apart.
+const UNSEEN_TITLE = 'A character that cannot be seen, or that changes the order text is shown in';
+const seen = (text) => M.plain(text).parts.map((x) => (typeof x === 'string' ? x : h('span.unseen', { title: UNSEEN_TITLE }, x.code)));
+
 const STATE = { waiting: 'idle', ready: 'idle', brief: 'needs', starting: 'working', working: 'working', checking: 'working', testing: 'working', ask: 'needs', done: 'done', failed: 'idle', stopped: 'idle' };
 
 /// Open the Agents panel for a workspace's project.
 export function open(w) {
+  // A project that could not be read is asked about again each time the panel is opened.
+  if (w.orch === false) w.orch = undefined;
   const first = ensure(w);
   overlays.show('agents', (close) => {
     const p = h('div.panel.handoff.agents-panel', { role: 'dialog', 'aria-label': 'Agents', tabindex: '-1' });
@@ -424,11 +522,27 @@ export function open(w) {
     const body = h('div.hand-scroll');
     const foot = h('div.sw-foot');
     p.append(h('button.ibtn.close', { 'aria-label': 'Close', onclick: close }, frag(ico('close'))), body, foot);
-    panel = { w, book: first || null, body, foot, close, opened: new Set(), asking: null, review: null, note: '', objective: '', draw: () => draw() };
+    panel = { w, el: p, book: first || null, body, foot, close, opened: new Set(), asking: null, review: null, note: '', objective: '', draw: () => draw() };
     draw();
     if (first) refresh(first);
     return p;
   }, { onClose: () => { panel = null; } });
+}
+
+/// What names a control from one drawing of the panel to the next: its own mark, or else what
+/// it says, within its group and its task or working copy.
+const CONTROLS = 'button, input, select, textarea, [tabindex]';
+function nameOf(el) {
+  const mark = el.getAttribute('data-focus');
+  if (mark) return `mark:${mark}`;
+  const box = el.closest('[data-task], [data-area]');
+  const group = el.closest('[role="group"]');
+  return [box ? box.getAttribute('data-task') || box.getAttribute('data-area') : '', group ? group.getAttribute('aria-label') || '' : '', el.tagName, el.getAttribute('aria-label') || el.textContent].join('\u0001');
+}
+function focusOn(P, name) {
+  const el = name ? [...P.body.querySelectorAll(CONTROLS), ...P.foot.querySelectorAll(CONTROLS)].find((x) => !x.disabled && nameOf(x) === name) : null;
+  if (el) el.focus({ preventScroll: true });
+  return !!el;
 }
 
 function draw() {
@@ -436,12 +550,16 @@ function draw() {
   if (!P) return;
   if (!P.book) P.book = P.w.orch || null;
   const b = P.book;
-  const keep = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-focus');
+  // The keyboard's place is kept: on the same control where it is still there, else on the panel.
+  const at = document.activeElement;
+  const inside = !!at && (P.body.contains(at) || P.foot.contains(at));
+  const keep = inside ? nameOf(at) : null;
   const top = P.body.scrollTop;
   P.body.textContent = '';
   P.foot.textContent = '';
   if (!b) {
     P.body.append(h('h2', {}, 'Agents'), h('div.gd', { role: 'status' }, P.w.orch === false ? 'The project could not be read. Close this panel and open it again to try once more.' : 'Reading the project…'));
+    if (inside) P.el.focus({ preventScroll: true });
     return;
   }
   if (P.review) drawReview(P, b);
@@ -449,14 +567,16 @@ function draw() {
   else if (b.run.state === 'draft') drawDraft(P, b);
   else drawRun(P, b);
   P.body.scrollTop = top;
-  if (keep) { const el = P.body.querySelector(`[data-focus="${CSS.escape(keep)}"]`) || P.foot.querySelector(`[data-focus="${CSS.escape(keep)}"]`); if (el) el.focus({ preventScroll: true }); }
+  if (inside && !focusOn(P, keep)) P.el.focus({ preventScroll: true });
 }
 
 function where(b) {
   const i = b.info;
   if (i.noAnswer) return 'Git gave no answer about this folder, so it is treated as a plain folder for now: agents work in the folder itself, one at a time.';
+  // A repository Okkutsu makes no working copies of (it names programs for its files that Okkutsu does not run).
+  if (i.noCopies) return `${i.noCopies} A run here works in the folder itself, one agent at a time, and Okkutsu cannot say what each one changed.`;
   if (!i.git) return 'This folder is not a git repository with a commit, so agents cannot be given working copies of their own. A run here works in the folder itself, one agent at a time, and Okkutsu cannot say what each one changed. Make it a repository (git init, then a first commit) to let agents work side by side.';
-  return `A git repository${i.branch ? ` on the branch ${i.branch}` : ''}${i.changes ? `, with ${plural(i.changes, 'uncommitted change', 'uncommitted changes')} that stay as they are` : ''}. An agent that may change files gets a working copy of its own, on a branch of its own. Nothing reaches your folder until you look at the changes and stage them.`;
+  return `A git repository${i.branch ? ` on the branch ${i.branch}` : ''}${i.changes ? `, with ${plural(i.changes, 'uncommitted change', 'uncommitted changes')} that stay as they are` : ''}. An agent that may change files gets a working copy of its own, on a branch of its own, made from the last commit${i.changes ? ': your uncommitted changes are not in it' : ''}. Nothing reaches your folder until you look at the changes and stage them.`;
 }
 
 function head(P, b, title, sub) {
@@ -572,7 +692,7 @@ function taskEditor(P, b, t, agents, edit) {
     if (levels.length) agentRow.push(sel([['', 'Its own reasoning level'], ...levels.map((e) => [e.id, e.name])], t.effort, (v) => edit(t.id, { effort: v }), { 'aria-label': `${t.id}: reasoning level` }));
   }
   body.append(row('Agent', ...agentRow));
-  if (a) { const bill = SW.billing(a); body.append(row('Billing', h('span.plain', {}, `${a.vendor}. ${bill.word}${bill.kind === 'api' ? ': paid per use. Each of its briefs is shown to you before it is sent.' : ''}`))); }
+  if (a) { const bill = SW.billing(a); body.append(row('Billing', h('span.plain', {}, `${a.vendor}. ${bill.word}${bill.kind === 'api' ? ': paid per use. Each of its briefs is shown to you before it is sent.' : mayTrust(a) ? '' : '. Each of its briefs is shown to you before it is sent.'}`))); }
 
   const others = run.tasks.filter((x) => x.id !== t.id);
   if (others.length) {
@@ -603,27 +723,44 @@ function limits(b) {
   const l = b.run.limits;
   const most = (b.info.limits || {});
   const nums = (to) => Array.from({ length: to }, (_, i) => [i + 1, String(i + 1)]);
+  // What was typed is a limit only when it is an amount. Anything else is said not to be one.
+  const wrong = h('span.plain.err', { role: 'status' });
   const cost = field(l.cost === null ? '' : String(l.cost), { 'aria-label': 'Pause when the reported cost reaches', placeholder: 'No limit', inputmode: 'decimal', 'data-focus': 'cost', class: 'short' },
-    (v) => { set(b, M.apply(b.run, { type: 'limits', cost: v.trim() === '' ? null : Number(v.replace(',', '.')) }), { later: true, quiet: true }); });
+    (v) => {
+      const text = v.trim().replace(',', '.');
+      const n = text === '' ? null : Number(text);
+      const bad = n !== null && !(Number.isFinite(n) && n >= 0);
+      wrong.textContent = bad ? 'That is not an amount, so there is no cost limit now.' : '';
+      set(b, M.apply(b.run, { type: 'limits', cost: bad ? null : n }), { later: true, quiet: true });
+    });
   return h('div.group', {}, h('div.gt', {}, 'Limits'),
     h('div.orow2', {}, h('div.k', {}, 'Agents at work at once'), h('div.v', {}, seg('Agents at work at once', nums(most.agents || M.LIMITS.agents.max), l.agents, (v) => act(b, { type: 'limits', agents: v })))),
     h('div.orow2', {}, h('div.k', {}, 'Attempts for a task'), h('div.v', {}, seg('Attempts for a task', nums(most.attempts || M.LIMITS.attempts.max), l.attempts, (v) => act(b, { type: 'limits', attempts: v })),
       h('span.plain', {}, 'A task that fails its tests or its review goes back to its agent with the reason, until its attempts are used. Then it stops and waits for you.'))),
-    h('div.orow2', {}, h('div.k', {}, 'Pause at a reported cost of'), h('div.v', {}, cost,
+    h('div.orow2', {}, h('div.k', {}, 'Pause at a reported cost of'), h('div.v', {}, cost, wrong,
       h('span.plain', {}, 'Only what an agent reports itself can be counted: a conversation in Unified Mode, where its agent says what it has cost. An agent in its own terminal reports nothing to Okkutsu, so this limit does not see it.'))));
 }
 
 // ----- a run under way -----
 
 /// A question asked in place, where the button was: nothing else opens.
-function ask(P, key, q) { P.asking = { key, ...q, value: '' }; P.draw(); }
+/// The keyboard goes to the question (to what is typed, or else to Cancel: never to the
+/// button that goes ahead), and back to where it came from when the question is over.
+function ask(P, key, q) {
+  const at = document.activeElement;
+  const from = P.asking && P.asking.key === key ? P.asking.from : at && (P.body.contains(at) || P.foot.contains(at)) ? nameOf(at) : null;
+  P.asking = { key, ...q, value: '', from };
+  P.draw();
+  if (!focusOn(P, `mark:ask:${key}`)) focusOn(P, `mark:ask:${key}:cancel`);
+}
 function asking(P, key) {
   const q = P.asking;
   if (!q || q.key !== key) return null;
-  const done = () => { P.asking = null; P.draw(); };
+  const over = () => { if (panel === P && !P.asking) { P.draw(); focusOn(P, q.from); } };
   const box = h('div.oask', { role: 'group', 'aria-label': q.text }, h('span', {}, q.text));
-  if (q.input) box.append(field('', { 'aria-label': q.input, placeholder: q.input, 'data-focus': `ask:${key}`, maxlength: '2000' }, (v) => { q.value = v; }));
-  box.append(h('button.small-btn', { onclick: done }, 'Cancel'), h('button.small-btn.strong', { 'data-focus': `ask:${key}:ok`, onclick: () => { const v = q.value; P.asking = null; q.run(v); if (panel === P) P.draw(); } }, q.ok));
+  if (q.input) box.append(field(q.value || '', { 'aria-label': q.input, placeholder: q.input, 'data-focus': `ask:${key}`, maxlength: '2000' }, (v) => { q.value = v; }));
+  box.append(h('button.small-btn', { 'data-focus': `ask:${key}:cancel`, onclick: () => { P.asking = null; over(); } }, 'Cancel'),
+    h('button.small-btn.strong', { 'data-focus': `ask:${key}:ok`, onclick: () => { const v = q.value; P.asking = null; q.run(v); over(); } }, q.ok));
   return box;
 }
 
@@ -643,7 +780,7 @@ function drawRun(P, b) {
   const lines = h('div.olog', { role: 'log', 'aria-label': 'What happened' });
   for (const l of run.log.slice(-40).reverse()) lines.append(h('div', {}, h('span.at', {}, C.when(new Date(l.at).toISOString())), h('span', {}, l.text)));
   more.append(h('div.group', {}, h('div.gt', {}, 'What happened'), lines,
-    h('div.gd', {}, 'Each brief you sent is kept, word for word, in Project context under Handoffs.')));
+    h('div.gd', {}, b.info.context ? 'Each brief you sent is kept, word for word, in Project context under Handoffs.' : 'Project context is off for this project, so the briefs you sent are not kept.')));
   P.body.append(h('div.group', {}, kept(P, 'more', 'Limits and what happened', more), more));
 
   const left = [];
@@ -680,8 +817,12 @@ function taskRow(P, b, t, waits) {
     const stop = () => { const open = sessionsOf(b, t); ask(P, key, { text: open.length ? `Stop ${t.id}? ${label(open[0])} is closed, which ends it. What it changed stays where it is.` : `Stop ${t.id}?`, ok: 'Stop', run: () => stopTask(b, t.id) }); };
     const retry = () => ask(P, key, { text: `Try ${t.id} again (${plural(left, 'attempt', 'attempts')} left).`, input: 'A note for its agent (optional)', ok: 'Try again', run: (note) => act(b, { type: 'retry', task: t.id, note: note.trim() }) });
     const done = () => ask(P, key, { text: `Call ${t.id} done yourself? Nothing checked it.`, ok: 'Call it done', run: () => act(b, { type: 'done', task: t.id }) });
+    // No attempt left: said, with what can be done about it.
+    const most = (b.info.limits || {}).attempts || M.LIMITS.attempts.max;
+    const again = () => (left > 0 ? btn('Try again', retry) : h('span.why.left', {}, `All ${plural(run.limits.attempts, 'attempt is', 'attempts are')} used.${run.limits.attempts < most ? ' Raise the limit under Limits, below, to try again.' : ''}`));
     if (t.status === 'brief') {
       if (b.doing.has('send:' + t.id)) acts.append(h('span.why.left', {}, 'Putting its brief together…'));
+      else if (run.state !== 'going') acts.append(h('span.why.left', {}, 'Its brief is shown to you when the run goes on.'), btn('Stop', stop));
       else acts.append(btn('Read the brief', () => readBrief(b, t.id), true), btn('Stop', stop));
     } else if (['starting', 'working', 'checking', 'testing'].includes(t.status)) {
       if (s) acts.append(btn('Go to its tab', goto));
@@ -689,12 +830,11 @@ function taskRow(P, b, t, waits) {
     } else if (t.status === 'ask') {
       if (s) acts.append(btn('Go to its tab', goto, true));
       if (t.result && t.result.started) acts.append(btn('Check its work', () => act(b, { type: 'decide', task: t.id, as: 'finished' })));
-      if (t.role === 'review' && t.reviews && t.result && t.result.started) acts.append(btn('Approve', () => act(b, { type: 'decide', task: t.id, as: 'approve' })), btn('Ask for changes', () => act(b, { type: 'decide', task: t.id, as: 'changes' })));
-      if (left > 0) acts.append(btn('Try again', retry));
-      acts.append(btn('Call it done', done), btn('Stop', stop));
+      if (t.role === 'review' && t.reviews && t.result && t.result.started) acts.append(btn('Approve', () => act(b, { type: 'decide', task: t.id, as: 'approve' })),
+        btn('Ask for changes', () => ask(P, key, { text: `Send ${t.reviews} back to its agent yourself, in ${t.id}'s place?`, input: `What should change (it goes into ${t.reviews}'s next brief)`, ok: 'Ask for changes', run: (note) => act(b, { type: 'decide', task: t.id, as: 'changes', note: note.trim() }) })));
+      acts.append(again(), btn('Call it done', done), btn('Stop', stop));
     } else if (t.status === 'failed' || t.status === 'stopped') {
-      if (left > 0) acts.append(btn('Try again', retry));
-      acts.append(btn('Call it done', done));
+      acts.append(again(), btn('Call it done', done));
     } else if (t.status === 'done' && s) {
       acts.append(btn('Go to its tab', goto), btn('Close its session', () => { api.closeSession(s.id); }));
     }
@@ -713,13 +853,14 @@ function taskRow(P, b, t, waits) {
   put('Attempts', `${t.attempts} of ${run.limits.attempts}`);
   if (t.requirements) put('Requirements', h('span.pre', {}, t.requirements));
   if (t.criteria) put('Done when', h('span.pre', {}, t.criteria));
-  if (t.cause) put('Sent back because', t.cause.kind === 'tests' ? `Its tests failed: ${t.cause.command} ended with ${t.cause.exit}.` : t.cause.kind === 'review' ? `${t.cause.by} asked for changes.` : 'You asked for another attempt.');
+  if (t.cause) put('Sent back because', t.cause.kind === 'tests' ? `Its tests failed: ${t.cause.command} ended with ${t.cause.exit}.` : t.cause.kind === 'review' ? `${t.cause.by} asked for changes.` : t.cause.said ? h('span.pre', {}, 'You asked: ', seen(t.cause.said)) : 'You asked for another attempt.');
   const r = t.result;
-  if (r && r.said) put(`What ${name} reported`, h('span.gd', {}, 'Its own words. Nobody checked them.'), h('pre.sent', { tabindex: '0' }, r.said));
+  if (r && r.said) put(`What ${name} reported`, h('span.gd', {}, 'Its own words. Nobody checked them.'), h('pre.sent', { tabindex: '0' }, seen(r.said)));
   if (r && r.files) {
-    if (r.compared === false) put('What changed', run.git ? 'Git could not be asked.' : 'Not known: this folder is not a git repository.');
+    if (r.compared === false) put('What changed', run.git ? 'Git could not be asked.' : 'Not known: this run works in the folder itself, where Okkutsu does not ask git what one task changed.');
     else if (t.writes) put('What changed', r.files.length ? h('div.changes', {}, ...r.files.slice(0, 12).map((f) => h('div.chg', {}, h('code', {}, `+${f.added ?? '?'} −${f.deleted ?? '?'}`), h('bdi', {}, f.path))), r.files.length > 12 ? h('div.chg.more', {}, `and ${r.files.length - 12} more`) : null) : 'Git says no file changed.');
-    if (r.outside && r.outside.length) put('Changed, though it was asked to change nothing', r.outside.slice(0, 8).join(', '));
+    // In the project's own folder others work too: what changed there is not said to be its doing.
+    if (r.outside && r.outside.length) put(areaOf === 'project' ? "Changed in the project's folder while it worked (by it, by you or by another agent)" : 'Changed, though it was asked to change nothing', `${r.outside.slice(0, 8).join(', ')}${r.outside.length > 8 ? `, and ${r.outside.length - 8} more` : ''}`);
   }
   if (r && r.test) put('Tests', r.test.exit === null ? `${r.test.command}: no result.` : `${r.test.command} ended with ${r.test.exit} after ${plural(r.test.seconds || 0, 'second', 'seconds')}: ${r.test.exit === 0 ? 'passed' : 'failed'}.`);
   if (t.role === 'review' && r && r.verdict && r.verdict !== 'none') put('Verdict', `${r.verdict === 'approve' ? 'Approve' : 'Changes asked for'}${r.decided ? ', given by you' : ''}`);
@@ -752,10 +893,16 @@ function copies(P, b) {
       h('div.otext', {}, h('div.ot', {}, a.branch), h('div.os', {}, `${a.path} · ${inRun ? 'this run' : 'an earlier run'} · ${state}`))));
     const acts = h('div.oacts');
     const q = asking(P, key);
-    const removal = async (branch, lose = false) => {
-      const r = await native('orch.remove', { root: b.root, run: a.run, task: a.task, branch, lose }).catch((e) => ({ ok: false, why: words(e) }));
+    const removal = async (branch, lose = false, ignored = false) => {
+      P.note = '';
+      const r = await native('orch.remove', { root: b.root, run: a.run, task: a.task, branch, lose, ignored }).catch((e) => ({ ok: false, why: words(e) }));
+      if (r && r.confirm && r.ignored) {
+        // What git ignores in the folder is on no branch: it goes with the folder, so it is asked about.
+        ask(P, key, { text: `${plural(r.ignored, 'file or folder in it is', 'files or folders in it are')} ignored by git (build output, or a settings file of your own, say). ${r.ignored === 1 ? 'It is' : 'They are'} on no branch, so ${r.ignored === 1 ? 'it goes' : 'they go'} with the folder.`, ok: 'Remove anyway', run: () => removal(branch, lose, true) });
+        return;
+      }
       if (r && r.confirm) {
-        ask(P, key, { text: `Its branch holds ${plural(r.commits, 'commit', 'commits')} changing ${plural(r.files, 'file', 'files')} that you have not staged in your folder. Deleting the branch loses them.`, ok: 'Delete anyway', run: () => removal(true, true) });
+        ask(P, key, { text: `Its branch holds ${plural(r.commits, 'commit', 'commits')} changing ${plural(r.files, 'file', 'files')} that ${r.files === 1 ? 'is' : 'are'} not in your folder as staged. Deleting the branch loses ${r.files === 1 ? 'it' : 'them'}.`, ok: 'Delete anyway', run: () => removal(true, true, ignored) });
         return;
       }
       P.note = r && r.ok ? '' : (r && r.why) || 'It could not be removed.';
@@ -765,7 +912,7 @@ function copies(P, b) {
     if (q) acts.append(q);
     else {
       if (!a.branchGone) acts.append(h('button.small-btn', { 'data-focus': `${key}:review`, onclick: () => review(P, b, a) }, 'Review changes'));
-      if (a.there) acts.append(h('button.small-btn', { 'data-focus': `${key}:remove`, onclick: () => ask(P, key, { text: 'Remove this folder? What is in it is committed to its branch first, and the branch stays.', ok: 'Remove the folder', run: () => removal(false) }) }, 'Remove the folder'));
+      if (a.there) acts.append(h('button.small-btn', { 'data-focus': `${key}:remove`, onclick: () => { P.note = ''; ask(P, key, { text: 'Remove this folder? What is in it is committed to its branch first, and the branch stays.', ok: 'Remove the folder', run: () => removal(false) }); } }, 'Remove the folder'));
       else acts.append(h('button.small-btn', { 'data-focus': `${key}:branch`, onclick: () => removal(true) }, a.branchGone ? 'Forget it' : 'Delete its branch'));
     }
     row.append(acts);
@@ -776,11 +923,14 @@ function copies(P, b) {
 }
 
 async function review(P, b, a) {
-  P.review = { area: a, data: null, why: '', said: '' };
+  P.review = { area: a, data: null, why: '', said: '', sure: false };
   P.draw();
   try { P.review.data = await native('orch.review', { root: b.root, run: a.run, task: a.task }); } catch (e) { P.review.why = words(e); }
   if (panel === P) P.draw();
 }
+
+/// How much of a working copy's changes the review sheet shows at most.
+const SHOWN = { files: 500, lines: 4000 };
 
 function drawReview(P, b) {
   const v = P.review;
@@ -791,20 +941,41 @@ function drawReview(P, b) {
   const fits = d.merge === 'clean' ? 'They fit the commit your folder is on.'
     : d.merge === 'conflicts' ? `They do not fit: ${d.conflicts.slice(0, 8).join(', ')} ${d.conflicts.length === 1 ? 'was' : 'were'} changed both here and on your folder's branch, and git cannot combine them. Okkutsu merges nothing that conflicts. Bring them together yourself, or have an agent do it in the working copy, then look again.`
       : d.merge === 'programs' ? d.why : 'Git could not say whether they fit your folder\'s branch (a git older than 2.38 cannot), so Okkutsu brings nothing in. You can merge the branch yourself.';
+  // What is shown is what is there: a character that cannot be seen is written out, and
+  // whatever does not fit on the sheet is said, with how to see it.
+  const lines = d.tooLarge || !d.count ? [] : d.diff.split('\n');
+  const shown = lines.slice(0, SHOWN.lines).map((line) => M.plain(line));
+  const hidden = shown.reduce((n, x) => n + x.hidden, 0);
+  const marked = (x) => x.parts.map((part) => (typeof part === 'string' ? part : h('span.unseen', { title: UNSEEN_TITLE }, part.code)));
+  const cut = lines.length - shown.length;
+  const unlisted = Math.max(0, (d.count || 0) - Math.min(SHOWN.files, (d.files || []).length));
+  const range = `git diff ${d.base}..${d.tip}`;
+  const missing = d.tooLarge ? `The changes are too large to show line by line here. Look at them in your terminal: ${range}`
+    : cut > 0 ? `${plural(cut, 'more line is', 'more lines are')} not shown here. Look at all of them in your terminal: ${range}`
+      : unlisted ? `${plural(unlisted, 'more file is', 'more files are')} not listed here. See all of them in your terminal: ${range} --stat` : '';
   P.body.append(h('div.group', {}, h('div.gt', {}, d.count ? `${plural(d.count, 'file', 'files')} changed, in ${plural(d.commits, 'commit', 'commits')} on its branch` : 'Nothing changed on its branch'),
     h('div.gd', { 'data-merge': d.merge }, d.count ? fits : 'There is nothing to bring into your folder.'),
     d.integrated ? h('div.gd', {}, 'These changes are already staged in your folder.') : null,
+    d.count && missing ? h('div.gd.err', { role: 'status', 'data-missing': 'true' }, missing) : null,
+    hidden ? h('div.gd.err', { role: 'status', 'data-hidden': String(hidden) }, `${plural(hidden, 'character in these lines cannot be seen, or changes', 'characters in these lines cannot be seen, or change')} the order text is shown in. Here ${hidden === 1 ? 'it is' : 'they are'} written out by number and set apart, like `, h('span.unseen', {}, 'U+202E'), '. Text that hides how it reads deserves a closer look.') : null,
+    d.lfs ? h('div.gd', { 'data-lfs': 'true' }, 'Some of these files are kept with Git LFS. Git holds a short pointer for each, and the pointer is what is staged: Okkutsu downloads nothing. After you commit, git lfs checkout puts the files themselves in your folder.') : null,
     d.ignored ? h('div.gd', {}, `${plural(d.ignored, 'ignored file or folder is', 'ignored files or folders are')} in the copy too (build output, say). They are not part of these changes, and go when the folder is removed.`) : null));
   if (d.count) {
     const files = h('div.changes', { role: 'list', 'aria-label': 'Files changed' });
-    for (const f of d.files.slice(0, 60)) files.append(h('div.chg', { role: 'listitem' }, h('code', {}, `+${f.added ?? '?'} −${f.deleted ?? '?'}`), h('bdi', {}, f.path)));
-    if (d.count > 60) files.append(h('div.chg.more', {}, `and ${d.count - 60} more`));
+    for (const f of d.files.slice(0, SHOWN.files)) files.append(h('div.chg', { role: 'listitem' }, h('code', {}, `+${f.added ?? '?'} −${f.deleted ?? '?'}`), h('bdi', {}, f.path)));
+    if (unlisted) files.append(h('div.chg.more', {}, `and ${unlisted} more`));
     const pre = h('pre.diff', { tabindex: '0', 'aria-label': 'The changes, line by line' });
-    if (d.tooLarge) pre.append(h('span.gap', {}, 'The changes are too large to show here. Look at them with git diff in your terminal.'));
-    else for (const line of d.diff.split('\n').slice(0, 4000)) pre.append(h(`span${line.startsWith('+') && !line.startsWith('+++') ? '.add' : line.startsWith('-') && !line.startsWith('---') ? '.del' : line.startsWith('@@') || line.startsWith('diff ') ? '.gap' : ''}`, {}, line || ' '));
+    if (d.tooLarge) pre.append(h('span.gap', {}, missing));
+    else {
+      for (const x of shown) { const line = x.text; pre.append(h(`span${line.startsWith('+') && !line.startsWith('+++') ? '.add' : line.startsWith('-') && !line.startsWith('---') ? '.del' : line.startsWith('@@') || line.startsWith('diff ') ? '.gap' : ''}`, {}, x.hidden ? marked(x) : line || ' ')); }
+      if (cut > 0) pre.append(h('span.gap', {}, missing));
+    }
     P.body.append(h('div.group', {}, h('div.gt', {}, 'Files'), files), h('div.group', {}, h('div.gt', {}, 'Line by line'), pre));
   }
+  const can = d.merge === 'clean' && d.count > 0 && !d.integrated && !!d.seen;
   const go = h('button.pill.primary', { 'data-focus': 'stage', onclick: async () => {
+    // Not everything was shown: staging it is asked about once more, in so many words.
+    if (missing && !v.sure) { v.sure = true; v.said = 'Not all of these changes are shown above. Press again to stage them all the same.'; P.draw(); return; }
     go.disabled = true;
     const r = await native('orch.integrate', { root: b.root, seen: d.seen }).catch((e) => ({ ok: false, why: words(e) }));
     if (r && r.ok) { v.said = 'Staged in your folder. Nothing was committed: look with git diff --staged, and commit when you are satisfied.'; d.integrated = true; } else v.said = (r && r.why) || 'Nothing was brought in.';
@@ -812,7 +983,7 @@ function drawReview(P, b) {
     d.seen = null;
     await refresh(b);
     if (panel === P) P.draw();
-  } }, `Stage in my folder${d.onto ? ` (${d.onto})` : ''}`);
-  go.disabled = !(d.merge === 'clean' && d.count > 0 && !d.integrated && d.seen);
-  P.foot.append(back, h('div.grow'), h('div.why', { role: 'status' }, v.said || (d.merge === 'clean' && d.count && !d.integrated ? 'Staged, never committed. Your uncommitted work is not touched: git refuses if it would be.' : '')), go);
+  } }, `${missing && v.sure && can ? 'Stage anyway' : 'Stage in my folder'}${d.onto ? ` (${d.onto})` : ''}`);
+  go.disabled = !can;
+  P.foot.append(back, h('div.grow'), h('div.why', { role: 'status' }, v.said || (can ? 'Staged, never committed. Your uncommitted work is not touched: git refuses if it would be.' : '')), go);
 }

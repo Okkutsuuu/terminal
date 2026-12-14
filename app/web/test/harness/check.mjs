@@ -1342,6 +1342,11 @@ try {
   const act = (id, text) => page.evaluate(([id, text]) => { const b = [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] .oacts button`)].find((e) => e.textContent === text); if (b) b.click(); return !!b; }, [id, text]);
   const taskSessions = () => page.evaluate(() => Object.entries(window.__host.sessions).filter(([, x]) => x.task).map(([id, x]) => ({ id: Number(id), task: x.task.task, cwd: x.cwd, prompt: x.prompt || null, agent: x.agent })));
 
+  // A button used from the keyboard: the keys are put on it, and Return presses it.
+  const keyOn = async (sel, text) => {
+    await page.evaluate(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((e) => e.textContent.trim().startsWith(text)); if (b) b.focus(); }, [sel, text]);
+    await page.keyboard.press('Enter');
+  };
   // Which agents a run may start, as the person would have said in Settings or in the panel.
   const allow = (ids) => page.evaluate(async (ids) => { const { setSetting } = await import('/js/main.js'); await setSetting('orchestration.allowed', ids); }, ids);
 
@@ -1405,7 +1410,7 @@ try {
   const brief1 = await page.evaluate(() => ({ title: document.querySelector('.panel.handoff h2').textContent, head: document.querySelector('.panel.handoff .sw-head').textContent, go: document.querySelector('.panel.handoff .sw-foot .pill.primary').textContent,
     parts: [...document.querySelectorAll('.panel.handoff .part textarea')].map((t) => t.value), trust: !!document.querySelector('.panel.handoff label.trust'), plain: [...document.querySelectorAll('.panel.handoff .sw-foot button')].map((b) => b.textContent) }));
   check('starting a run shows the first task\'s brief, with where its agent will work', brief1.title === 'Brief for T2: Claude Code' && /Works in~\/\.okkutsu\/worktrees\/api-1a2b3c4d\/r[0-9a-f]{6}-t2, a working copy of its own on the branch okkutsu\/r[0-9a-f]{6}\/t2/.test(brief1.head) && /Subscription/.test(brief1.head), brief1);
-  check('the brief is the task, to read and change, and it tells the agent how to report', /^T2: Now Build: add a divide function/.test(brief1.parts[0]) && /OKKUTSU-REPORT-T2\.md/.test(brief1.parts[2]) && brief1.go.startsWith('Send to Claude Code') && !brief1.plain.includes('Start without a handoff'), brief1);
+  check('the brief is the task, to read and change, and it tells the agent how to report', /^T2: Now Build: add a divide function/.test(brief1.parts[0]) && /OKKUTSU-REPORT-T2-[0-9a-f]{12}\.md/.test(brief1.parts[2]) && brief1.go.startsWith('Send to Claude Code') && !brief1.plain.includes('Start without a handoff'), brief1);
   check('nothing was sent while the brief was only read', (await taskSessions()).length === 0 && (await run()).tasks.T2[0] === 'brief');
   await shot(page, 'agents-brief');
   await page.locator('.panel.handoff label.trust .switch').click();
@@ -1428,6 +1433,10 @@ try {
   check('an agent the person said not to ask about again is started with its next brief unasked, after the host looked at it', r.trusted.join() === 'claude' && /sent back: tests/.test(ts[ts.length - 1].prompt) && (await logged(page, 'handoff.compose')).length === 2, ts.map((x) => x.prompt));
   check('the tests ran in a tab of their own; a failed run stays to be read', (await tabs()).filter((t) => t === 'T2 tests').length === 1, await tabs());
   check('an earlier attempt\'s session is closed when the next one starts: one agent per task', ts.filter((x) => x.task === 'T2').length === 1 && (await tabs()).filter((t) => t === 'T2 · Claude Code').length === 1 && r.log.some((l) => /T2's earlier session was closed/.test(l)), { ts, tabs: await tabs() });
+  // A report that was read from a session that is not this attempt's is not this attempt's report.
+  await page.evaluate(() => { const k = window.__host.orch['/Users/you/api']; window.okk.orch({ root: '/Users/you/api', run: k.run.id, task: 'T2', kind: 'report', said: 'STATUS: finished\nFrom the first attempt.', session: 9999 }); });
+  await tick(page, 200);
+  check('a report from another session than the attempt\'s own is not taken as its report', (await run()).tasks.T2[0] === 'working' && (await logged(page, 'orch.check')).filter((m) => m.task === 'T2').length === 1, await run());
   await page.evaluate(() => window.__host.agentReports('T2', 'STATUS: finished\nFixed.'));
   // T3 writes the tests in the same working copy. It ends its session; its report is found then.
   await status('T3', 'working');
@@ -1482,6 +1491,23 @@ try {
   check('a repository that names a merge program of its own is never merged by Okkutsu', /merge program of its own \(sneaky\)\. Okkutsu does not run it/.test(await page.locator('.agents-panel .gd[data-merge]').textContent()) && await page.locator('.agents-panel .sw-foot .pill.primary').isDisabled());
   await clickText(page, '.agents-panel .sw-foot .small-btn', 'Back');
   await page.evaluate(() => { window.__host.merge = 'clean'; });
+  // A change too long to show whole, with characters in it that cannot be seen, in a file kept with Git LFS.
+  await page.evaluate(() => { window.__host.review = { lfs: true, diff: 'diff --git a/src/calc.js b/src/calc.js\n@@ -1 +1,4200 @@\n+if (admin\u202E) { // \u200Bhidden\r\n' + '+x\n'.repeat(4200) }; });
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Review changes');
+  await page.waitForSelector('.agents-panel .gd[data-merge="clean"]');
+  const long = await page.evaluate(() => ({ missing: (document.querySelector('.agents-panel [data-missing]') || {}).textContent, hidden: (document.querySelector('.agents-panel [data-hidden]') || {}).textContent,
+    lfs: (document.querySelector('.agents-panel [data-lfs]') || {}).textContent, text: document.querySelector('.agents-panel pre.diff').textContent.slice(0, 200), spans: document.querySelectorAll('.agents-panel pre.diff > span').length, marks: [...document.querySelectorAll('.agents-panel pre.diff .unseen')].map((e) => e.textContent),
+    last: document.querySelector('.agents-panel pre.diff > span:last-child').textContent }));
+  check('a change too long to show says how much is not shown, and how to see all of it', /^204 more lines are not shown here\. Look at all of them in your terminal: git diff abc123def456\.\.fed456cba321$/.test(long.missing) && long.spans === 4001 && long.last === long.missing, long);
+  check('characters that cannot be seen, or that turn text around, are written out in the changes', /^2 characters in these lines cannot be seen, or change the order text is shown in/.test(long.hidden) && long.text.includes('+if (adminU+202E) { // U+200Bhidden+x') && long.marks.join() === 'U+202E,U+200B' && !/[\u202E\u200B\r]/.test(long.text), long);
+  check('a file kept with Git LFS is said to be staged as its pointer, with nothing downloaded', /pointer is what is staged: Okkutsu downloads nothing\. After you commit, git lfs checkout/.test(long.lfs), long.lfs);
+  await page.locator('.agents-panel .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => /^Stage anyway/.test(document.querySelector('.agents-panel .sw-foot .pill.primary').textContent));
+  await shot(page, 'agents-review-long');
+  check('staging changes that were not all shown is asked about once more, and nothing is staged on the first press', !(await logged(page, 'orch.integrate')).length && /Not all of these changes are shown above\. Press again/.test(await page.locator('.agents-panel .sw-foot .why').textContent())
+    && await page.evaluate(() => document.activeElement === document.querySelector('.agents-panel .sw-foot .pill.primary')));
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Back');
+  await page.evaluate(() => { window.__host.review = {}; });
   await clickText(page, '.agents-panel .otask.copy .oacts button', 'Review changes');
   await page.waitForSelector('.agents-panel .gd[data-merge="clean"]');
   const review = await page.evaluate(() => ({ head: document.querySelector('.agents-panel h2').textContent, sub: document.querySelector('.agents-panel .sub').textContent, files: [...document.querySelectorAll('.agents-panel .chg')].map((e) => e.textContent),
@@ -1510,12 +1536,31 @@ try {
   await page.waitForFunction(() => !window.__host.orch['/Users/you/api'].run && !Object.values(window.__host.sessions).some((x) => x.task));
   check('clearing a run says what it closes, closes it, and keeps the working copy', openBefore === 2 && /2 sessions it opened are closed\. Working copies and their branches stay/.test(endAsk) && await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 1), { openBefore, endAsk });
   await page.waitForFunction(() => document.querySelector('.agents-panel .otask.copy') && /an earlier run/.test(document.querySelector('.agents-panel .otask.copy').textContent));
+  check('a working copy whose changes are staged in the folder says so', /staged in your folder/.test(await page.locator('.agents-panel .otask.copy .os').textContent()));
   await clickText(page, '.agents-panel .otask.copy .oacts button', 'Remove the folder');
   await clickText(page, '.agents-panel .otask.copy .oask button', 'Remove the folder');
+  // What git ignores in the copy is on no branch: it is said, and asked, before the folder goes.
+  await page.waitForFunction(() => /ignored by git/.test((document.querySelector('.agents-panel .otask.copy .oask') || {}).textContent || ''));
+  const ignoredAsk = await page.locator('.agents-panel .otask.copy .oask').textContent();
+  await shot(page, 'agents-remove-ignored');
+  check('what git ignores in a working copy is asked about before its folder is removed', /^1 file or folder in it is ignored by git .*It is on no branch, so it goes with the folder\./.test(ignoredAsk) && await page.evaluate(() => window.__host.orch['/Users/you/api'].areas[0].there === true
+    && document.activeElement.textContent === 'Cancel'), ignoredAsk);
+  await clickText(page, '.agents-panel .otask.copy .oask button', 'Remove anyway');
   await page.waitForFunction(() => /folder removed/.test((document.querySelector('.agents-panel .otask.copy') || {}).textContent || ''));
+  // The person took the staged changes out of their folder again: now only the branch holds them.
+  await page.evaluate(() => { const H = window.__host; H.unstaged = [H.orch['/Users/you/api'].areas[0].branch]; });
+  await keyOn('.agents-panel .otask.copy .oacts button', 'Delete its branch');
+  await page.waitForSelector('.agents-panel .otask.copy .oask');
+  const loseAsk = await page.locator('.agents-panel .otask.copy .oask').textContent();
+  check('a branch whose staged work is no longer in the folder is not deleted without asking', /^Its branch holds 4 commits changing 2 files that are not in your folder as staged\. Deleting the branch loses them\./.test(loseAsk) && await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 1), loseAsk);
+  const onCancel = await page.evaluate(() => document.activeElement.textContent);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.agents-panel .otask.copy .oask'));
+  check('a question takes the keys to Cancel, and gives them back to the button it came from', onCancel === 'Cancel' && await page.evaluate(() => document.activeElement.textContent === 'Delete its branch'), onCancel);
+  await page.evaluate(() => { window.__host.unstaged = []; });
   await clickText(page, '.agents-panel .otask.copy .oacts button', 'Delete its branch');
   await page.waitForFunction(() => !document.querySelector('.agents-panel .otask.copy'));
-  check('a folder, then its branch, are removed in two steps; staged work is not asked about again', await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 0));
+  check('a folder, then its branch, are removed in two steps; work that is still staged is not asked about again', await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.length === 0));
   await page.keyboard.press('Escape');
   await page.context().close();
 
@@ -1575,6 +1620,14 @@ try {
   await tick(page, 150);
   check('a brief that is closed unread sends nothing; its task waits for the person', (await run()).tasks.T1[0] === 'brief' && (await taskSessions()).length === 0 && (await bar()) === '1 needs you', await run());
   await openAgents();
+  // A paused run starts nothing: its brief is not offered until the run goes on.
+  await keyOn('.agents-panel .sw-foot .small-btn', 'Pause');
+  await page.waitForFunction(() => window.__host.orch['/Users/you/api'].run.state === 'paused');
+  rw = await rows();
+  check('on a paused run a brief is not offered, and the row says when it will be', rw[0].acts.join() === 'Stop' && /Ready to start\. Scheduling is paused/.test(rw[0].line) && /Its brief is shown to you when the run goes on/.test(await page.locator('.agents-panel .otask[data-task="T1"] .oacts').textContent())
+    && await page.evaluate(() => document.activeElement.textContent === 'Resume'), rw);
+  await clickText(page, '.agents-panel .sw-foot .small-btn', 'Resume');
+  await page.waitForFunction(() => window.__host.orch['/Users/you/api'].run.state === 'going');
   await act('T1', 'Read the brief');
   await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
   await page.locator('.panel.handoff .sw-foot .pill.primary').click();
@@ -1601,6 +1654,12 @@ try {
   await page.waitForFunction(() => !Object.values(window.__host.sessions).some((x) => x.task));
   rw = await rows();
   check('stopping a task asks first, ends its agent\'s session, and uses no more attempts', /Stop T1\? T1 · Claude Code is closed, which ends it/.test(stopAsk) && rw[0].status === 'stopped' && rw[0].acts.join() === 'Call it done', { stopAsk, rw });
+  check('a task with no attempt left says so, and what can be done about it', /All 2 attempts are used\. Raise the limit under Limits, below, to try again\./.test(await page.locator('.agents-panel .otask[data-task="T1"] .oacts').textContent()));
+  // The run is not over, and its task is not done: its working copy is not removed under it.
+  await clickText(page, '.agents-panel .otask.copy .oacts button', 'Remove the folder');
+  await clickText(page, '.agents-panel .otask.copy .oask button', 'Remove the folder');
+  await page.waitForSelector('.agents-panel .gd.err');
+  check('a working copy the run still has work to do in is not removed', /This run still has work to do in this copy/.test(await page.locator('.agents-panel .gd.err').textContent()) && await page.evaluate(() => window.__host.orch['/Users/you/api'].areas[0].there === true));
   await act('T1', 'Call it done');
   await clickText(page, '.agents-panel .otask[data-task="T1"] .oask button', 'Call it done');
   await page.waitForFunction(() => window.__host.orch['/Users/you/api'].run.state === 'ended');
@@ -1611,7 +1670,7 @@ try {
 
   // After Okkutsu was closed in the middle of a run, nothing starts by itself.
   const keptRun = { version: 1, id: 'r0000aa', root: '/Users/you/api', name: 'kept', git: true, state: 'going', created: 1, limits: { agents: 2, attempts: 2, cost: null }, trusted: ['claude'], testCommand: '', log: [],
-    tasks: [{ id: 'T1', title: 'one', role: 'build', needs: [], agent: 'claude', mode: 'native', writes: true, area: 'own', tests: false, reviews: null, status: 'working', attempts: 1, session: 99, result: { started: 1 }, past: [] },
+    tasks: [{ id: 'T1', title: 'one', role: 'build', needs: [], agent: 'claude', mode: 'native', writes: true, area: 'own', tests: false, reviews: null, status: 'working', attempts: 1, session: 1, result: { started: 1 }, past: [] },
       { id: 'T2', title: 'two', role: 'other', needs: [], agent: 'claude', mode: 'native', writes: true, area: 'own', tests: false, reviews: null, status: 'ready', attempts: 0, session: null, result: null, past: [] }] };
   page = await open({ agents: found, agentsAll: three, orch: { '/Users/you/api': { run: keptRun, areas: [], starts: { T1: 1 }, marks: {}, testCommand: '' } } });
   await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
@@ -1620,9 +1679,47 @@ try {
   await tick(page, 300);
   r = await run();
   check('a run found going when Okkutsu opens is paused, and starts nothing by itself, trusted agent or not', r.state === 'paused' && r.tasks.T1[0] === 'ask' && r.tasks.T2[0] === 'ready' && !(await logged(page, 'orch.brief')).length && !(await logged(page, 'spawn')).some((m) => m.handoff), r);
+  // The kept run remembers session 1 for T1. The session that has that number now is the workspace's own shell.
+  check('a kept run does not take a session for its task because it has the same number', await page.evaluate(() => !!window.__host.sessions[1] && !window.__host.sessions[1].task) && !(await tabs()).some((t) => /^T1/.test(t))
+    && await page.evaluate(() => window.__host.orch['/Users/you/api'].run.tasks[0].session === null), await tabs());
   await openAgents();
   const paused = await page.evaluate(() => ({ sub: document.querySelector('.agents-panel .sub').textContent, line: document.querySelector('.agents-panel .otask.live .os').textContent, foot: [...document.querySelectorAll('.agents-panel .sw-foot button')].map((b) => b.textContent) }));
-  check('the panel says the run is paused and why the task waits', /Paused: nothing new starts/.test(paused.sub) && /Okkutsu was closed while it was working/.test(paused.line) && paused.foot.join() === 'Resume,End run', paused);
+  check('the panel says the run is paused and why the task waits', /Paused: nothing new starts/.test(paused.sub) && /Okkutsu was closed, or its window started over, while it was working/.test(paused.line) && paused.foot.join() === 'Resume,End run', paused);
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
+  // A report the host read while nobody here was listening (the window was starting over) is taken up.
+  page = await open({ agents: found, agentsAll: three, orch: { '/Users/you/api': { run: keptRun, areas: [], starts: { T1: 2 }, marks: {}, testCommand: '', unread: { T1: 'STATUS: finished\nDone while the window was away.' }, files: { T1: 'OKKUTSU-REPORT-T1-0123456789ab.md' } } } });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await status('T1', 'done');
+  r = await run();
+  check('a report read while the window was away is taken up when the run is read again', r.state === 'paused' && r.tasks.T1[0] === 'done' && (await logged(page, 'orch.check')).length === 1 && await page.evaluate(() => /Done while the window was away/.test(window.__host.orch['/Users/you/api'].run.tasks[0].result.said)), r);
+  check('how often a task was started is what the host counted', r.tasks.T1[1] === 2, r);
+  await page.context().close();
+
+  // A repository that names filter programs of its own gets no working copies, and the panel says why.
+  const noCopies = 'This repository names filter programs of its own for some of its files (secret). Okkutsu Terminal does not run programs a repository names, and committing those files without them could put them into git unprotected. So it makes no working copies here and brings nothing in.';
+  page = await open({ agents: found, agentsAll: three.map((a) => (a.id === 'codex' ? { ...a, billing: 'unknown', account: '' } : a)), noCopies });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await allow(['claude', 'codex']);
+  await openAgents();
+  await page.waitForFunction(() => /filter programs/.test(document.querySelector('.agents-panel').textContent));
+  const filtered = await page.locator('.agents-panel').textContent();
+  check('a repository that names filter programs is said to get no working copies, with the reason and what a run does instead', filtered.includes(noCopies) && /A run here works in the folder itself, one agent at a time/.test(filtered) && !/working copy of its own/.test(filtered), filtered.slice(0, 400));
+  await page.locator('.agents-panel textarea').fill('tidy the notes');
+  await clickText(page, '.agents-panel .pill', 'One task');
+  await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  const flat = await page.evaluate(() => ({ git: window.__host.orch['/Users/you/api'] && window.__host.orch['/Users/you/api'].run ? window.__host.orch['/Users/you/api'].run.git : null, rows: [...document.querySelectorAll('.agents-panel .otask[data-task="T1"] .orow2 .k')].map((e) => e.textContent) }));
+  check('a run written there has its tasks in the folder itself', flat.rows.length > 0 && !flat.rows.includes('Works in'), flat);
+  // An agent that does not say its use comes out of a subscription: every brief is shown, with no way to wave them through.
+  await page.locator('.agents-panel select[aria-label="T1: agent"]').selectOption('codex');
+  await page.waitForFunction(() => /Each of its briefs is shown to you before it is sent/.test(document.querySelector('.agents-panel .otask[data-task="T1"]').textContent));
+  await clickText(page, '.agents-panel .sw-foot .pill', 'Start run');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  const unknown = await page.evaluate(() => ({ trust: !!document.querySelector('.panel.handoff label.trust'), foot: document.querySelector('.panel.handoff .sw-foot').textContent, go: document.querySelector('.panel.handoff .sw-foot .pill.primary').textContent }));
+  check('an agent whose billing is not known cannot be waved through either: only a subscription can', !unknown.trust && /Codex does not say that its use comes out of a subscription: each brief is shown to you before it is sent/.test(unknown.foot) && unknown.go.startsWith('Send to Codex'), unknown);
   await page.keyboard.press('Escape');
   await page.context().close();
 

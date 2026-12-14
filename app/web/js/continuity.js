@@ -219,7 +219,8 @@ export function openContinuity(ctx = {}) {
 /// handle: { step(id, state), fail(result, { show, drop }), close(), alive(), stopped(), sending(waits) }.
 ///
 /// A task's brief (ORCHESTRATION.md) is read and approved on the same sheet. Then `ctx.brief` is
-/// { id, title, canTrust, note } and `ctx.prepare()` asks the host for the brief; `ctx.onUnprepared(why)`
+/// { id, title, canTrust (only where the agent's use comes out of a subscription), note } and
+/// `ctx.prepare()` asks the host for the brief; `ctx.onUnprepared(why)`
 /// is told when there is none, and `ctx.onClosed()` when the sheet goes away. The handle's
 /// `trust()` says whether the person asked not to be shown this agent's briefs again in this run.
 export function openHandoff(ctx) {
@@ -281,7 +282,7 @@ export function openHandoff(ctx) {
     // A brief has no "start without": its task is the reason its agent starts at all.
     const left = !brief ? h('button.small-btn', { onclick: () => { closeIt(); ctx.onPlain(); } }, 'Start without a handoff')
       : brief.canTrust ? h('label.trust', {}, switchBtn(trust, `Do not show me ${a.name}'s briefs again in this run`, (on) => { trust = on; }), h('span', {}, `Do not ask again for ${a.name} in this run`))
-        : h('span.why.left', {}, 'API-billed: each brief is shown to you before it is sent.');
+        : h('span.why.left', {}, bill.kind === 'api' ? 'API-billed: each brief is shown to you before it is sent.' : `${a.name} does not say that its use comes out of a subscription: each brief is shown to you before it is sent.`);
     foot.append(left, h('div.grow'), status, go);
     foot.go = go;
     count();

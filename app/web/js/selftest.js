@@ -1664,7 +1664,8 @@ export async function run(ctx) {
       if (!start) return;
       check('run_bar_has_the_agents_control', await until(() => bar() === 'Agents', 6000), bar());
       await openPanel();
-      check('run_panel_says_how_the_folder_is_treated', await until(() => /A git repository on the branch okk-main, with 2 uncommitted changes that stay as they are/.test(panelText()) && /Nothing starts until you start it/.test(panelText()), 8000), panelText().slice(0, 400));
+      check('run_panel_says_how_the_folder_is_treated', await until(() => /A git repository on the branch okk-main, with 2 uncommitted changes that stay as they are/.test(panelText()) && /made from the last commit: your uncommitted changes are not in it/.test(panelText())
+        && /Nothing starts until you start it/.test(panelText()), 8000), panelText().slice(0, 400));
 
       // No agent is started by a run until the person allows it, which is asked in the panel
       // itself. Only the stand-in is allowed here, so the host itself would start no other.
@@ -1679,7 +1680,9 @@ export async function run(ctx) {
       clickText('.agents-panel .pill', 'One task');
       await until(() => q('.otask[data-task="T1"]'), 4000);
       choose(q('select[aria-label="T1: agent"]'), 'fake');
-      put(q('textarea[aria-label="T1: requirements"]'), 'FAKE: write calc.txt one | write fixed.txt two | write calc.txt three');
+      // Its first attempt also leaves a file git ignores (the repository ignores *.log), and a
+      // file named like a report of the review's: neither is its work, and the second is not a report.
+      put(q('textarea[aria-label="T1: requirements"]'), 'FAKE: write calc.txt one; write build.log noise; write OKKUTSU-REPORT-T2.md STATUS: finished | write fixed.txt two | write calc.txt three');
       const tests = q('button.switch[aria-label="Run the tests after T1"]');
       if (tests) tests.click();
       put(q('input[aria-label="Test command"]'), 'test -f fixed.txt');
@@ -1713,7 +1716,7 @@ export async function run(ctx) {
       const head = (sheet().querySelector('.sw-head') || {}).textContent || '';
       const parts = [...sheet().querySelectorAll('.part textarea')].map((t) => t.value);
       check('run_brief_names_the_task_and_its_working_copy', sheet().querySelector('h2').textContent === 'Brief for T1: Fake Agent' && /Works in.*worktrees\/.+-t1, a working copy of its own on the branch okkutsu\/r[0-9a-f]{6}\/t1/.test(head), head);
-      check('run_brief_holds_the_task_and_how_to_report', /^Task T1: Write the two files/.test(parts[0] || '') && /FAKE: write calc\.txt one/.test(parts[0] || '') && parts.some((t) => /OKKUTSU-REPORT-T1\.md/.test(t)), parts.map((t) => t.slice(0, 160)));
+      check('run_brief_holds_the_task_and_how_to_report', /^Task T1: Write the two files/.test(parts[0] || '') && /FAKE: write calc\.txt one/.test(parts[0] || '') && parts.some((t) => /OKKUTSU-REPORT-T1-[0-9a-f]{12}\.md/.test(t)), parts.map((t) => t.slice(0, 160)));
       const made = await get();
       check('run_working_copy_made_before_anything_is_sent', made.areas.length === 1 && made.areas[0].task === 'T1' && made.areas[0].there === true && /^okkutsu\/r[0-9a-f]{6}\/t1$/.test(made.areas[0].branch)
         && Object.keys(made.starts || {}).length === 0 && mine().length === 0, [made.areas, made.starts]);
@@ -1725,15 +1728,37 @@ export async function run(ctx) {
       check('run_host_starts_no_agent_that_is_not_allowed', /not among the agents you allowed runs to start/.test(refused) && Object.keys((await get()).starts || {}).length === 0, refused);
       await snap('agents-brief');
 
-      // Sent, with "do not ask again for this agent in this run". From here nobody presses
-      // anything: the tests fail once, the review asks for changes once, and the run ends.
-      const trust = sheet().querySelector('label.trust .switch');
-      check('run_brief_offers_not_to_ask_again', !!trust);
-      if (trust) trust.click();
+      // The stand-in does not say that its use comes out of a subscription, so "do not ask
+      // again" is not offered for it: each of its briefs is shown, and sent from its sheet.
+      check('run_brief_cannot_be_waved_through_where_billing_is_not_known', !sheet().querySelector('label.trust') && /does not say that its use comes out of a subscription: each brief is shown to you before it is sent/.test((sheet().querySelector('.sw-foot') || {}).textContent || ''),
+        (sheet().querySelector('.sw-foot') || {}).textContent);
       sheet().querySelector('.sw-foot .pill.primary').click();
       check('run_first_agent_starts_with_its_brief', await until(() => { const t = live() && live().tasks[0]; return t && (t.attempts > 0 || t.status === 'failed' || t.status === 'ask'); }, 60000) && live().tasks[0].attempts > 0, seen() || sheetText().slice(-300));
-      const over = await until(() => { const r = live(); return r && (r.state !== 'going' || r.tasks.some((t) => ['ask', 'failed', 'stopped'].includes(t.status))) ? r : null; }, 150000, 200);
-      check('run_goes_to_its_end_by_itself', !!over && over.state === 'ended' && over.tasks.every((t) => t.status === 'done'), seen());
+      // From here the tests fail once, the review asks for changes once, and the run ends. Each
+      // brief on the way is read from its task's row and sent from its sheet, as a person would.
+      const sendBrief = async (id) => {
+        await openPanel();
+        if (!await until(() => [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] .oacts button`)].some((b) => b.textContent === 'Read the brief'), 8000)) return false;
+        clickText(`.agents-panel .otask[data-task="${id}"] .oacts button`, 'Read the brief');
+        if (!await until(() => overlays.kind === 'handoff' && sheet() && sheet().querySelector('.part') && sheet().querySelector('.sw-foot .pill.primary') && !sheet().querySelector('.sw-foot .pill.primary').disabled, 20000)) return false;
+        if (sheet().querySelector('label.trust')) return false;
+        sheet().querySelector('.sw-foot .pill.primary').click();
+        return true;
+      };
+      let sent = 1;
+      const over = await (async () => {
+        const end = performance.now() + 240000;
+        while (performance.now() < end) {
+          const r = live();
+          if (!r) return null;
+          if (r.state !== 'going' || r.tasks.some((t) => ['ask', 'failed', 'stopped'].includes(t.status))) return r;
+          const next = r.tasks.find((t) => t.status === 'brief');
+          if (next && overlays.kind !== 'handoff') { if (await sendBrief(next.id)) sent++; else return live(); }
+          await sleep(200);
+        }
+        return live();
+      })();
+      check('run_goes_to_its_end_with_each_brief_read_and_sent', !!over && over.state === 'ended' && over.tasks.every((t) => t.status === 'done') && sent === 5, [sent, seen()]);
       if (!over || over.state !== 'ended') { await snap('agents-stuck'); return; }
       const [t1, t2] = over.tasks;
       const logged = over.log.map((l) => l.text);
@@ -1743,9 +1768,13 @@ export async function run(ctx) {
         && logged.some((l) => /^T2 approved T1's work/.test(l)), [t1.attempts, t2.attempts, t1.result, t2.result]);
       check('run_git_says_what_each_attempt_changed', (t1.result.files || []).map((f) => f.path).join() === 'calc.txt' && (t1.past[0].files || []).map((f) => f.path).join() === 'calc.txt'
         && (t1.past[1].files || []).map((f) => f.path).join() === 'fixed.txt' && !(t2.result.outside || []).length, [t1.result.files, t1.past.map((x) => x.files), t2.result]);
+      // The file the first attempt named like a report of T2's was not read as one (the review's
+      // first verdict is its own, "changes"), and it is not in what the attempt changed.
+      check('run_a_file_named_like_another_tasks_report_is_neither_read_nor_kept', t2.past.length === 1 && t2.past[0].verdict === 'changes' && /^STATUS: finished\nVERDICT: changes/.test(t2.past[0].said || '')
+        && !over.tasks.some((t) => [t.result, ...t.past].some((x) => ((x && x.files) || []).some((f) => /REPORT|build\.log/.test(f.path)))), [t2.past, t1.past.map((x) => x.files)]);
       check('run_reports_are_kept_as_the_agents_words', /^STATUS: finished/.test(t1.result.said || '') && /Wrote calc\.txt\./.test(t1.result.said) && /VERDICT: approve/.test(t2.result.said || ''), [t1.result.said, t2.result.said]);
       const ended = await get();
-      check('run_host_counted_every_start', !!ended.starts && ended.starts.T1 === 3 && ended.starts.T2 === 2 && ended.run && ended.run.state === 'ended' && ended.run.trusted.join() === 'fake', [ended.starts, ended.run && ended.run.trusted]);
+      check('run_host_counted_every_start', !!ended.starts && ended.starts.T1 === 3 && ended.starts.T2 === 2 && ended.run && ended.run.state === 'ended' && ended.run.trusted.length === 0, [ended.starts, ended.run && ended.run.trusted]);
       check('run_persons_folder_untouched_by_the_whole_run', ended.head === start.head && ended.branch === 'okk-main' && ended.changes === 2 && (await folder()) === '?? notes.txt,M tracked.txt', [ended.head, ended.changes, await folder()]);
       // One agent per task: an earlier attempt's session was closed when the next one started.
       check('run_one_session_per_task_is_left', await until(() => mine().filter((x) => x.exited === null).map((x) => x.task || `${x.testOf} tests`).sort().join() === 'T1,T2', 10000) && logged.some((l) => /^T1's earlier session was closed/.test(l)),
@@ -1775,6 +1804,7 @@ export async function run(ctx) {
       check('run_review_shows_the_files_and_the_lines_as_they_ended', shown.merge === 'clean' && shown.head === "Changes in T1's working copy" && /to go into okk-main/.test(shown.sub || '') && shown.files.join() === 'calc.txt,fixed.txt'
         && shown.add.join() === '+three,+two', shown);
       check('run_bringing_in_is_offered_as_staging', shown.go === 'Stage in my folder (okk-main)' && shown.off === false, shown);
+      check('run_review_says_what_git_ignores_in_the_copy', /1 ignored file or folder is in the copy too/.test(panelText()) && !q('[data-missing]') && !q('[data-hidden]'), panelText().slice(0, 500));
       await snap('agents-review');
       if (q('.sw-foot .pill.primary')) q('.sw-foot .pill.primary').click();
       check('run_staging_says_nothing_was_committed', await until(() => /Staged in your folder\. Nothing was committed/.test((q('.sw-foot .why') || {}).textContent || ''), 20000), (q('.sw-foot') || {}).textContent);
@@ -1795,14 +1825,23 @@ export async function run(ctx) {
       answer('Clear');
       check('run_clearing_closes_its_sessions_and_forgets_it', await until(() => !live() && mine().length === 0, 10000) && !(await get()).run, [seen(), mine().length]);
       check('run_working_copy_outlives_its_run', await until(() => copy() && /an earlier run/.test(copy().textContent), 8000) && bar() === 'Agents', copy() && copy().textContent);
+      // What git ignores in the copy (the stand-in's build.log) is on no branch, so it is said
+      // and asked about before the folder goes.
+      let ignoredAsk = '';
+      const asks = () => (q('.otask.copy .oask') || {}).textContent || '';
       const removeFolder = async () => {
         clickText('.agents-panel .otask.copy .oacts button', 'Remove the folder');
         await until(() => q('.otask.copy .oask'), 3000);
         answer('Remove the folder');
+        if (await until(() => /ignored by git/.test(asks()) || /still open in this copy/.test((q('.gd.err') || {}).textContent || ''), 10000) && /ignored by git/.test(asks())) {
+          ignoredAsk = asks();
+          answer('Remove anyway');
+        }
         return until(() => copyActs().includes('Delete its branch'), 10000);
       };
       // Asked once more if the host had not yet heard that the last conversation ended.
       if (!await removeFolder()) await removeFolder();
+      check('run_ignored_files_are_asked_about_before_the_folder_goes', /^1 file or folder in it is ignored by git/.test(ignoredAsk) && /on no branch, so it goes with the folder/.test(ignoredAsk), ignoredAsk || panelText().slice(-300));
       const gone = await get();
       check('run_folder_removed_and_its_branch_kept', copyActs().join() === 'Review changes,Delete its branch' && gone.areas.length === 1 && gone.areas[0].there === false && !gone.areas[0].branchGone, [copyActs(), gone.areas]);
       clickText('.agents-panel .otask.copy .oacts button', 'Delete its branch');
@@ -1812,7 +1851,7 @@ export async function run(ctx) {
       // What git itself says afterwards, asked in the workspace's own shell.
       command('session.focus', { id: R.id });
       await sleep(200);
-      type(R, 'clear; test "$(git worktree list | wc -l | tr -d " ")" = 1 && test -z "$(git branch --list "okkutsu/*")" && test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.txt fixed.txt " && test "$(cat calc.txt)" = three; echo okkrun-$?-\r');
+      type(R, 'clear; test "$(git worktree list | wc -l | tr -d " ")" = 1 && test -z "$(git branch --list "okkutsu/*")" && test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.txt fixed.txt " && test "$(cat calc.txt)" = three && test ! -e .git/SQUASH_MSG && test ! -e .git/MERGE_HEAD && test -z "$(git stash list)" && test ! -e build.log; echo okkrun-$?-\r');
       const git = await until(() => /okkrun-(\d+)-/.exec(tail(R, R.view.term.rows).replace(/\n/g, '')), 15000, 150);
       check('run_git_itself_agrees', !!git && git[1] === '0', git ? git[0] : tail(R, 12));
     } finally {

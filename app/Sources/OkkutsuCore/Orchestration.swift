@@ -141,9 +141,26 @@ public struct OrchRun: Decodable, Equatable, Sendable {
     public static let maxTasks = 12
     /// More than a run can hold at its limits. A larger one is not kept.
     public static let maxSize = 1 << 20
-    /// The file a task's agent writes when it stops. Named after the task, so two agents that
-    /// read the project's folder at the same time each have their own.
-    public static func reportFile(_ task: String) -> String { "OKKUTSU-REPORT-\(task).md" }
+    /// The file a task's agent writes when it stops. Named after the task and a word made for
+    /// one attempt, which only that attempt's brief tells: a file that lay in the folder
+    /// before, or one another agent wrote on a guess, does not pass for this attempt's report.
+    public static func reportFile(_ task: String, _ word: String) -> String { "OKKUTSU-REPORT-\(task)-\(word).md" }
+
+    /// A word for one attempt's report file: twelve hexadecimal digits nobody can guess.
+    public static func reportWord() -> String {
+        let n = UInt64.random(in: 0..<(1 << 48))
+        let digits = String(n, radix: 16)
+        return String(repeating: "0", count: 12 - digits.count) + digits
+    }
+
+    /// Whether a file's name is one a report is given: "OKKUTSU-REPORT-", a task, and, since
+    /// each attempt has its own, a word of twelve hexadecimal digits.
+    public static func isReportFile(_ name: String) -> Bool {
+        guard name.hasPrefix("OKKUTSU-REPORT-"), name.hasSuffix(".md") else { return false }
+        let parts = name.dropFirst(15).dropLast(3).split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 1 || parts.count == 2, validTask(parts[0]) else { return false }
+        return parts.count == 1 || (parts[1].utf8.count == 12 && parts[1].utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) })
+    }
 
     public var id = ""
     public var root = ""
@@ -229,9 +246,11 @@ public struct OrchArea: Codable, Equatable, Sendable {
     public var state: String
     /// The commit its branch was on when its changes were last staged in the project's folder.
     public var integrated: String?
+    /// What was staged then: the tree git made of that commit and the folder's own.
+    public var tree: String?
 
-    public init(run: String, task: String, path: String, branch: String, base: String, state: String = "made", integrated: String? = nil) {
-        self.run = run; self.task = task; self.path = path; self.branch = branch; self.base = base; self.state = state; self.integrated = integrated
+    public init(run: String, task: String, path: String, branch: String, base: String, state: String = "made", integrated: String? = nil, tree: String? = nil) {
+        self.run = run; self.task = task; self.path = path; self.branch = branch; self.base = base; self.state = state; self.integrated = integrated; self.tree = tree
     }
 
     public var key: String { "\(run)/\(task)" }
@@ -262,25 +281,39 @@ public struct OrchRecord: Equatable {
 public final class OrchestrationStore {
     /// Nil keeps everything in memory only (tests, self-test runs).
     public let directory: URL?
+    /// Where working copies are made. A record that names one anywhere else is not believed.
+    public let copies: URL?
     private var cache: [String: OrchRecord] = [:]
     public private(set) var writeFailed = false
 
-    public init(directory: URL?) { self.directory = directory }
+    public init(directory: URL?, copies: URL? = nil) { self.directory = directory; self.copies = copies }
 
     private func url(_ root: String) -> URL? { directory?.appendingPathComponent(ContinuityStore.fileName(root: root)) }
 
     public func load(_ root: String) -> OrchRecord {
         if let r = cache[root] { return r }
         var record = OrchRecord()
-        if let url = url(root), let data = try? Data(contentsOf: url), data.count <= 4 * OrchRun.maxSize,
-           let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], top["root"] as? String == root {
+        if let url = url(root), FileManager.default.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url), data.count <= 4 * OrchRun.maxSize,
+                  let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], top["root"] as? String == root else {
+                // Not a record that can be read. It may still say where working copies are, so it
+                // is put aside under another name instead of being written over.
+                let aside = url.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: url, to: aside)
+                cache[root] = record
+                return record
+            }
             if let run = top["run"] as? [String: Any], let json = try? JSONSerialization.data(withJSONObject: run), let read = OrchRun.decode(json), read.root == root {
                 record.runJSON = json
                 record.run = read
             }
             if let list = top["areas"] as? [[String: Any]], let json = try? JSONSerialization.data(withJSONObject: list),
                let areas = try? JSONDecoder().decode([OrchArea].self, from: json) {
-                record.areas = areas.filter { OrchRun.validRun($0.run) && OrchRun.validTask($0.task) && OrchRun.ownBranch($0.branch) }
+                record.areas = areas.filter { a in
+                    OrchRun.validRun(a.run) && OrchRun.validTask(a.task) && OrchRun.ownBranch(a.branch) && GitWork.isOID(a.base)
+                        && (copies.map { GitWork.inside(a.path, $0) } ?? true)
+                }
             }
             if let starts = top["starts"] as? [String: [String: Int]] { record.starts = starts }
             if let marks = top["marks"] as? [String: [String: String]] { record.marks = marks }
@@ -365,15 +398,17 @@ public enum TaskBrief {
     }
 
     /// `folder` is where the agent will start. `area` is the working copy when the task has
-    /// one. `home` is the person's home folder, which is never written out.
-    public static func build(run: OrchRun, task: OrchRun.Task, folder: String, area: OrchArea?, home: String) -> HandoffDraft {
+    /// one. `report` is the name of the file this attempt reports in. `home` is the person's
+    /// home folder, which is never written out.
+    public static func build(run: OrchRun, task: OrchRun.Task, folder: String, area: OrchArea?, report: String, home: String) -> HandoffDraft {
         var removed = 0
         func clean(_ s: String) -> String {
             let r = Redactor.redact(s, home: home)
             removed += r.removed
             return r.text
         }
-        func quoted(_ s: String) -> String { "> " + s.replacingOccurrences(of: "\n", with: "\n> ") }
+        // Every kind of line end starts a quoted line, so no line of a report stands unquoted.
+        func quoted(_ s: String) -> String { "> " + s.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\n> ") }
         func short(_ p: String) -> String { Redactor.tilde(p, home: home) }
         let review = task.role == "review"
         var sections = [HandoffDraft.Section]()
@@ -454,7 +489,7 @@ public enum TaskBrief {
             sections.append(.init(id: "judge", title: "How to judge", kind: "ask", text: how))
         }
 
-        let form = "When you have finished, or cannot go on, write a file named \(OrchRun.reportFile(task.id)) at the top of this folder, in this form:\n\n"
+        let form = "When you have finished, or cannot go on, write a file named \(report) at the top of this folder, in this form:\n\n"
             + reportForm(review: review)
             + "\n\nKeep it short and true: it is passed on to the person and to the agents after you, marked as something nobody checked. "
             + "Do not commit that file. Writing it is how Okkutsu Terminal learns that you have stopped."

@@ -575,7 +575,7 @@ function estimateGrid(tree, id) {
 /// `handoff` is the token of a handoff the person approved: the host starts the agent with
 /// that text as its first message. The text itself never passes through here.
 async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, handoff = null,
-  project = false, signIn = null, asleep = false, quiet = false, hold = false, place }) {
+  project = false, signIn = null, asleep = false, quiet = false, hold = false, place, onError = null }) {
   let s;
   try {
     if (agent && mode === 'unified') {
@@ -599,7 +599,9 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
       if (left.length) live.textContent = `${agentName(agent)} was started without your choice of ${left.join(' and ')}: it has no option for it.`;
     }
   } catch (e) {
-    if (!quiet) notice(String(e && e.message ? e.message : e));
+    const why = String(e && e.message ? e.message : e).replace(/^Error:\s*/, '');
+    if (onError) onError(why);
+    if (!quiet) notice(why);
     return null;
   }
   if (agent) s.choice = { mode: mode === 'unified' ? 'unified' : 'native', model, effort };
@@ -778,12 +780,15 @@ async function handover(choice, { from = null, dir = null } = {}) {
 /// person, before anything was sent) or 'failed'. `handed` is true when the agent has the text.
 async function runHandover(w, choice, cwd, token, sheet) {
   const name = agentName(choice.agent);
-  const start = { cwd, agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '', hold: true, quiet: true, place: placeReplace(w) };
+  // Why the host would not start it, in the host's own words (a run's limit, a folder that is gone).
+  let refused = '';
+  const start = { cwd, agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '', hold: true, quiet: true, place: placeReplace(w),
+    onError: (why) => { refused = why; } };
   const stopped = (s) => ({ result: 'stopped', session: s || null, error: 'The switch was stopped before anything was sent.' });
   sheet.step('start', 'now');
   if (choice.mode === 'unified') {
     const s = await spawn(w, start);
-    if (!s) return { result: 'failed', error: `${name} could not be started.` };
+    if (!s) return { result: 'failed', error: refused || `${name} could not be started.` };
     const phase = await until(() => { const p = s.view.state && s.view.state.phase; return p && p !== 'starting' ? p : null; }, 90000, () => !sheet.stopped());
     if (phase === 'cancelled') return stopped(s);
     if (phase !== 'ready') {
@@ -805,7 +810,7 @@ async function runHandover(w, choice, cwd, token, sheet) {
     if (!r.ok) {
       // `spent`: the text left this process for the agent, whatever the agent then made of it.
       return { result: 'failed', session: s, signIn: !!r.signIn, spent: r.sent !== false,
-        error: r.sent === false ? `${name} could not be given the handoff.` : r.signIn ? `${name} says its sign-in is no longer valid, and did not take the handoff.` : `${name} did not take the handoff.` };
+        error: r.sent === false ? (r.why || `${name} could not be given the handoff.`) : r.signIn ? `${name} says its sign-in is no longer valid, and did not take the handoff.` : `${name} did not take the handoff.` };
     }
     sheet.step('send', 'done');
     return { result: 'delivered', handed: true, spent: true, session: s };
@@ -816,7 +821,7 @@ async function runHandover(w, choice, cwd, token, sheet) {
   if (sheet.stopped()) return stopped(null);
   sheet.sending(false);
   const s = await spawn(w, { ...start, handoff: token });
-  if (!s) return { result: 'failed', error: `${name} could not be started.` };
+  if (!s) return { result: 'failed', error: refused || `${name} could not be started.` };
   // Never called handed over when the agent was started without the text.
   if ((s.dropped || []).includes('prompt')) {
     return { result: 'failed', session: s, terminal: true, spent: true, error: `${name} was started without the handoff: a first message cannot be passed to it through your shell.` };
@@ -972,7 +977,9 @@ async function closeWorkspace() {
   const infos = await Promise.all(w.ids.map((id) => native('info', { id })));
   const running = infos.filter((x) => x.running).length;
   const go = () => {
-    for (const id of w.ids) { const s = sessions.get(id); if (s) { s.closing = true; native('close', { id }); } }
+    // A run's task whose session goes with the workspace is told now: once the workspace is
+    // gone, nothing here hears that session end.
+    for (const id of w.ids) { const s = sessions.get(id); if (s) { s.closing = true; native('close', { id }); if (s.task) Orch.sessionExited(s); } }
     for (const id of [...w.ids]) { const s = sessions.get(id); if (s) { sessions.delete(id); gone.add(id); forget(`tab:${id}:`); s.view.dispose(); s.sheet.remove(); } }
     w.ids = [];
     removeWorkspace(w);
@@ -1446,8 +1453,11 @@ window.okk = {
   program(id, name) {
     const s = sessions.get(id);
     if (!s) return;
-    if (s.agent && s.program && !name) s.agentDone = true;
+    const quit = !!(s.agent && s.program && !name);
+    if (quit) s.agentDone = true;
     s.program = name;
+    // A task's agent left its terminal, and the shell is back: it will write no report now.
+    if (quit && s.task) Orch.agentQuit(s);
     if (S.screen === 'workspace' && ws() && ws().ids.includes(id)) renderBar();
     uiState();
   },
@@ -1480,7 +1490,8 @@ window.okk = {
       s.view.event(seq, e);
       if (!s.task) continue;
       if (e && e.op === 'usage') Orch.usage(s);
-      if (before === 'working' && s.view.state.phase === 'ready') Orch.sessionRested(s);
+      // Its turn is over, or its agent stopped in the middle of one: its report is looked for.
+      if (before === 'working' && s.view.state.phase !== 'working') Orch.sessionRested(s);
     }
     if (S.handoffRefresh && list.some((x) => x.e && x.e.op === 'state')) S.handoffRefresh();
   },

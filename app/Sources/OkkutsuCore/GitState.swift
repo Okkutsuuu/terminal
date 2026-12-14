@@ -88,13 +88,23 @@ public struct GitState: Equatable, Sendable {
         return state
     }
 
+    /// Characters that are read but not seen, or that end a line in some reader's eyes: a file's
+    /// name holding one could pass for a line of its own, or hide part of itself.
+    static func hidden(_ c: Unicode.Scalar) -> Bool {
+        switch c.value {
+        case 0..<0x20, 0x7F...0x9F, 0x00AD, 0x061C, 0x200B, 0x200E, 0x200F, 0x2028...0x202E, 0x2060...0x206F, 0xFEFF, 0xE0000...0xE007F: return true
+        default: return false
+        }
+    }
+
     /// A path as it is written into text for a person or an agent: as it is, unless it holds
-    /// something that could pass for another line (a line end, a control character), in which
-    /// case it is written in quotes with those spelled out, the way git itself prints such names.
+    /// something that could pass for another line or cannot be seen (a line end of any kind, a
+    /// control character, a character that turns the text around), in which case it is written
+    /// in quotes with those spelled out, the way git itself prints such names.
     public static func display(_ path: String) -> String {
         // No real path is longer than this. One that claims to be is shown by its start.
         let path = path.utf8.count > 1024 ? String(path.prefix(300)) + "…" : path
-        let plain = path.unicodeScalars.allSatisfy { c in c.value >= 0x20 && c.value != 0x7F && c != "\"" && c != "\\" }
+        let plain = path.unicodeScalars.allSatisfy { c in !hidden(c) && c != "\"" && c != "\\" }
         guard !plain else { return path }
         var out = "\""
         for c in path.unicodeScalars {
@@ -105,7 +115,9 @@ public struct GitState: Equatable, Sendable {
             case "\"": out += "\\\""
             case "\\": out += "\\\\"
             default:
-                if c.value < 0x20 || c.value == 0x7F { out += "\\" + String(c.value, radix: 8) } else { out.unicodeScalars.append(c) }
+                if c.value < 0x20 || c.value == 0x7F { out += "\\" + String(c.value, radix: 8) }
+                else if hidden(c) { out += "\\u{" + String(c.value, radix: 16) + "}" }
+                else { out.unicodeScalars.append(c) }
             }
         }
         return out + "\""
@@ -213,9 +225,11 @@ public enum Git {
         p.currentDirectoryURL = URL(fileURLWithPath: directory)
         // Only folders named in full: a relative one would mean "wherever git happens to be".
         let folders = path.split(separator: ":").filter { $0.hasPrefix("/") }.joined(separator: ":")
-        // Nothing is fetched: git is not let near a network or a helper program for one.
+        // Nothing is fetched: git is not let near a network or a helper program for one. Git LFS,
+        // where the person uses it, is told to download nothing either: a file whose content
+        // would have to be fetched stays the small pointer file that git itself holds.
         var env = ["PATH": folders.isEmpty ? "/usr/bin:/bin" : folders, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
-                   "GIT_PAGER": "cat", "GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1"]
+                   "GIT_PAGER": "cat", "GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1", "GIT_LFS_SKIP_SMUDGE": "1"]
         let own = ProcessInfo.processInfo.environment
         for key in ["HOME", "USER", "TMPDIR", "DEVELOPER_DIR"] { if let v = own[key] { env[key] = v } }
         for (key, value) in extra { env[key] = value }
@@ -298,27 +312,50 @@ public enum Git {
         return nil
     }
 
-    /// Settings that switch off, for one call, the filter programs a repository names itself.
-    /// `git status` runs such a program on a file to see whether it changed. One the person set
-    /// up for all their repositories (git-lfs, say) is theirs and stays. One that only this
-    /// repository names is not run. Nil when git gave no usable answer; empty when there is
-    /// nothing to switch off.
-    static func filtersOff(git: String, root: String, path: String) -> [String: String]? {
-        let list = guards + ["config", "--show-scope", "-z", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"]
+    /// The programs a repository's own settings would have git run on its files, and what is
+    /// done about them for one call.
+    public struct Filters: Equatable, Sendable {
+        /// Settings that switch those programs off. Empty when there are none.
+        public var env: [String: String] = [:]
+        /// The filters only this repository names, by name.
+        public var names: [String] = []
+        /// The person set up Git LFS for all their repositories, and it is left on here.
+        public var lfs = false
+
+        public init() {}
+    }
+
+    /// The command lines `git lfs install` writes. They name no program of a repository's: they
+    /// run the Git LFS the person installed, found on their own PATH. A repository that was
+    /// set up with `git lfs install --local` holds exactly these, and they are let stand.
+    static let lfsLines: Set<String> = [
+        "filter.lfs.clean\ngit-lfs clean -- %f", "filter.lfs.smudge\ngit-lfs smudge -- %f", "filter.lfs.process\ngit-lfs filter-process",
+        "filter.lfs.smudge\ngit-lfs smudge --skip -- %f", "filter.lfs.process\ngit-lfs filter-process --skip",
+    ]
+
+    /// The filter programs a repository names itself, and the settings that switch them off for
+    /// one call. `git status` runs such a program on a file to see whether it changed. One the
+    /// person set up for all their repositories (git-lfs, say) is theirs and stays. One that
+    /// only this repository names is not run. Git LFS can itself be told, in a repository's
+    /// settings, to run other programs (`lfs.extension`, `lfs.customtransfer`): where a
+    /// repository does that, Git LFS is switched off with the rest. Nil when git gave no usable
+    /// answer.
+    static func filters(git: String, root: String, path: String) -> Filters? {
+        let list = guards + ["config", "--show-scope", "-z", "--get-regexp", "^(filter\\..*\\.(clean|smudge|process)|lfs\\..*)$"]
         guard let a = launch(git, in: root, list, path: path, timeout: 4) else { return nil }
-        if a.status == 1 { return [:] }         // git's way of saying there are none
+        if a.status == 1 { return Filters() }   // git's way of saying there are none
         guard a.status == 0 else { return nil }
-        let env = overrides(listing: a.data)
-        guard !env.isEmpty else { return env }
+        let found = filters(listing: a.data)
+        guard !found.env.isEmpty else { return found }
         // A git too old to take settings this way would run the programs after all. The list
         // is asked for once more, and has to show that the settings were taken.
-        guard let b = launch(git, in: root, list, path: path, extra: env, timeout: 4), b.status == 0,
+        guard let b = launch(git, in: root, list, path: path, extra: found.env, timeout: 4), b.status == 0,
               b.data.split(separator: 0).contains(where: { $0.elementsEqual("command".utf8) }) else { return nil }
-        return env
+        return found
     }
 
     /// Reads `git config --show-scope -z --get-regexp`: "scope", NUL, "key", line end, "value", NUL.
-    static func overrides(listing: Data) -> [String: String] {
+    static func filters(listing: Data) -> Filters {
         let parts = listing.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
         var own = Set<String>()                 // "key\nvalue" as the person's own settings have them
         var named: [(name: String, entry: String)] = []
@@ -327,23 +364,36 @@ public enum Git {
             let scope = parts[i], entry = parts[i + 1]
             i += 2
             let key = entry.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? entry
+            let theirs = scope == "system" || scope == "global"
+            if key.hasPrefix("lfs.") {
+                // A setting of Git LFS that names a program for it to run.
+                let runs = key.hasSuffix(".clean") || key.hasSuffix(".smudge") || key.hasSuffix(".path") || key.hasSuffix("standalonetransferagent")
+                if runs { if theirs { own.insert(entry) } else { named.append(("lfs", entry)) } }
+                continue
+            }
             guard key.hasPrefix("filter."), let dot = key.lastIndex(of: "."), key.distance(from: key.startIndex, to: dot) > 7 else { continue }
             let name = String(key[key.index(key.startIndex, offsetBy: 7)..<dot])
-            if scope == "system" || scope == "global" { own.insert(entry) } else { named.append((name, entry)) }
+            if theirs { own.insert(entry) } else if !lfsLines.contains(entry) { named.append((name, entry)) }
         }
-        var names = [String]()
-        for n in named where !own.contains(n.entry) && !names.contains(n.name) { names.append(n.name) }
-        var env = [String: String]()
+        var out = Filters()
+        for n in named where !own.contains(n.entry) && !out.names.contains(n.name) { out.names.append(n.name) }
         var count = 0
-        for name in names {
+        for name in out.names {
             for (key, value) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] {
-                env["GIT_CONFIG_KEY_\(count)"] = "filter.\(name).\(key)"
-                env["GIT_CONFIG_VALUE_\(count)"] = value
+                out.env["GIT_CONFIG_KEY_\(count)"] = "filter.\(name).\(key)"
+                out.env["GIT_CONFIG_VALUE_\(count)"] = value
                 count += 1
             }
         }
-        if count > 0 { env["GIT_CONFIG_COUNT"] = String(count) }
-        return env
+        if count > 0 { out.env["GIT_CONFIG_COUNT"] = String(count) }
+        out.lfs = !out.names.contains("lfs") && parts.contains { $0.hasPrefix("filter.lfs.process\n") || $0.hasPrefix("filter.lfs.smudge\n") }
+        return out
+    }
+
+    /// The settings alone (see `filters`). Nil when git gave no usable answer; empty when there
+    /// is nothing to switch off.
+    static func filtersOff(git: String, root: String, path: String) -> [String: String]? {
+        filters(git: git, root: root, path: path)?.env
     }
 
     /// What was learned about a folder: its state, or why there is none.

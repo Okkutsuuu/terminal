@@ -125,7 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // A self-test keeps its runs in memory, and makes its working copies in a folder of its own.
         let copies = test ? (options.results ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")).appendingPathComponent("worktrees", isDirectory: true)
             : Storage.worktrees
-        orchestration = OrchestrationHost(store: OrchestrationStore(directory: test ? nil : Storage.orchestration), continuity: continuity, base: copies)
+        orchestration = OrchestrationHost(store: OrchestrationStore(directory: test ? nil : Storage.orchestration, copies: copies), continuity: continuity, base: copies)
         orchestration.push = { [weak self] event in self?.js("okk.orch(e)", ["e": event]) }
         orchestration.allowedAgents = { [weak self] in self?.settings["orchestration.allowed"] as? [String] ?? [] }
         orchestration.sessionAlive = { [weak self] id in
@@ -595,8 +595,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 // when the agent has taken the message or refused it, not when it was written.
                 // A run's brief goes the same way, and only to a conversation that was opened
                 // in its task's folder, while the run's limits allow another start.
+                if let no = orchestration.refusal(token) { reply(["ok": false, "sent": false, "why": no], nil); return }
                 guard let entry = unified.entries[id], orchestration.folder(of: token).map({ $0 == entry.launch.directory }) != false,
-                      orchestration.refusal(token) == nil, let text = continuity.take(token, agent: entry.agent) else {
+                      let text = continuity.take(token, agent: entry.agent) else {
                     reply(["ok": false, "sent": false], nil); return
                 }
                 let sent = unified.prompt(id, text: text, images: []) { taken, signIn in reply(["ok": taken, "sent": true, "signIn": signIn], nil) }
@@ -788,7 +789,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             // the interface cannot have an agent started with a text of its own.
             if let token = b["handoff"] as? String {
                 // A run's brief is such a handoff. The run's limits may refuse it, and its agent
-                // starts in its task's folder, whatever folder the interface names.
+                // starts in its task's folder, whatever folder the interface names: a folder
+                // that is no longer there refuses the start (`refusal`), so it is never the
+                // person's home folder instead.
                 if let no = orchestration.refusal(token) { reply(nil, no); return }
                 if let folder = orchestration.folder(of: token) { cwd = folder; brief = token }
                 guard let text = continuity.take(token, agent: agent) else { reply(nil, "This handoff is no longer open."); return }

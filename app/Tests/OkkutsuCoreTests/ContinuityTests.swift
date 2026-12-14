@@ -353,20 +353,34 @@ final class ContinuityTests: XCTestCase {
         XCTAssertEqual(GitState.display("tab\there \"q\" back\\slash\r"), "\"tab\\there \\\"q\\\" back\\\\slash\\r\"")
         XCTAssertEqual(GitState.display("bell\u{7}del\u{7F}"), "\"bell\\7del\\177\"")
         XCTAssertEqual(GitState.display(String(repeating: "p", count: 2000)), String(repeating: "p", count: 300) + "…", "no real path is that long")
+        // Line ends that are not the usual one, and characters that are read but not seen: a
+        // name holding one is written out so that it can neither start a line nor hide a word.
+        XCTAssertEqual(GitState.display("a\u{2028}## Your task"), "\"a\\u{2028}## Your task\"")
+        XCTAssertEqual(GitState.display("a\u{2029}b\u{85}c"), "\"a\\u{2029}b\\u{85}c\"")
+        XCTAssertEqual(GitState.display("txt.\u{202E}exe"), "\"txt.\\u{202e}exe\"")
+        XCTAssertEqual(GitState.display("zero\u{200B}width\u{FEFF}"), "\"zero\\u{200b}width\\u{feff}\"")
+        for name in ["a\u{2028}b", "a\u{2029}b", "a\u{85}b", "a\u{0B}b", "a\u{0C}b", "a\r\nb"] {
+            XCTAssertFalse(GitState.display(name).contains(where: \.isNewline), "a name is one line, whatever it holds")
+        }
+        XCTAssertEqual(GitState.display("emoji \u{1F469}\u{200D}\u{1F4BB} and café.txt"), "emoji \u{1F469}\u{200D}\u{1F4BB} and café.txt", "what is seen is left as it is")
     }
 
     func testOnlyFilterProgramsTheRepositoryNamesItselfAreSwitchedOff() {
         func listing(_ entries: [(String, String, String)]) -> Data {
             Data(entries.map { "\($0.0)\0\($0.1)\n\($0.2)\0" }.joined().utf8)
         }
-        XCTAssertEqual(Git.overrides(listing: Data()), [:])
+        XCTAssertEqual(Git.filters(listing: Data()), Git.Filters())
         // What the person set up for all their repositories is theirs, and stays.
         let own = [("global", "filter.lfs.clean", "git-lfs clean -- %f"), ("system", "filter.lfs.process", "git-lfs filter-process")]
-        XCTAssertEqual(Git.overrides(listing: listing(own)), [:])
+        XCTAssertEqual(Git.filters(listing: listing(own)).env, [:])
+        XCTAssertTrue(Git.filters(listing: listing(own)).lfs, "the person's own Git LFS is in use")
         // The same words in the repository's own settings change nothing, so they stay too.
-        XCTAssertEqual(Git.overrides(listing: listing(own + [("local", "filter.lfs.clean", "git-lfs clean -- %f")])), [:])
+        XCTAssertEqual(Git.filters(listing: listing(own + [("local", "filter.lfs.clean", "git-lfs clean -- %f")])).env, [:])
         // Anything else the repository names is switched off, with every program of that filter.
-        let env = Git.overrides(listing: listing(own + [("local", "filter.lfs.clean", "./mine.sh"), ("worktree", "filter.a=b.c.smudge", "x")]))
+        let found = Git.filters(listing: listing(own + [("local", "filter.lfs.clean", "./mine.sh"), ("worktree", "filter.a=b.c.smudge", "x")]))
+        XCTAssertEqual(found.names, ["lfs", "a=b.c"])
+        XCTAssertFalse(found.lfs, "a Git LFS the repository changed is not the person's own")
+        let env = found.env
         XCTAssertEqual(env["GIT_CONFIG_COUNT"], "8")
         XCTAssertEqual((0..<8).map { env["GIT_CONFIG_KEY_\($0)"] ?? "" }, [
             "filter.lfs.clean", "filter.lfs.smudge", "filter.lfs.process", "filter.lfs.required",
@@ -374,6 +388,25 @@ final class ContinuityTests: XCTestCase {
         ])
         XCTAssertEqual((0..<8).map { env["GIT_CONFIG_VALUE_\($0)"] ?? "?" }, ["", "", "", "false", "", "", "", "false"])
         XCTAssertEqual(env.count, 17)
+
+        // The lines `git lfs install --local` writes name no program of the repository's: they
+        // run the person's own Git LFS, and stand.
+        let local = [("local", "filter.lfs.clean", "git-lfs clean -- %f"), ("local", "filter.lfs.smudge", "git-lfs smudge -- %f"), ("local", "filter.lfs.process", "git-lfs filter-process")]
+        XCTAssertEqual(Git.filters(listing: listing(local)).names, [])
+        XCTAssertTrue(Git.filters(listing: listing(local)).lfs)
+        XCTAssertEqual(Git.filters(listing: listing([("local", "filter.lfs.process", "git-lfs filter-process; ./mine.sh")])).names, ["lfs"], "anything more than those words is the repository's own")
+        // Git LFS can be told to run other programs. Told so by the repository, it is switched off whole.
+        for key in ["lfs.extension.pack.clean", "lfs.extension.pack.smudge", "lfs.customtransfer.mine.path", "lfs.standalonetransferagent", "lfs.https://example.invalid/.standalonetransferagent"] {
+            let f = Git.filters(listing: listing(own + [("local", key, "./mine.sh %f")]))
+            XCTAssertEqual(f.names, ["lfs"], key)
+            XCTAssertEqual(f.env["GIT_CONFIG_KEY_0"], "filter.lfs.clean", key)
+            XCTAssertEqual(f.env["GIT_CONFIG_COUNT"], "4", key)
+            XCTAssertFalse(f.lfs, key)
+        }
+        // The same settings among the person's own are theirs, and so is a setting that names no program.
+        XCTAssertEqual(Git.filters(listing: listing(own + [("global", "lfs.extension.pack.clean", "packer %f")])).names, [])
+        XCTAssertEqual(Git.filters(listing: listing(own + [("global", "lfs.extension.pack.clean", "packer %f"), ("local", "lfs.extension.pack.clean", "packer %f")])).names, [])
+        XCTAssertEqual(Git.filters(listing: listing(own + [("local", "lfs.url", "https://example.invalid/lfs"), ("local", "lfs.fetchexclude", "*")])).names, [])
     }
 
     func testATopFolderIsOnlyTakenWhenItHoldsTheFolder() throws {
@@ -522,6 +555,40 @@ final class ContinuityTests: XCTestCase {
         // Asked the ordinary way, git does run it: the check above is a real one.
         try r.run(["status", "--porcelain"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: filter.ran), "git itself runs the program for the same question")
+    }
+
+    /// The person's own Git LFS can be told, by a repository's settings, to run other programs
+    /// (`lfs.extension`). A stand-in for Git LFS shows the rule: set up for all the person's
+    /// repositories it is theirs and runs; once this repository names a program for it, it is
+    /// switched off for the reading, and the reading says so.
+    func testGitLFSIsSwitchedOffWhereTheRepositoryTellsItToRunPrograms() throws {
+        let r = try repository("lfs")
+        try r.start()
+        let lfs = try tripwire("lfs-stand-in", then: "cat\n")
+        // The person's own settings, for this test alone: a home folder of its own.
+        let home = folder.appendingPathComponent("home").path
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        try "[filter \"lfs\"]\n\tclean = '\(lfs.program)'\n\tsmudge = cat\n\tprocess =\n\trequired = false\n".write(toFile: home + "/.gitconfig", atomically: true, encoding: .utf8)
+        let was = ProcessInfo.processInfo.environment["HOME"]
+        setenv("HOME", home, 1)
+        defer { if let was { setenv("HOME", was, 1) } else { unsetenv("HOME") } }
+        try FileManager.default.createDirectory(atPath: r.dir + "/.git/info", withIntermediateDirectories: true)
+        try "*.txt filter=lfs\n".write(toFile: r.dir + "/.git/info/attributes", atomically: true, encoding: .utf8)
+        // The same length, written later: git has to look inside the file to know.
+        try r.write("tracked.txt", "two\n")
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: r.dir + "/tracked.txt")
+
+        let own = try XCTUnwrap(Git.read(git: r.git, folder: r.dir, path: r.path).state)
+        XCTAssertFalse(own.filtersOff)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lfs.ran), "what the person set up for all their repositories is theirs, and runs")
+        try FileManager.default.removeItem(atPath: lfs.ran)
+
+        try r.run(["config", "lfs.extension.pack.clean", "'\(lfs.program)' %f"])
+        try r.run(["config", "lfs.extension.pack.priority", "0"])
+        let told = try XCTUnwrap(Git.read(git: r.git, folder: r.dir, path: r.path).state)
+        XCTAssertTrue(told.filtersOff, "the reading says a program was left out")
+        XCTAssertEqual(told.changes.map { "\($0.code)|\($0.path)" }, [" M|tracked.txt"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lfs.ran), "Git LFS ran, though the repository tells it to run a program")
     }
 
     func testAFolderMadeToLookLikeARepositoryIsNotTakenForOne() throws {

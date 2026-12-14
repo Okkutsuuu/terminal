@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRun, newTask, chain, problems, apply, schedule, parseReport, summary, statusLine, areaOf, task, tidy, add, edit, drop, spent, reportFile, MAX_TASKS, LIMITS } from '../js/orchmodel.js';
+import { newRun, newTask, chain, problems, apply, schedule, parseReport, summary, statusLine, areaOf, task, tidy, add, edit, drop, spent, plain, ground, MAX_TASKS, LIMITS } from '../js/orchmodel.js';
 
 const AGENTS = [{ id: 'claude' }, { id: 'codex' }, { id: 'grok' }];
 const pick = (role) => ({ agent: role === 'review' ? 'codex' : 'claude' });
@@ -275,7 +275,7 @@ test('closing Okkutsu in the middle leaves the run paused, with nothing started 
   assert.equal(task(back, 'T1').status, 'done');
   assert.equal(task(back, 'T2').status, 'ask');
   assert.equal(task(back, 'T2').attempts, 1);
-  assert.match(task(back, 'T2').why, /closed while it was working/);
+  assert.match(task(back, 'T2').why, /was closed, or its window started over, while it was working/);
   assert.deepEqual(schedule(back).start, []);
   // A brief that was waiting to be read is simply ready again.
   const waiting = apply(apply(started(), { type: 'picked', task: 'T1' }), { type: 'interrupted' });
@@ -426,7 +426,6 @@ test('work that could not be put on its branch waits for the person; a silent tu
   run = apply(run, { type: 'checked', task: 'T2', problem: 'The working copy is on another branch (main), so nothing was committed.' });
   assert.equal(task(run, 'T2').status, 'ask');
   assert.match(task(run, 'T2').why, /another branch/);
-  assert.equal(reportFile('T2'), 'OKKUTSU-REPORT-T2.md');
 });
 
 test('a task that waits for the person keeps its working copy; a reported cost that reaches the limit pauses the run', () => {
@@ -470,4 +469,200 @@ test('when only the interface started over, tasks whose sessions kept running ca
   assert.equal(kept.state, 'paused');
   const lost = apply(run, { type: 'interrupted', alive: [] });
   assert.equal(task(lost, 'T1').status, 'ask');
+});
+
+// ---- what two independent reviews of the run's rules found (v0.3) ----
+
+test('a draft follows the folder: with git a task that changes files has a working copy, without everything is in the folder', () => {
+  const plainFolder = chain(newRun({ root: '/p', git: false }), 'x', pick);
+  assert.deepEqual(plainFolder.tasks.map((t) => t.area), ['project', 'project', 'project', 'project', 'project']);
+  assert.deepEqual(problems({ ...plainFolder, testCommand: 'make test' }, AGENTS), []);
+  // Git answered after all: tasks that change files get working copies of their own.
+  const withGit = ground(plainFolder, true);
+  assert.equal(withGit.git, true);
+  assert.deepEqual(withGit.tasks.map((t) => t.area), ['project', 'own', 'own', 'project', 'project']);
+  // And back: nothing is left pointing at a working copy that cannot be made.
+  const back = ground(chain(newRun({ root: '/p', git: true }), 'x', pick), false);
+  assert.ok(back.tasks.every((t) => t.area === 'project') && back.git === false);
+  // A run under way is not regrounded, and the same answer changes nothing.
+  const going = started();
+  assert.equal(ground(going, false), going);
+  assert.equal(ground(plainFolder, false), plainFolder);
+});
+
+test('one task has one review, and a test command of spaces is no test command', () => {
+  let run = chain({ ...newRun({ root: '/p' }), testCommand: 'node test.js' }, 'x', pick);
+  run = add(run, { role: 'review', title: 'second opinion', agent: 'grok', needs: ['T2'], reviews: 'T2', area: 'with:T2' });
+  assert.ok(problems(run, AGENTS).includes('T4 and T6 both review T2. A task has one review.'));
+  assert.equal(apply(run, { type: 'start' }).state, 'draft');
+  const spaces = chain({ ...newRun({ root: '/p' }), testCommand: '   ' }, 'x', pick);
+  assert.ok(problems(spaces, AGENTS).some((p) => /no test command/.test(p)));
+});
+
+test('only "STATUS: finished" is taken as finished: any other report waits for the person', () => {
+  let run = started();
+  run = attempt(run, 'T1', { said: 'I think this went well.\n\nSTATUS: looks good' });
+  assert.equal(task(run, 'T1').status, 'ask');
+  assert.match(task(run, 'T1').why, /does not say that it finished/);
+  assert.equal(task(run, 'T2').status, 'waiting');
+  // The person looks, and says it is finished: it is checked again, as theirs.
+  run = apply(run, { type: 'decide', task: 'T1', as: 'finished' });
+  assert.equal(task(run, 'T1').status, 'checking');
+  run = apply(run, { type: 'checked', task: 'T1', files: [], commits: 0 });
+  assert.equal(task(run, 'T1').status, 'done');
+  assert.equal(task(run, 'T1').result.decided, true);
+  // A report of the agent's own, after the person spoke for it, is the agent's again.
+  let again = started();
+  again = apply(apply(again, { type: 'picked', task: 'T1' }), { type: 'started', task: 'T1', session: 1 });
+  again = apply(again, { type: 'silent', task: 'T1', how: 'turn' });
+  again = apply(again, { type: 'decide', task: 'T1', as: 'finished' });
+  assert.equal(task(again, 'T1').result.decided, true);
+  again = apply({ ...again, tasks: again.tasks.map((t) => (t.id === 'T1' ? { ...t, status: 'ask' } : t)) }, { type: 'reported', task: 'T1', said: 'STATUS: blocked' });
+  assert.equal(task(again, 'T1').result.decided, false);
+  again = apply(again, { type: 'checked', task: 'T1', files: [], commits: 0 });
+  assert.equal(task(again, 'T1').status, 'ask');
+  assert.match(task(again, 'T1').why, /says it is blocked/);
+});
+
+test('a task that is ready with no attempt left is said to have failed, not left waiting for ever', () => {
+  let run = started();
+  run = apply(run, { type: 'limits', attempts: 2 });
+  run = attempt(run, 'T1');
+  run = attempt(run, 'T2', { exit: 1, session: 2 });
+  assert.equal(task(run, 'T2').status, 'ready');
+  assert.equal(task(run, 'T2').attempts, 1);
+  // The limit is lowered to what it has used already.
+  run = apply(run, { type: 'limits', attempts: 1 });
+  assert.equal(task(run, 'T2').status, 'failed');
+  assert.match(task(run, 'T2').why, /started 1 time, which is this run's limit/);
+  assert.ok(run.log.some((l) => /T2 failed: it has been started 1 time/.test(l.text)));
+  assert.equal(summary(run).stuck, true);
+  // Raised again, it can be tried again.
+  run = apply(run, { type: 'limits', attempts: 3 });
+  run = apply(run, { type: 'retry', task: 'T2' });
+  assert.equal(task(run, 'T2').status, 'ready');
+  // The host's count of starts is taken over and the same rule holds.
+  const counted = apply({ ...run, tasks: run.tasks.map((t) => (t.id === 'T2' ? { ...t, attempts: 3 } : t)) }, { type: 'counted' });
+  assert.equal(task(counted, 'T2').status, 'failed');
+  // A draft is not judged before it starts.
+  const draft = chain({ ...newRun({ root: '/p' }), testCommand: 'x' }, 'x', pick);
+  assert.equal(apply({ ...draft, tasks: draft.tasks.map((t) => ({ ...t, attempts: 1 })) }, { type: 'limits', attempts: 1 }).tasks[0].status, 'ready');
+});
+
+test('what the person decides in a review\'s place is said as theirs, with their words, whatever the tests did', () => {
+  let run = started();
+  run = attempt(run, 'T1');
+  run = attempt(run, 'T2', { session: 2 });
+  run = attempt(run, 'T3', { session: 3 });
+  // The review ends its turn without a verdict.
+  run = apply(apply(run, { type: 'picked', task: 'T4' }), { type: 'started', task: 'T4', session: 4 });
+  run = apply(run, { type: 'reported', task: 'T4', said: 'STATUS: finished\nI could not decide.' });
+  run = apply(run, { type: 'checked', task: 'T4', files: [], commits: 0 });
+  assert.equal(task(run, 'T4').status, 'ask');
+  const changes = apply(run, { type: 'decide', task: 'T4', as: 'changes', note: 'Divide by zero must throw.' });
+  assert.equal(task(changes, 'T2').status, 'ready');
+  assert.deepEqual(task(changes, 'T2').cause, { kind: 'person', said: 'Divide by zero must throw.' });
+  assert.equal(task(changes, 'T4').status, 'waiting');
+  assert.match(changes.log[changes.log.length - 1].text, /You asked for changes in T4's place: T2 goes back/);
+  // Without a note it still says whose word it is, never the review's.
+  const bare = apply(run, { type: 'decide', task: 'T4', as: 'changes' });
+  assert.equal(task(bare, 'T2').cause.kind, 'person');
+  assert.match(task(bare, 'T2').cause.said, /You asked for changes/);
+  // With no attempt left for the work, it fails, in the person's name.
+  const spentUp = apply({ ...run, limits: { ...run.limits, attempts: 1 } }, { type: 'decide', task: 'T4', as: 'changes' });
+  assert.equal(task(spentUp, 'T2').status, 'failed');
+  assert.match(task(spentUp, 'T2').why, /you still ask for changes/);
+  // A review whose tests gave no result, or failed: the person's approval in its place stands.
+  for (const exit of [null, 1]) {
+    let review = { ...run, tasks: run.tasks.map((t) => (t.id === 'T4' ? { ...t, tests: true, result: { ...t.result, test: { command: 'x', exit } } } : t)) };
+    review = apply(review, { type: 'decide', task: 'T4', as: 'approve' });
+    assert.equal(task(review, 'T4').status, 'done');
+    assert.equal(task(review, 'T4').why, 'Approved by you.');
+    assert.match(review.log[review.log.length - 1].text, /You approved T2's work in T4's place/);
+  }
+});
+
+test('usage is counted while work is looked at too; a session that ends under a waiting task is no longer its session', () => {
+  let run = { ...newRun({ root: '/p', id: 'r00000a' }), testCommand: 'x' };
+  run = add(run, { role: 'build', title: 'a', agent: 'grok', mode: 'unified', tests: true });
+  run = apply(run, { type: 'start' });
+  run = apply(apply(run, { type: 'picked', task: 'T1' }), { type: 'started', task: 'T1', session: 9 });
+  run = apply(run, { type: 'reported', task: 'T1', said: 'STATUS: finished' });
+  run = apply(run, { type: 'usage', task: 'T1', usage: { used: 10, size: 100, cost: { amount: 0.2, currency: 'USD' } } });
+  assert.equal(spent(run).amount, 0.2);
+  run = apply(run, { type: 'checked', task: 'T1', files: [], commits: 0 });
+  assert.equal(task(run, 'T1').status, 'testing');
+  run = apply(run, { type: 'usage', task: 'T1', usage: { used: 20, size: 100, cost: { amount: 0.3, currency: 'USD' } } });
+  assert.equal(spent(run).amount, 0.3);
+  // Waiting for the person after a report, then its session ends: the reason it waits stays.
+  run = apply(run, { type: 'tested', task: 'T1', command: 'x', exit: null, seconds: 0 });
+  assert.equal(task(run, 'T1').status, 'ask');
+  const why = task(run, 'T1').why;
+  run = apply(run, { type: 'silent', task: 'T1', how: 'exit' });
+  assert.equal(task(run, 'T1').session, null);
+  assert.equal(task(run, 'T1').why, why);
+  // Waiting without any report, and its session ends: that is said.
+  let quiet = apply(add(newRun({ root: '/p' }), { role: 'other', title: 'a', agent: 'claude' }), { type: 'start' });
+  quiet = apply(apply(quiet, { type: 'picked', task: 'T1' }), { type: 'started', task: 'T1', session: 3 });
+  quiet = apply(quiet, { type: 'silent', task: 'T1', how: 'quit', why: 'Its agent quit without a report. Its terminal is still open.' });
+  assert.equal(task(quiet, 'T1').status, 'ask');
+  assert.equal(task(quiet, 'T1').session, 3);
+  assert.match(task(quiet, 'T1').why, /quit without a report/);
+  quiet = apply(quiet, { type: 'silent', task: 'T1', how: 'exit' });
+  assert.equal(task(quiet, 'T1').session, null);
+  assert.equal(task(quiet, 'T1').why, 'Its session ended without a report.');
+  // A turn that ends under a task that already waits changes nothing.
+  assert.equal(apply(quiet, { type: 'silent', task: 'T1', how: 'turn' }), quiet);
+});
+
+test('a report is read line by line whatever ends its lines, and however its two words are set off', () => {
+  assert.deepEqual(parseReport('STATUS: finished\r\nVERDICT: approve\r\n'), { status: 'finished', verdict: 'approve' });
+  assert.deepEqual(parseReport('STATUS: finished\rVERDICT: changes'), { status: 'finished', verdict: 'changes' });
+  assert.deepEqual(parseReport('intro\u2028STATUS: blocked\u2029VERDICT: approve'), { status: 'blocked', verdict: 'approve' });
+  assert.deepEqual(parseReport('- STATUS: finished\n> VERDICT: approve'), { status: 'finished', verdict: 'approve' });
+  assert.deepEqual(parseReport('## STATUS: finished\n* **VERDICT:** changes'), { status: 'finished', verdict: 'changes' });
+  // Still only at the start of a line, and only the known words.
+  assert.deepEqual(parseReport('- the word STATUS: finished appears here'), { status: 'none', verdict: 'none' });
+  assert.deepEqual(parseReport('- STATUS: finishedish'), { status: 'none', verdict: 'none' });
+});
+
+test('characters that cannot be seen, or that turn text around, are written out where a person decides on what they read', () => {
+  assert.deepEqual(plain('ok'), { text: 'ok', hidden: 0, parts: ['ok'] });
+  assert.deepEqual(plain('if (admin\u202E) {'), { text: 'if (admin\u27e8U+202E\u27e9) {', hidden: 1, parts: ['if (admin', { code: 'U+202E' }, ') {'] });
+  assert.equal(plain('a\u200Bb\uFEFFc\u2066d\u2069').hidden, 4);
+  assert.equal(plain('\u001b[2Jgone').text, '\u27e8U+001B\u27e9[2Jgone');
+  assert.equal(plain('tag\u{E0041}').text, 'tag\u27e8U+E0041\u27e9');
+  // Tabs, line ends and Windows line ends are text; an emoji joined from several stays one.
+  assert.deepEqual(plain('a\tb\r\nc\r'), { text: 'a\tb\nc', hidden: 0, parts: ['a\tb\nc'] });
+  assert.equal(plain('\u{1F468}\u200D\u{1F469}').hidden, 0);
+  assert.equal(plain('a\rb').text, 'a\u27e8U+000D\u27e9b');
+  assert.deepEqual(plain(null), { text: '', hidden: 0, parts: [] });
+});
+
+test('a run that was kept is read back without trusting its shape, and a task at rest keeps no session number', () => {
+  const odd = tidy({ id: 'r00000a', root: '/p', state: 'going', trusted: 'claude', log: 'x', limits: null,
+    tasks: [null, 'T9', { id: 'T1', title: 'a', needs: 'T2', past: { a: 1 }, cause: 'because', result: [1], attempts: 99, status: 'working', session: 5 }, { id: 'T2', title: 'b', status: 'done', session: 6 }] });
+  assert.deepEqual(odd.tasks.map((t) => t.id), ['T1', 'T2']);
+  assert.deepEqual([odd.trusted, odd.log, odd.tasks[0].needs, odd.tasks[0].past, odd.tasks[0].cause, odd.tasks[0].result], [[], [], [], [], null, null]);
+  assert.equal(odd.tasks[0].attempts, LIMITS.attempts.max);
+  assert.equal(tidy(null), null);
+  assert.equal(tidy({ tasks: 'none' }), null);
+  // Okkutsu started again: no session number means anything, whatever task holds it.
+  const back = apply(odd, { type: 'interrupted', alive: [] });
+  assert.deepEqual(back.tasks.map((t) => [t.status, t.session]), [['ask', null], ['done', null]]);
+  // Only its window started over: the sessions the host still holds are kept, working or at rest.
+  const kept = apply(odd, { type: 'interrupted', alive: [5, 6] });
+  assert.deepEqual(kept.tasks.map((t) => [t.status, t.session]), [['working', 5], ['done', 6]]);
+  assert.match(back.log[back.log.length - 1].text, /was closed, or its window started over, during the run/);
+});
+
+test('small things said right: a reason that ends with a full stop, a brief on a paused run', () => {
+  let run = started();
+  run = apply(run, { type: 'picked', task: 'T1' });
+  assert.equal(statusLine(run, task(run, 'T1')), 'Brief ready for you to read');
+  const paused = apply(run, { type: 'pause' });
+  assert.equal(statusLine(paused, task(paused, 'T1')), 'Ready to start. Scheduling is paused');
+  run = apply(run, { type: 'startFailed', task: 'T1', why: 'Claude Code is not found on this Mac.' });
+  assert.equal(run.log[run.log.length - 1].text, 'T1 could not start: Claude Code is not found on this Mac.');
+  assert.equal(task(run, 'T1').why, 'Claude Code is not found on this Mac.');
 });

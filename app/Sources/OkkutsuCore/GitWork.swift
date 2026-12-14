@@ -6,10 +6,13 @@ import Foundation
 /// What it may do, and nothing else: make a working copy (a worktree on a new branch named
 /// `okkutsu/<run>/<task>`), commit what is in one to that branch, stage such a branch's changes
 /// in the project's folder without committing, remove a working copy that holds nothing
-/// uncommitted, and delete such a branch. Every name and path is made by Okkutsu. Nothing here
-/// takes a word from an agent, pushes, fetches, resets, rebases, forces, or commits to a branch
-/// that is not Okkutsu's own. A repository's hooks never run (`Git.guards`), and filter
-/// programs that only the repository names stay off, as when reading (D-033).
+/// uncommitted, and delete such a branch. Every name and path is made by Okkutsu, and a
+/// commit is named by its own id, never by a word that could mean something else. Nothing
+/// here takes a word from an agent, pushes, fetches, resets, rebases, forces, runs `git
+/// merge`, or commits to a branch that is not Okkutsu's own. A repository's hooks never run
+/// (`Git.guards`). Filter programs that only the repository names are not run (D-033), and
+/// because committing a file without its filter could put it into git unprotected, a
+/// repository that names one gets no working copies at all.
 public enum GitWork {
     public struct Failure: Error, Equatable, Sendable {
         /// Why, in Okkutsu's words or in git's own. Not yet filtered for the interface.
@@ -64,6 +67,33 @@ public enum GitWork {
         return line.isEmpty ? nil : line
     }
 
+    /// Whether a folder is on the branch `branch`, asked by the branch's full name: a tag or
+    /// another name that reads the same when shortened does not pass for it.
+    static func on(_ branch: String, git: String, folder: String, path: String) -> Bool {
+        guard let o = call(git, in: folder, ["symbolic-ref", "--quiet", "HEAD"], path: path, timeout: 8), o.status == 0 else { return false }
+        return o.text.trimmingCharacters(in: .whitespacesAndNewlines) == "refs/heads/" + branch
+    }
+
+    /// A folder that is there as itself: not a link to another place, and not a file.
+    static func realFolder(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    /// What the person is told when a repository names filter programs of its own.
+    public static func filtersFailure(_ names: [String]) -> Failure {
+        let list = names.prefix(3).map { GitState.display($0) }.joined(separator: ", ")
+        return Failure("This repository names filter programs of its own for some of its files (\(list)). Okkutsu Terminal does not run programs a repository names, "
+            + "and committing those files without them could put them into git unprotected. So it makes no working copies here and brings nothing in.")
+    }
+
+    /// Why no working copy can be made of a repository, in words for the person. Nil when one
+    /// can, and when git gave no answer (it is asked again when a copy is made).
+    public static func noCopies(git: String, repo: String, path: String) -> String? {
+        guard let f = Git.filters(git: git, root: repo, path: path), !f.names.isEmpty else { return nil }
+        return filtersFailure(f.names).why
+    }
+
     /// Where a project's working copies are kept under `base`: a folder named after the project,
     /// with a few characters made from its path so that two projects of one name stay apart.
     public static func home(for root: String, under base: URL) -> URL {
@@ -108,27 +138,44 @@ public enum GitWork {
         }
         guard inside(folder, base) else { return .failure(Failure("That is not a place for one of Okkutsu's working copies.")) }
         guard !FileManager.default.fileExists(atPath: folder) else { return .failure(Failure("A folder is already there.")) }
-        guard let off = Git.filtersOff(git: git, root: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
-        let out = call(git, in: repo, ["worktree", "add", "-b", branch, folder, start], path: path, off: off, timeout: 600)
-        if let f = failed(out, "Git could not make the working copy.") { return .failure(f) }
+        guard let filters = Git.filters(git: git, root: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
+        guard filters.names.isEmpty else { return .failure(filtersFailure(filters.names)) }
+        let existed = tip(git: git, repo: repo, branch: branch, path: path) != nil
+        let out = call(git, in: repo, ["worktree", "add", "-b", branch, folder, start], path: path, timeout: 600)
+        if let f = failed(out, "Git could not make the working copy.") {
+            // The branch git made on the way goes again, while nothing is on it and no folder is.
+            if !existed, !FileManager.default.fileExists(atPath: folder), tip(git: git, repo: repo, branch: branch, path: path) == start {
+                _ = deleteBranch(git: git, repo: repo, branch: branch, path: path)
+            }
+            return .failure(f)
+        }
+        // Nothing is downloaded, so a file kept with Git LFS arrives as its small pointer file.
+        // Where its content is on this Mac already, the person's Git LFS writes it out.
+        if filters.lfs { _ = call(git, in: folder, ["lfs", "checkout"], path: path, timeout: 600) }
         return .success(start)
     }
 
     /// Commits everything in a working copy to its own branch. True when there was something
     /// to commit. Refused when the folder is no longer on `branch`: an agent that changed
-    /// branch there must not have its work committed somewhere else.
+    /// branch there must not have its work committed somewhere else. Refused too when git no
+    /// longer takes the folder for the top of its own files: a working copy's settings can
+    /// point it at another folder, and that folder is not what is committed here.
     public static func snapshot(git: String, area: String, branch: String, message: String, path: String) -> Result<Bool, Failure> {
         guard OrchRun.ownBranch(branch) else { return .failure(Failure("That is not a branch name of Okkutsu's own.")) }
-        guard self.branch(git: git, folder: area, path: path) == branch else {
+        guard on(branch, git: git, folder: area, path: path) else {
             return .failure(Failure("The working copy is no longer on its own branch (\(branch)), so nothing was committed."))
         }
-        guard let off = Git.filtersOff(git: git, root: area, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
-        let added = call(git, in: area, ["add", "-A"], path: path, off: off, timeout: 600)
+        guard Git.root(git: git, folder: area, path: path).map({ same($0, area) }) == true else {
+            return .failure(Failure("Git no longer names the working copy's folder as the top of its files, so nothing was committed."))
+        }
+        guard let filters = Git.filters(git: git, root: area, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
+        guard filters.names.isEmpty else { return .failure(filtersFailure(filters.names)) }
+        let added = call(git, in: area, ["add", "-A"], path: path, timeout: 600)
         if let f = failed(added, "Git could not take the changes in.") { return .failure(f) }
-        guard let staged = call(git, in: area, ["diff", "--cached", "--quiet", "--no-ext-diff"], path: path, off: off, timeout: 120) else { return .failure(Failure("Git gave no answer in time.")) }
+        guard let staged = call(git, in: area, ["diff", "--cached", "--quiet", "--no-ext-diff"], path: path, timeout: 120) else { return .failure(Failure("Git gave no answer in time.")) }
         if staged.status == 0 { return .success(false) }
         let line = HandoffDraft.flat(String(message.prefix(120)))
-        let done = call(git, in: area, identity + ["commit", "--quiet", "--no-verify", "-m", line.isEmpty ? "Okkutsu Terminal" : line], path: path, off: off, timeout: 300)
+        let done = call(git, in: area, identity + ["commit", "--quiet", "--no-verify", "-m", line.isEmpty ? "Okkutsu Terminal" : line], path: path, timeout: 300)
         if let f = failed(done, "Git could not commit the changes.") { return .failure(f) }
         return .success(true)
     }
@@ -179,12 +226,14 @@ public enum GitWork {
     }
 
     public enum Merge: Equatable, Sendable {
-        /// The branch's changes fit what the project's folder is on.
-        case clean
+        /// The branch's changes fit the commit the project's folder is on. `tree` is the two
+        /// put together, as git made it in its own store: nothing in any folder was touched.
+        case clean(tree: String)
         /// These files were changed on both sides in ways git cannot combine.
         case conflicts([String])
-        /// The repository names merge programs of its own, by these names. They are not run.
-        case programs([String])
+        /// Okkutsu does not merge in this repository, and why: it names programs of its own
+        /// that a merge would run, or that its files need.
+        case refused(Failure)
         /// Git could not say (a git older than 2.38 cannot).
         case unknown
     }
@@ -228,40 +277,111 @@ public enum GitWork {
             + "so it does not bring these changes in. You can do it yourself in the project's folder: git merge --squash \(branch)")
     }
 
-    /// Whether `branch` would merge into the commit the project's folder is on. No folder and
-    /// no index is touched: git works the answer out in its object store.
-    public static func wouldMerge(git: String, repo: String, branch: String, path: String) -> Merge {
-        guard OrchRun.ownBranch(branch), let programs = mergePrograms(git: git, repo: repo, path: path) else { return .unknown }
-        guard programs.isEmpty else { return .programs(programs) }
-        guard let off = Git.filtersOff(git: git, root: repo, path: path),
-              let a = Git.launch(git, in: repo, Git.guards + ["merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", "HEAD", branch], path: path, extra: off, timeout: 60) else { return .unknown }
-        if a.status == 0 { return .clean }
-        guard a.status == 1 else { return .unknown }
+    /// Whether the commit `tip` (a working copy's branch, as the person was shown it) would
+    /// merge into the commit `head` (what the project's folder is on). Both are named by their
+    /// own ids. No folder and no index is touched: git works the answer out in its object store.
+    public static func wouldMerge(git: String, repo: String, head: String, tip: String, branch: String, path: String) -> Merge {
+        guard isOID(head), isOID(tip), OrchRun.ownBranch(branch), let programs = mergePrograms(git: git, repo: repo, path: path),
+              let filters = Git.filters(git: git, root: repo, path: path) else { return .unknown }
+        guard programs.isEmpty else { return .refused(programsFailure(programs, branch)) }
+        guard filters.names.isEmpty else { return .refused(filtersFailure(filters.names)) }
+        guard let a = Git.launch(git, in: repo, Git.guards + ["merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", head, tip], path: path, timeout: 60) else { return .unknown }
         let records = a.data.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
         // The first record is the tree git made; the rest name the files.
+        if a.status == 0, let tree = records.first, isOID(tree) { return .clean(tree: tree) }
+        guard a.status == 1 else { return .unknown }
         return .conflicts(Array(records.dropFirst().prefix(200)))
     }
 
-    /// Brings a branch's changes into the project's folder staged and uncommitted
-    /// (`git merge --squash`). Git refuses, and changes nothing, when that would overwrite
-    /// uncommitted work there. No commit is made. `repo` has to be the top folder git itself
-    /// names for it: a repository whose settings put its files somewhere else is not written to.
-    public static func stage(git: String, repo: String, branch: String, path: String) -> Result<Void, Failure> {
-        guard OrchRun.ownBranch(branch) else { return .failure(Failure("That is not a branch name of Okkutsu's own.")) }
+    /// What lies in the project's folder, outside git, where the tree `tree` adds a file. Git
+    /// itself would refuse to overwrite such a file only when it is not ignored: one it was
+    /// told to ignore (a settings file with keys in it, say) it replaces without a word.
+    /// Okkutsu refuses for both. Nil when git gave no answer.
+    static func inTheWay(git: String, repo: String, head: String, tree: String, path: String) -> [String]? {
+        guard let data = Git.run(git, in: repo, Git.guards + ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "--no-ext-diff", head, tree, "--"], path: path, timeout: 60) else { return nil }
+        var there = [String]()
+        for record in data.split(separator: 0, omittingEmptySubsequences: true) {
+            // The file itself, or the first thing on the way to it that is not a folder.
+            var at = ""
+            let parts = String(decoding: record, as: UTF8.self).split(separator: "/").map(String.init)
+            for (i, part) in parts.enumerated() {
+                at += (at.isEmpty ? "" : "/") + part
+                var st = stat()
+                guard lstat(repo + "/" + at, &st) == 0 else { break }
+                if i == parts.count - 1 || (st.st_mode & S_IFMT) != S_IFDIR {
+                    if !there.contains(at) { there.append(at) }
+                    break
+                }
+            }
+            if there.count >= 2000 { break }
+        }
+        // What the folder's index already holds is git's to judge: it refuses when it differs.
+        var out = [String]()
+        var i = 0
+        while i < there.count {
+            let chunk = Array(there[i..<min(i + 100, there.count)])
+            i += 100
+            guard let known = Git.run(git, in: repo, Git.guards + ["--literal-pathspecs", "ls-files", "-z", "--cached", "--"] + chunk, path: path, timeout: 30) else { return nil }
+            let tracked = Set(known.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) })
+            out += chunk.filter { !tracked.contains($0) }
+        }
+        return out
+    }
+
+    /// Puts the tree `tree` (what `wouldMerge` made of `head` and a working copy's branch) into
+    /// the project's folder, staged and uncommitted. It is the step a checkout is made of
+    /// (`git read-tree -m -u`), not `git merge`: it reads none of the settings a merge obeys, so
+    /// nothing a repository or an agent wrote there can stash the person's work away, verify
+    /// a signature with a program of its own, or turn the staging into a commit. Git refuses,
+    /// and changes nothing, when that would overwrite uncommitted work. `repo` has to be the top
+    /// folder git itself names for it, on the commit `head`.
+    public static func stage(git: String, repo: String, head: String, tree: String, path: String) -> Result<Void, Failure> {
+        guard isOID(head), isOID(tree) else { return .failure(Failure("That is not a change Okkutsu Terminal worked out.")) }
         guard Git.root(git: git, folder: repo, path: path).map({ same($0, repo) }) == true else {
             return .failure(Failure("Git does not name this folder as the top of its repository, so nothing was brought in."))
         }
-        guard let programs = mergePrograms(git: git, repo: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
-        guard programs.isEmpty else { return .failure(programsFailure(programs, branch)) }
-        guard let off = Git.filtersOff(git: git, root: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
-        let out = call(git, in: repo, ["merge", "--squash", "--quiet", branch], path: path, off: off, timeout: 600)
-        if let f = failed(out, "Git could not bring the changes in.") { return .failure(f) }
-        return .success(())
+        guard self.head(git: git, repo: repo, path: path) == head else {
+            return .failure(Failure("Your folder is on another commit than when you looked, so nothing was brought in."))
+        }
+        guard let filters = Git.filters(git: git, root: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
+        guard filters.names.isEmpty else { return .failure(filtersFailure(filters.names)) }
+        guard let blocked = inTheWay(git: git, repo: repo, head: head, tree: tree, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
+        guard blocked.isEmpty else {
+            let names = blocked.prefix(8).map { GitState.display($0) }.joined(separator: ", ") + (blocked.count > 8 ? ", …" : "")
+            return .failure(Failure("Your folder holds files that are not in git where these changes add files (\(names)). Nothing was brought in: move them away first."))
+        }
+        let out = call(git, in: repo, ["read-tree", "-m", "-u", head, tree], path: path, timeout: 600)
+        guard let f = failed(out, "Git could not bring the changes in.") else { return .success(()) }
+        let own = f.why.contains("not uptodate") || f.why.contains("would be overwritten")
+        return .failure(own ? Failure("Your folder holds uncommitted changes to files these changes touch, so nothing was brought in. Git said: " + f.why) : f)
+    }
+
+    /// Whether the project's folder still holds what was staged from a working copy: each of
+    /// `paths` is, in the folder's index, what the tree `tree` holds. True after the changes
+    /// were committed too; false once they were unstaged or thrown away. Nil when git gave no answer.
+    public static func holds(git: String, repo: String, tree: String, paths: [String], path: String) -> Bool? {
+        guard isOID(tree) else { return nil }
+        var i = 0
+        while i < paths.count {
+            let chunk = Array(paths[i..<min(i + 100, paths.count)])
+            i += 100
+            guard let o = call(git, in: repo, ["--literal-pathspecs", "diff", "--cached", "--quiet", "--no-ext-diff", tree, "--"] + chunk, path: path, timeout: 60) else { return nil }
+            if o.status == 1 { return false }
+            guard o.status == 0 else { return nil }
+        }
+        return true
     }
 
     /// Whether two paths name one place, with links followed.
     public static func same(_ a: String, _ b: String) -> Bool {
         URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
+    }
+
+    /// A path by the real place of the folder it is in and its own name: links are followed
+    /// as far as the path exists, so it can be compared when the last part of it is gone.
+    static func place(_ path: String) -> String {
+        let u = URL(fileURLWithPath: path).standardizedFileURL
+        return u.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(u.lastPathComponent).path
     }
 
     /// The folders git lists as working copies of a repository. Nil when git gave no answer.
@@ -281,26 +401,21 @@ public enum GitWork {
 
     /// Removes a working copy. Never forced: git refuses when it holds anything uncommitted,
     /// so what is in it has to be on its branch first (`snapshot`). Only a folder under `base`
-    /// that git itself lists for this repository is removed, and never the repository's own.
+    /// that git itself lists for this repository is removed, never the repository's own, and
+    /// never what a link put in the folder's place points at. A copy whose folder was already
+    /// taken away by hand is only forgotten: git's own note of that one folder goes.
     public static func remove(git: String, repo: String, folder: String, under base: URL, path: String) -> Result<Void, Failure> {
-        guard inside(folder, base), !same(folder, repo), let all = listed(git: git, repo: repo, path: path), all.contains(where: { same($0, folder) }) else {
-            return .failure(Failure("That is not one of this project's working copies."))
-        }
-        let out = call(git, in: repo, ["worktree", "remove", folder], path: path, timeout: 300)
+        let no = Failure("That is not one of this project's working copies.")
+        guard inside(folder, base), !same(folder, repo), let all = listed(git: git, repo: repo, path: path) else { return .failure(no) }
+        // A folder that is gone is known by where it was: its own folder's real place, and its name.
+        let gone = !FileManager.default.fileExists(atPath: folder)
+        guard gone || realFolder(folder), all.contains(where: { gone ? place($0) == place(folder) : same($0, folder) }) else { return .failure(no) }
+        // Git reads each file to see that nothing in the folder is uncommitted, and would run a
+        // filter program the repository names to do it. Those stay off, as for any reading.
+        guard let off = Git.filtersOff(git: git, root: repo, path: path) else { return .failure(Failure("Git gave no answer in time.")) }
+        let out = call(git, in: repo, ["worktree", "remove", folder], path: path, off: off, timeout: 300)
         if let f = failed(out, "Git could not remove the working copy.") { return .failure(f) }
         return .success(())
-    }
-
-    /// Forgets working copies whose folders are no longer on the disk (`git worktree prune`).
-    /// Nothing of anyone's work is touched: only git's own notes about folders that are gone.
-    public static func prune(git: String, repo: String, path: String) {
-        _ = call(git, in: repo, ["worktree", "prune"], path: path, timeout: 30)
-    }
-
-    /// How many commits `branch` holds that the project's folder is not on. Nil when git gave no answer.
-    public static func ahead(git: String, repo: String, branch: String, path: String) -> Int? {
-        guard OrchRun.ownBranch(branch), let data = Git.run(git, in: repo, Git.guards + ["rev-list", "--count", "HEAD..\(branch)"], path: path, timeout: 15) else { return nil }
-        return Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// Deletes one of Okkutsu's own branches. Git refuses while a working copy is on it.

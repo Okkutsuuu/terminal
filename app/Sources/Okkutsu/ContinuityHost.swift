@@ -64,6 +64,10 @@ final class ContinuityHost {
 
     private var on: Bool { settings.bool("continuity.enabled") }
 
+    /// Whether what is sent for a project is kept in its context: the setting, and the
+    /// project's own switch.
+    func keeps(_ root: String) -> Bool { on && store.context(root).enabled }
+
     // MARK: Reading the repository
 
     private struct Reading {
