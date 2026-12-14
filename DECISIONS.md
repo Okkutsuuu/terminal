@@ -660,3 +660,99 @@ one prompt should not be), names taken from the source file (they can carry char
 terminal reads as keys, and they tell an agent more than the person chose to), and keeping
 files until the next launch so an agent can read them later (the person can drop the file
 itself for that).
+
+## D-041 The Stage lists nine sites, and marks as tested only what was tested on a Mac (accepted, 14 Dec 2026, v0.2)
+
+The Stage is a web view that opens the sites themselves, the way a browser does. That is the
+supported way to use every one of them: no private feed is read by Okkutsu, nothing is scraped,
+and what a site shows a signed-out or signed-in visitor is the site's own decision.
+
+- **The list** (`app/config/platforms.json`): YouTube, YouTube Shorts, Instagram, Instagram
+  Reels, TikTok, Twitch, X, Reddit, Spotify. Any other address opens with "Open a link". A
+  platform is found by host; one that names paths (Shorts, Reels) is the page's platform only
+  on those paths (`Platforms.match`). The list in Settings and the ids the settings accept come
+  from the same file, and a test keeps them the same.
+- **Tested flags.** Each platform carries `playback`, `pause`, `mute` and `signedIn`. Only
+  YouTube's watch page has been tested on a Mac (TESTING.md, FEASIBILITY.md), so only YouTube
+  shows Okkutsu's own pause and mute, and only there does Smart Focus pause or mute. Everywhere
+  else the Stage says "use the site's own controls" and Smart Focus only notifies. WebKit's
+  pause and suspend calls work on any page's media elements in principle; what a site's own
+  player does afterwards (starts again, puts the sound back) is only known by trying, so a flag
+  is turned on by hand from a recorded run (`--test-sites`), never assumed. A test fails if a
+  flag is on without its record being added to that test.
+- **Signing in.** The person signs in on the site's own page, inside the Stage. Okkutsu shows
+  no sign-in fields of its own and keeps no passwords. The web view says what it is: its user
+  agent is WebKit's own for an app, and it is not changed to look like Safari, because that is
+  how a site that refuses embedded sign-in (Google does, since 2021) would be got round.
+  Where Google refuses, the Stage says so and offers what Google itself points to: the
+  person's browser.
+- **Sound that needs a licence.** Spotify's web player plays through the browser's protected
+  media path. Whether WebKit gives that to a web view inside an app on this macOS is not known
+  (an open WebKit report says it does not on Mac Catalyst) and will be recorded on the Mac. If
+  it does not play, it does not play: nothing is done to make it, and the way out is the
+  browser or Spotify's own app.
+
+Rejected: showing pause and mute everywhere because WebKit's calls exist (a control that a
+site's player undoes is a control that does not work); official embeds (an embed opened on its
+own renders nothing for YouTube, FEASIBILITY.md, and none of them carries a signed-in feed);
+reading a site's feed through its API or by scraping to draw Okkutsu's own list (not ours to
+read, and against most of their terms).
+
+## D-042 A Stage profile is a website data store of its own (accepted, 14 Dec 2026, v0.2)
+
+Two accounts of one site cannot be signed in at once in one cookie jar. WebKit's documented
+answer since macOS 14 is a persistent data store per identifier
+(`WKWebsiteDataStore(forIdentifier:)`, with `remove(forIdentifier:)` and
+`fetchAllDataStoreIdentifiers`), the calls WebKit published for building browser profiles.
+
+- **What a profile is.** A name the person gave and a UUID. The UUID names the store; the name
+  and the UUID are kept in `state.json`. "Main" is always there, cannot be removed, and uses the
+  store the Stage always had, so nobody loses a sign-in by updating. Six at most.
+- **Names.** One line, 1 to 32 characters, nothing that is read but not seen, no two alike
+  (ignoring case). They are the person's text and are shown as text.
+- **Switching.** A web view keeps the store it was made with, so another profile is another web
+  view. The old one is closed first (it stops loading and playing, its message handler and
+  script are taken out, Smart Focus lets go of it). The new one opens the front page of the
+  site that was showing, never the same address: an address can carry a sign-in in progress or
+  a page private to the other account. It starts paused unless something was playing.
+- **Removing.** The profile leaves the list, the Stage goes back to Main if it was in use, the
+  store's data is removed, and then the store itself. WebKit refuses to remove a store that
+  something still uses; such a store is empty by then, stays on a list in `state.json`, and is
+  tried once more at each launch. Only stores on that list are ever removed, never one a
+  profile still uses and never Main's: a damaged `state.json` cannot make Okkutsu delete
+  sign-ins.
+- **Signing out.** "Sign out" on a profile removes that store's cookies and storage. "Clear
+  Stage website data" in Privacy does it for every profile and keeps the profiles.
+- **What a profile is not.** It is not a way round a site's rules about accounts, it shares
+  nothing with the person's browser in either direction, and the terminal side cannot see it.
+  A self-test run keeps Main in memory and makes its extra profile under one identifier of the
+  tests' own, which it empties first and removes again, so a test never touches the person's
+  own sign-ins and can leave at most one empty store behind.
+
+Rejected: importing a browser's cookies or its signed-in session (it is taking credentials the
+person gave to another program); one web view per profile kept alive in the background (several
+sites playing unseen, and several times the memory); a profile per platform chosen
+automatically (the person cannot tell which account a page will open in).
+
+## D-043 The Stage opens no windows, and a page opened in the browser is outside Okkutsu (accepted, 14 Dec 2026, v0.2)
+
+- **Windows a page asks for.** A link that wants a new window opens in the Stage itself, as
+  before. A window a page opens by script after a click (most "Continue with…" sign-in
+  buttons) is not opened: it would be a second web view for remote content, with the opener
+  talking to it, for sign-ins that the largest provider refuses in an embedded view anyway.
+  Until v0.2 such a button simply did nothing. Now the Stage says that the page asked for a
+  window and got none, and gives the two ways that work: the site's own email or phone form
+  in the Stage, or the person's browser.
+- **The browser.** "Open in your browser" hands the address to the default browser and pauses
+  the Stage's copy so the two do not play over each other. From then on the Stage says that
+  the page is also open in the browser and that what plays there is outside Okkutsu: it cannot
+  be paused or muted from here, Smart Focus cannot quiet it, and signing in there does not
+  sign the Stage in. Okkutsu has no control in the browser and shows none (the "Playing in
+  Chrome" idea of the design needs a browser extension; it is not built, so it is not shown).
+- **Where the notes go.** A note about the page takes its room from the media, in the Stage's
+  own column, so the site's page can never be drawn over it or pass for it.
+
+Rejected: a small sign-in window made from the page's request (more remote surface for little
+gain; to be looked at again if a site people use offers no other way to sign in), and a
+"sign in with your browser" that carries the session back into the Stage (there is no
+supported way to do that; it would mean taking the browser's cookies).

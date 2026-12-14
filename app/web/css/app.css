@@ -130,6 +130,11 @@ input, select { font: inherit; color: inherit; }
 .stage .head { display: flex; align-items: center; gap: 4px; height: 32px; }
 .platform { height: 32px; padding: 0 8px 0 12px; border-radius: 10px; background: var(--tonal); display: flex; align-items: center; gap: 6px; font-size: calc(13.5px * var(--ts)); font-weight: 500; }
 .platform .ico { color: var(--icon); }
+.platform.who { padding: 0 10px; min-width: 0; flex: 0 1 auto; }
+.platform.who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.stage .tell { flex: none; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; padding: 10px 8px 10px 12px; border-radius: 12px; background: var(--sunken); font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text2); white-space: normal; }
+.stage .tell span { min-width: 0; padding-top: 2px; }
+.stage .tell .small-btn { grid-column: 1 / -1; justify-self: start; }
 .stage .media { position: relative; border-radius: 16px; overflow: hidden; background: #0C1226; box-shadow: var(--shadow-media); flex: none; }
 .stage .media.native { background: transparent; box-shadow: none; }
 .stage .media img.cover { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 16px; box-shadow: var(--shadow-media); }

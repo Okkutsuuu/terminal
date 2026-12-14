@@ -13,6 +13,9 @@ public final class SettingsStore {
         case shortcuts
     }
 
+    /// The ids in config/platforms.json, in its order. A test keeps the two the same.
+    public static let stagePlatforms = ["youtube", "youtube-shorts", "instagram", "instagram-reels", "tiktok", "twitch", "x", "reddit", "spotify"]
+
     public static let schema: [String: (default: Any, rule: Rule)] = [
         "general.startup": ("restore", .choice(["restore", "launchpad", "fresh"])),
         "general.shell": ("", .string(maxLength: 512)),
@@ -34,7 +37,7 @@ public final class SettingsStore {
         "terminal.bell": ("notice", .choice(["notice", "sound", "off"])),
 
         "stage.side": ("right", .choice(["right", "left"])),
-        "stage.platforms": (["youtube", "instagram"], .stringList(["youtube", "instagram"])),
+        "stage.platforms": (stagePlatforms, .stringList(stagePlatforms)),
         "stage.pauseWhenHidden": (false, .bool),
         "stage.minColumns": (80, .int(0...200)),
         "stage.widthLandscape": (560, .int(400...2000)),

@@ -16,6 +16,15 @@ public final class AppStateStore {
         public var stoppedAt: Date
     }
 
+    /// A Stage profile: a name the person gave, and the website data store that goes with it,
+    /// so two accounts of one site can each stay signed in.
+    public struct StageProfile: Codable, Equatable, Sendable {
+        /// "main", or the UUID of the profile's own website data store.
+        public var id: String
+        public var name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
     /// A choice made in the Switch: which agent, in which mode, with which model and level.
     /// An empty model or effort means the agent's own choice.
     public struct Choice: Codable, Equatable, Sendable {
@@ -37,12 +46,22 @@ public final class AppStateStore {
         var favorites: [String]?
         /// The Switch's recent choices, newest first.
         var choices: [Choice]?
+        /// The Stage's profiles, and the one in use. Absent until the person adds a profile.
+        var profiles: [StageProfile]?
+        var profile: String?
+        /// Website data stores of removed profiles that could not be taken away at the time.
+        /// They are empty; a later launch tries again.
+        var staleStores: [String]?
     }
 
     public static let maxRecents = 20
     public static let maxResumables = 10
     public static let maxFavorites = 60
     public static let maxChoices = 24
+    /// The profile every installation starts with. Its store is the one the Stage always had.
+    public static let mainProfile = "main"
+    public static let maxProfiles = 6
+    public static let maxProfileName = 32
 
     public let url: URL?
     private var doc = Document()
@@ -105,6 +124,101 @@ public final class AppStateStore {
 
     public func setWorkspaces(_ json: String?) {
         doc.workspaces = json
+        save()
+    }
+
+    // MARK: Stage profiles
+
+    /// Every profile, the main one included. What a stored file says is not taken on trust: an
+    /// id is "main" or a UUID, a name is one that could have been typed here.
+    public var stageProfiles: [StageProfile] {
+        var seen = Set<String>()
+        var main = StageProfile(id: Self.mainProfile, name: "Main")
+        var others: [StageProfile] = []
+        for p in doc.profiles ?? [] {
+            let name = Self.profileName(p.name) ?? "Profile"
+            if p.id == Self.mainProfile { main.name = name; continue }
+            guard let id = UUID(uuidString: p.id)?.uuidString, seen.insert(id).inserted else { continue }
+            others.append(StageProfile(id: id, name: name))
+        }
+        return [main] + others.prefix(Self.maxProfiles - 1)
+    }
+
+    /// The profile in use.
+    public var stageProfile: String {
+        let id = doc.profile ?? Self.mainProfile
+        return stageProfiles.contains { $0.id == id } ? id : Self.mainProfile
+    }
+
+    /// A profile's name as it is kept: one line, nothing that is read but not seen, no space
+    /// at either end, 1 to 32 characters. Nil for anything else.
+    public static func profileName(_ text: String) -> String? {
+        let kept = text.unicodeScalars.filter { !Pictures.control($0.value) && !Pictures.unseen($0.value) }
+        let clean = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty || clean.count > maxProfileName ? nil : clean
+    }
+
+    private func nameTaken(_ name: String, except id: String? = nil) -> Bool {
+        stageProfiles.contains { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// A new profile with a website data store of its own. Nil when the name will not do, when
+    /// another profile has it, or when there are six already. `id` names the store; it is
+    /// random, except in a self-test run, which uses one store of its own every time.
+    @discardableResult
+    public func addStageProfile(_ text: String, id: UUID = UUID()) -> StageProfile? {
+        let list = stageProfiles
+        guard list.count < Self.maxProfiles, let name = Self.profileName(text), !nameTaken(name),
+              !list.contains(where: { $0.id == id.uuidString }) else { return nil }
+        let p = StageProfile(id: id.uuidString, name: name)
+        doc.profiles = list + [p]
+        save()
+        return p
+    }
+
+    @discardableResult
+    public func renameStageProfile(_ id: String, to text: String) -> Bool {
+        var list = stageProfiles
+        guard let i = list.firstIndex(where: { $0.id == id }), let name = Self.profileName(text), !nameTaken(name, except: id) else { return false }
+        list[i].name = name
+        doc.profiles = list
+        save()
+        return true
+    }
+
+    @discardableResult
+    public func useStageProfile(_ id: String) -> Bool {
+        guard stageProfiles.contains(where: { $0.id == id }) else { return false }
+        doc.profile = id
+        save()
+        return true
+    }
+
+    /// Takes a profile off the list; the main one stays. Removing its website data store is
+    /// the caller's work. The store is remembered until `storeRemoved` says it is gone, so a
+    /// later launch can finish what this one could not.
+    @discardableResult
+    public func removeStageProfile(_ id: String) -> Bool {
+        var list = stageProfiles
+        guard id != Self.mainProfile, let i = list.firstIndex(where: { $0.id == id }) else { return false }
+        list.remove(at: i)
+        doc.profiles = list
+        if doc.profile == id { doc.profile = Self.mainProfile }
+        doc.staleStores = Array(((doc.staleStores ?? []).filter { $0 != id } + [id]).suffix(32))
+        save()
+        return true
+    }
+
+    /// Stores still to be removed. Never one a profile on the list uses.
+    public var staleStores: [String] {
+        let live = Set(stageProfiles.map(\.id))
+        var seen = Set<String>()
+        return (doc.staleStores ?? []).compactMap { UUID(uuidString: $0)?.uuidString }.filter { !live.contains($0) && seen.insert($0).inserted }
+    }
+
+    public func storeRemoved(_ id: String) {
+        guard let gone = UUID(uuidString: id), doc.staleStores?.contains(where: { UUID(uuidString: $0) == gone }) == true else { return }
+        doc.staleStores?.removeAll { UUID(uuidString: $0) == gone }
         save()
     }
 

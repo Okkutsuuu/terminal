@@ -16,7 +16,7 @@ between them is the most important boundary in the product.
 | Source code and files on disk | Reached only through PTY sessions the person drives |
 | Environment variables, AI credentials (`~/.claude`, `~/.codex`, API keys in env) | Inherited by PTY children; never sent to any web view |
 | Agent permission prompts | Inside the agent's own TUI, in the terminal |
-| Stage sign-ins (site cookies) | The Stage's own website data store |
+| Stage sign-ins (site cookies) | The Stage's own website data stores, one for each Stage profile (D-042), apart from the interface, from each other and from any browser |
 | Okkutsu settings, recent projects, window layout | `~/Library/Application Support/Okkutsu/` |
 | Recent terminal output (the last 512 KB per session, for recovery; D-022) | Host memory only; never written to disk, gone when the session ends |
 | Agent sign-ins (subscription logins, tokens, API keys) | With each agent, where the agent keeps them. Okkutsu holds none, reads none and passes none on |
@@ -79,6 +79,16 @@ between them is the most important boundary in the product.
   ads or platform restrictions.
 - Where a site refuses sign-in in an embedded view, the documented fallback is used: watch signed
   out in the Stage, or open the site in the person's browser.
+- The Stage opens no windows. A window a page asks for by script is not created, so there is
+  never a second web view for remote content; the Stage says that it was asked (D-043).
+- A page opened in the person's browser is the browser's. Okkutsu passes the address and nothing
+  else, takes nothing back, and says that what plays there is outside its control.
+- A Stage profile is a website data store of its own (D-042). Changing profile makes a new web
+  view and lets the old one go; the new one starts at a front page, never at the address the
+  other account was on. Removing a profile removes its store. Okkutsu removes only stores it
+  listed for removal itself: never Main's, never one a profile still uses.
+- Pause and mute from Okkutsu, and Smart Focus quieting, exist only on a platform where they
+  were tested on a Mac (D-041). Elsewhere Smart Focus notifies and touches nothing.
 - Okkutsu never approves an agent action, never sends keystrokes to an agent on its own, and shows
   no Approve or Deny of its own. The host writes to a PTY only two kinds of bytes: what the person
   types or pastes, and terminal protocol replies a terminal is expected to give (device attributes
@@ -237,7 +247,12 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 | A program floods output to exhaust memory | Reading is paced by what the terminal has drawn (D-023) |
 | Output crafted to crash the renderer, replayed on every recovery | Replay is skipped after two crashes in 30 seconds; the app asks after four in a minute (D-022) |
 | A different program installed under an agent's name (`claude`, `codex`, `grok`) is shown as that agent | Detection is by name on the login `PATH` in v0.1.1; v0.2 asks each program for its version before offering it |
-| The Stage can open `http://` pages and addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Revisit with v0.2's Stage work |
+| The Stage can open `http://` pages and addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Looked at again in v0.2 and kept: refusing them would break sites that pass through `http://` on the way to `https://`, and would protect nothing of Okkutsu's |
+| A "Continue with…" button in the Stage opens a sign-in window the person cannot tell from a real one | No window is opened at all (D-043). The person signs in on the page they can see, or in their browser |
+| Changing Stage profile carries something of one account into the other | Another profile is another web view with another store; it opens a front page, not the address that was showing (which could hold a sign-in in progress). The interface's still picture of the old page is dropped |
+| A damaged or edited `state.json` makes Okkutsu remove website data | Profile ids are accepted only as "main" or a UUID; the list of stores to remove never includes Main's store or the store of a profile on the list. The worst a bad file does is lose the names of profiles, not delete their data |
+| A profile's name carries markup, or characters that hide what it says | Names are 1 to 32 characters on one line with unseen and control characters dropped, and are shown as text |
+| A site's player starts again after Okkutsu pauses it, so Smart Focus seems to have quieted media that still plays | Okkutsu's pause, mute and Smart Focus quieting are offered only where they were tested on a Mac; a test fails if a platform is marked tested without its record |
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
 | In Native Mode a handoff is the agent's command-line argument (and, until the agent starts, in the session's environment), visible to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
 | A login shell Okkutsu does not know how to write a command line for | Only zsh, bash, sh, dash, ksh and fish get a first message; with any other, a Native Mode handoff is not offered (D-037) |
@@ -274,7 +289,10 @@ a file, and its bytes are no longer held after it is sent (a small preview stays
 message); "received" appears only after the stand-in agent
 took the message, and a refused message says "Not sent." A picture too heavy to send comes
 back smaller, as a JPEG the host wrote; no more than eight wait at a time; a picture chosen
-for a terminal is a private copy, and a dropped one is said to be the file itself.
+for a terminal is a private copy, and a dropped one is said to be the file itself. The Stage's
+profiles: a second profile does not see what the first one stored, each still has its own after
+changing back and forth, a removed profile's store is no longer among WebKit's, and Main is
+untouched by it. A window a page asks for is not opened, and the Stage says so.
 
 ## Reporting
 

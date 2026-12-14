@@ -1060,6 +1060,96 @@ try {
   check('bytes that are no picture are refused', work.junk.error === 'unreadable', work.junk);
   await page.close();
 
+  // ---------- the Stage: its platforms, its profiles, and what it says about the browser ----------
+  {
+  page = await open({
+    launch: 'restore', workspaces: JSON.stringify({ current: 0, workspaces: [{ root: '/Users/you/api', name: 'api', focused: 5, tree: { t: 'leaf', id: 5 },
+      sessions: [{ id: 5, agent: null }] }], stage: { visible: true, url: '' } }),
+    live: [{ id: 5, shell: 'zsh', cols: 100, rows: 30, presence: idle }], replay: { 5: '% ' },
+  });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'attach'), null, { timeout: 8000 });
+  await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('stage.toggle'); });
+  await page.waitForFunction(() => document.querySelector('.stage .empty'), null, { timeout: 8000 });
+  const pills = await page.locator('.stage .empty .pill').allTextContents();
+  check('every listed platform can be opened from an empty Stage', pills.join('|') === 'YouTube|YouTube Shorts|Instagram|Instagram Reels|TikTok|Twitch|X|Reddit|Spotify|Open a link', pills);
+  const showing = (extra) => page.evaluate((extra) => window.okk.stage({ url: 'https://www.tiktok.com/', loaded: true, platform: 'tiktok', title: 'A clip', artist: '', playing: true,
+    muted: false, suspended: false, loading: false, shape: 'vertical', signinBlocked: false, windowRefused: false, outside: false, canPause: false, canMute: false, quiet: '', pausedFor: '', ...extra }), extra);
+  await showing({});
+  const untested = await page.evaluate(() => ({ buttons: document.querySelectorAll('.stage .controls .big').length, note: (document.querySelector('.stage .controls .note') || {}).textContent || '',
+    rect: window.__host.stageLayout && window.__host.stageLayout.rect }));
+  check('a platform whose pause and mute are not tested shows neither, and says Smart Focus only notifies',
+    untested.buttons === 0 && /not tested on TikTok yet/.test(untested.note) && /Smart Focus can only notify/.test(untested.note), untested);
+  await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', shape: 'landscape', canPause: true, canMute: true });
+  check('a tested platform shows pause and mute', await page.locator('.stage .controls .big').count() === 2);
+  await showing({});
+  const plain = await page.evaluate(() => window.__host.stageLayout.rect);
+
+  // A window the page asked for and did not get; then the page opened in the browser.
+  await showing({ windowRefused: true });
+  const refused = await page.evaluate(() => ({ text: (document.querySelector('.stage .tell') || {}).textContent || '', h: (document.querySelector('.stage .tell') || {}).offsetHeight || 0,
+    rect: window.__host.stageLayout.rect, mediaBottom: document.querySelector('.stage .media').getBoundingClientRect().bottom, tellTop: document.querySelector('.stage .tell').getBoundingClientRect().top }));
+  check('a refused window is said, with the ways to sign in', /opens none/.test(refused.text) && /email or phone form here/.test(refused.text) && /Open in your browser/.test(refused.text), refused.text);
+  check('the note takes its room from the media, so the site never covers it', refused.h > 0 && Math.abs(plain[3] - refused.rect[3] - refused.h - 12) < 1 && refused.tellTop >= refused.mediaBottom, { plain, refused });
+  await shot(page, 'stage-note');
+  await page.locator('.stage .tell .small-btn').click();
+  await page.locator('.stage .tell .ibtn').click();
+  const cmds = await page.evaluate(() => window.__host.stageCmds);
+  check('its buttons open the browser and close the note', cmds.join() === 'browser,dismiss', cmds);
+  await showing({ outside: true });
+  const outside = await page.locator('.stage .tell').textContent();
+  check('a page opened in the browser is said to play outside, beyond pause, mute and Smart Focus',
+    /Also open in your browser/.test(outside) && /outside Okkutsu/.test(outside) && /Smart Focus cannot quiet it/.test(outside) && /does not sign the Stage in/.test(outside), outside);
+  await showing({});
+  check('with nothing to say, the media has its whole room back', (await page.locator('.stage .tell').count()) === 0 && (await page.evaluate(() => window.__host.stageLayout.rect[3])) === plain[3]);
+
+  // Profiles.
+  check('with one profile there is nothing to choose in the Stage', (await page.locator('.stage .head .who').count()) === 0);
+  const settingsAt = (section) => page.evaluate(async (section) => { const { command } = await import('/js/main.js'); command('settings', { section }); }, section);
+  await settingsAt('stage');
+  await page.waitForSelector('.panel.settings [data-focus="profile.new"]');
+  await page.fill('[data-focus="profile.new"]', '  Work  ');
+  await page.click('[data-focus="profile.add"]');
+  await page.waitForFunction(() => window.__host.profiles.length === 2);
+  const work = await page.evaluate(() => window.__host.profiles[1]);
+  check('a profile is added under the name typed', work.name === 'Work' && (await page.locator('.panel.settings .lr .t > div', { hasText: /^Work$/ }).count()) === 1, work);
+  await page.fill('[data-focus="profile.new"]', 'work');
+  await page.click('[data-focus="profile.add"]');
+  await page.waitForFunction(() => /no other profile has/.test(document.querySelector('.panel.settings').textContent));
+  check('a name another profile has is refused, and the reason is shown', (await page.evaluate(() => window.__host.profiles.length)) === 2);
+  await page.fill('[data-focus="profile.new"]', '<img src=x onerror=boom()>');
+  await page.click('[data-focus="profile.add"]');
+  await page.waitForFunction(() => window.__host.profiles.length === 3);
+  const marked = await page.evaluate(() => ({ imgs: document.querySelectorAll('.panel.settings img').length, shown: document.querySelector('.panel.settings').textContent.includes('<img src=x onerror=boom()>') }));
+  check('a name is shown as the characters typed, never as markup', marked.imgs === 0 && marked.shown, marked);
+  await shot(page, 'stage-profiles');
+  await page.click(`[data-focus="profile.use=${work.id}"]`);
+  await page.waitForFunction((id) => window.__host.profile === id, work.id);
+  check('"Use" tells the host which profile the Stage uses', (await page.locator('.panel.settings .lr', { hasText: 'In use by the Stage.' }).locator('.t > div').textContent()) === 'Work');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.panel.settings'));
+  check('the profile in use is in sight in the Stage', (await page.locator('.stage .head .who').textContent()) === 'Work');
+  await page.click('.stage .head .platform:not(.who)');
+  const menuRows = await page.locator('.menu .row .label').allTextContents();
+  check('the Stage menu lists the profiles and says the browser is outside',
+    menuRows.includes('Main') && menuRows.includes('Work') && menuRows.includes('Manage profiles') && menuRows.includes('Open in your browser')
+    && /outside Okkutsu/.test(await page.locator('.menu').textContent()), menuRows);
+  await shot(page, 'stage-menu');
+  await page.locator('.menu .row', { hasText: /^Main$/ }).click();
+  await page.waitForFunction(() => window.__host.profile === 'main');
+  const switched = await page.waitForFunction(() => (document.querySelector('.stage .head .who') || {}).textContent === 'Main', null, { timeout: 3000 }).then(() => true, () => false);
+  check('choosing a profile in the menu switches to it', switched);
+  await settingsAt('stage');
+  await page.click(`[data-focus="profile.remove=${work.id}"]`);
+  await page.waitForSelector('.dialog .pill.primary');
+  check('removing a profile asks first, and says what goes', /sign-ins and storage it holds are removed/.test(await page.locator('.dialog').textContent()));
+  await page.click('.dialog .pill.primary');
+  await page.waitForFunction(() => window.__host.profiles.length === 2 && document.querySelector('.panel.settings [data-focus="profile.new"]'));
+  check('after removing, Settings comes back to the profiles, one fewer', (await page.locator('.panel.settings .lr .t > div', { hasText: /^Work$/ }).count()) === 0);
+  check('the main profile cannot be removed', (await page.locator('[data-focus="profile.remove=main"]').count()) === 0 && (await page.locator('[data-focus="profile.clear=main"]').count()) === 1);
+  await page.keyboard.press('Escape');
+  await page.close();
+  }
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
 } finally {
   await browser.close();

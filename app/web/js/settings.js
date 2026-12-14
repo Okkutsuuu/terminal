@@ -1,6 +1,6 @@
 // Settings: a panel over the workspace with eight sections. Every control changes a stored
 // setting through the host, which validates it; nothing here is decorative.
-import { S, overlays, setSetting, native, keyFor, shortPath, confirmDialog, refreshHistory, command } from './main.js';
+import { S, overlays, setSetting, native, keyFor, shortPath, confirmDialog, promptDialog, refreshHistory, command, stageProfiles } from './main.js';
 import { LIGHT, DARK, TERMINAL_THEMES } from './tokens.js';
 import { h, frag } from './dom.js';
 import { ico, kbd } from './icons.js';
@@ -132,22 +132,64 @@ function terminal() {
   ];
 }
 
+/// What has been checked for a platform on a Mac, in a sentence. Nothing is claimed that was
+/// not checked.
+function testedText(t) {
+  let play;
+  if (t.playback && t.pause && t.mute) play = 'Plays here, with pause and mute tested.';
+  else if (!t.playback && !t.pause && !t.mute) play = 'Not tested on a Mac yet: use the site\'s own controls, and Smart Focus only notifies.';
+  else play = [t.playback ? 'Plays here' : 'Playback not tested yet', t.pause ? 'pause tested' : 'pause not tested yet', t.mute ? 'mute tested' : 'mute not tested yet'].join(', ') + '.';
+  return `${play} ${t.signedIn ? 'Signing in tested.' : 'Signing in not tested yet.'}`;
+}
+
 function stage() {
   const enabled = new Set(S.settings['stage.platforms'] || []);
   const rows = h('div.list-rows');
   for (const p of S.platforms) {
-    const t = p.tested || {};
-    const said = [
-      t.playback ? 'Plays here' : 'Playback not tested yet',
-      t.pause ? 'pause tested' : 'pause not tested yet',
-      t.mute ? 'mute tested' : 'mute not tested yet',
-      t.signedIn ? 'signing in works' : 'signing in not tested yet',
-    ].join(', ');
     const on = enabled.has(p.id);
-    rows.append(h('div.lr', {}, h('div.t', {}, h('div', {}, p.name), h('span', {}, said + '.')),
+    rows.append(h('div.lr', {}, h('div.t', {}, h('div', {}, p.name), h('span', {}, testedText(p.tested || {}))),
       h('button.switch', { role: 'switch', 'aria-checked': String(on), 'aria-label': `List ${p.name}`, 'data-focus': `platform=${p.id}`,
         onclick: () => { const next = new Set(enabled); if (on) next.delete(p.id); else next.add(p.id); set('stage.platforms', S.platforms.map((x) => x.id).filter((id) => next.has(id))); } })));
   }
+  // Profiles: one website data store each. Every change goes to the host, which keeps the list
+  // and answers with it. A change made through a dialog comes back to this section, since a
+  // dialog takes the place of this panel.
+  const P = S.stage.profiles;
+  const after = (reopen) => (r) => {
+    stageProfiles(r);
+    if (r && r.error) S.stage.profileSaid = r.error;
+    if (redraw) redraw(); else if (reopen) openSettings('stage');
+  };
+  const profRows = h('div.list-rows');
+  for (const p of P.profiles) {
+    const inUse = p.id === P.current;
+    const acts = h('div', { style: { display: 'flex', gap: '6px', flex: 'none' } });
+    if (!inUse) acts.append(small('Use', () => native('stage.profile.use', { id: p.id }).then(after(false)), { 'data-focus': `profile.use=${p.id}` }));
+    acts.append(small('Rename', () => promptDialog({
+      title: `Rename the profile "${p.name}"`, text: 'A name of up to 32 characters that no other profile has.', placeholder: p.name, ok: 'Rename',
+      run: (v) => { if (!v.trim()) return 'Type a name.'; native('stage.profile.rename', { id: p.id, name: v }).then(after(true)); return null; },
+    }), { 'data-focus': `profile.rename=${p.id}` }));
+    acts.append(small('Sign out', () => confirmDialog({
+      title: `Sign "${p.name}" out of every site?`, text: 'The sign-ins and storage this profile holds for every site are removed. Other profiles and your browser are not touched. This cannot be undone.', ok: 'Sign out',
+      run: () => native('stage.profile.clear', { id: p.id }).then(after(true)),
+    }), { 'data-focus': `profile.clear=${p.id}`, 'aria-label': `Sign ${p.name} out of every site` }));
+    if (p.id !== 'main') acts.append(small('Remove', () => confirmDialog({
+      title: `Remove the profile "${p.name}"?`, text: 'The profile and the sign-ins and storage it holds are removed from this Mac. This cannot be undone.', ok: 'Remove',
+      run: () => native('stage.profile.remove', { id: p.id }).then(after(true)),
+    }), { 'data-focus': `profile.remove=${p.id}`, 'aria-label': `Remove the profile ${p.name}` }));
+    profRows.append(h('div.lr', {}, h('div.t', {}, h('div', {}, p.name), h('span', {}, inUse ? 'In use by the Stage.' : 'Its sign-ins are kept for when you use it.')), acts));
+  }
+  const profNote = h('div.gd', { role: 'status' }, S.stage.profileSaid || '');
+  S.stage.profileSaid = '';
+  const profName = h('input.text-field', { type: 'text', maxlength: 32, placeholder: 'Name, such as Work', spellcheck: 'false', 'data-focus': 'profile.new', 'aria-label': 'Name of the new profile', style: { width: '220px' } });
+  const addProfile = () => {
+    if (!profName.value.trim()) { profNote.textContent = 'Type a name for the profile first.'; return; }
+    native('stage.profile.add', { name: profName.value }).then(after(false));
+  };
+  profName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addProfile(); } });
+  const profAdd = P.profiles.length >= P.max ? h('div.gd', {}, `There can be ${P.max} profiles at most.`)
+    : h('div', { style: { marginTop: '10px', display: 'flex', gap: '8px', alignItems: 'center' } }, profName, small('Add profile', addProfile, { 'data-focus': 'profile.add' }));
+
   const minCols = h('input.text-field', { type: 'number', min: 0, max: 200, value: S.settings['stage.minColumns'], 'data-focus': 'stage.minColumns', 'aria-label': 'Fewest terminal columns beside the Stage', style: { width: '120px' } });
   const minNote = h('div.gd', { role: 'status' });
   minCols.addEventListener('change', async () => {
@@ -160,9 +202,11 @@ function stage() {
       field('When shown', seg('stage.preferredMode', [['docked', 'Docked'], ['floating', 'Floating']], 'How the Stage shows')))),
     group('Room for the terminal', `The Stage docks only while every terminal beside it keeps at least this many columns. Otherwise it floats. 0 turns the rule off. The default is 80.`,
       fields(field('Fewest columns', minCols)), minNote),
-    group('Platforms', `Listed platforms appear in the Stage menu and the palette. Pause and mute from ${APP()} appear only where they have been tested.`, rows),
+    group('Platforms', `Listed platforms appear in the Stage menu and the palette. Each opens the site itself, signed in or not as the site allows. Pause and mute from ${APP()} appear only where they have been tested on a Mac; elsewhere use the site's own controls, and Smart Focus only notifies.`, rows),
+    group('Profiles', `A profile keeps its own sign-ins and site storage, so you can stay signed in to two accounts of one site and move between them from the Stage menu. Profiles are kept on this Mac, apart from each other and from your browser.`,
+      profRows, profAdd, profNote),
     group('Playback', null, switchRow('stage.pauseWhenHidden', 'Pause when the Stage is hidden', 'Off: it keeps playing, with a chip in the top bar to pause it.')),
-    group('Website data', 'Sites in the Stage keep their own sign-ins and storage, apart from your browser and from the terminal.',
+    group('Your browser', `A page opened in your browser plays there, outside ${APP()}: it cannot be paused or muted from here, and Smart Focus cannot quiet it. Sign-ins are never copied between the Stage and your browser, in either direction.`,
       h('div', { style: { marginTop: '10px', display: 'flex', gap: '8px' } },
         S.stage.state.url ? small('Open the Stage page in your browser', () => native('stage.cmd', { cmd: 'browser' })) : null)),
   ];
@@ -284,7 +328,8 @@ function privacy() {
       ['Resumable sessions', 'Which agent ran in which folder, the last title it gave its terminal, and when it stopped.'],
       ['Model choices', 'The models you marked as favourites, and the agent, mode, model and reasoning level you last started sessions with.'],
       ['Project context', 'For each project: your notes and tasks, which agent sessions worked there, and every handoff you approved. From a Unified conversation, also your last few messages and its last reply, with anything that looks like a secret taken out. Only while it is switched on below.'],
-      ['Stage website data', 'Sign-ins and storage of the sites you watch, in the Stage\'s own store.'],
+      ['Stage website data', 'Sign-ins and storage of the sites you watch, in the Stage\'s own stores: one for each profile.'],
+      ['Stage profiles', 'The names you gave them.'],
     ])),
     group(`What ${app} does not keep`, null, kv([
       ['Terminal contents', 'What programs print stays in memory and is gone when the session closes.'],
@@ -302,8 +347,8 @@ function privacy() {
         h('div.lr', {}, h('div.t', {}, h('div', {}, 'Recent projects, resumable sessions and recent model choices'), h('span', {}, 'Clears the Launchpad lists and what the Switch remembers of your last choices. Favourites and open workspaces stay.')),
           small('Forget', () => confirmDialog({ title: 'Forget recent projects?', text: 'The Launchpad and the palette will no longer list recent projects or sessions to resume, and the Switch will forget your last choices. This cannot be undone.', ok: 'Forget',
             run: async () => { const r = await native('history.forget'); if (r && r.switch) S.switch = r.switch; await refreshHistory(); } }))),
-        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs the Stage out of every site and clears their storage.')),
-          small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'The Stage will be signed out of every site, and their storage removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
+        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs every Stage profile out of every site and clears their storage. The profiles themselves stay.')),
+          small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'Every Stage profile will be signed out of every site, and their storage removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
   ];
 }
 

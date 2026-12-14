@@ -99,6 +99,24 @@ Full agent research: [spikes/agent-events/REPORT.md](spikes/agent-events/REPORT.
 | "Playing in Chrome" control (extension + native messaging) | Not attempted; requires installing a Chrome extension | Not verified |
 | Persistent Stage sign-ins (`WKWebsiteDataStore(forIdentifier:)`) | Spike used a non-persistent store | Not verified |
 
+#### The sites of v0.2 (14 Dec 2026)
+
+What is known about each site the Stage lists (D-041), and where it comes from. "Mac" means a
+recorded run on a Mac; everything else is the site's or WebKit's own published statement, or
+not known yet. Nothing here was tried signed in: that needs the owner's own accounts.
+
+| Site | Opens as | Known | To record on the Mac |
+|---|---|---|---|
+| YouTube | The site itself | Watch pages play signed out; pause, mute and suspension hold (Mac, v0.1). Google refuses sign-in in embedded web views and names the browser as the way (Google's own post, 2021) | Shorts: which video the page reports, and whether pause holds when the page moves to the next one |
+| Instagram, Reels | The site itself | Reels page loads signed out; videos did not start (Mac, Phase 0) | Signed in: playback, and whether its own sign-in form works in a web view |
+| TikTok | The site itself | Not known | Signed out: does a clip play, do pause and mute hold |
+| Twitch | The site itself | Not known | Signed out: does the front page's stream play, do pause and mute hold |
+| X | The site itself | Not known. Most of it needs an account | Signed in only |
+| Reddit | The site itself | Not known | Signed out: videos in the feed |
+| Spotify | The site itself (`open.spotify.com`) | Its web player needs the browser's protected-media path. WebKit has an open report that a web view on Mac Catalyst is not given FairPlay through it (bugs.webkit.org 284841); for an AppKit app it is not known | Does a track play at all in the Stage. If not, the record says so and the Stage is not changed to make it |
+| Any site: a window opened by script | Not opened (D-043) | The Stage says so. Whether WebKit counts a script run from the host as a click, which the self-test relies on, is checked in CI | |
+| Any site: two accounts | A profile each (D-042) | `WKWebsiteDataStore(forIdentifier:)` is WebKit's published way (macOS 14). Separation and removal are checked in CI with a local page | With a real site: two accounts signed in at once |
+
 ## Found while building the v0.1 app (13 Dec 2026)
 
 Checked with the app's self-test on the development Mac (TESTING.md, A-2).

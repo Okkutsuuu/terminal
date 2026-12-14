@@ -16,12 +16,17 @@
     // Pictures: what the host holds, what the next drop, choice or paste brings ([{ name, kind }],
     // kind 'picture', 'file' or 'bad'), and the agents that say they take no images.
     pictures: {}, bring: [], noImages: [],
+    // The Stage's profiles, and the one in use.
+    profiles: [{ id: 'main', name: 'Main' }], profile: 'main',
     a11y: { reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false },
     echo: true, nextID: 1, sessions: {}, log: [], acked: {}, sent: {}, settings: { ...C.settings },
     ...JSON.parse(sessionStorage.getItem('okk-host') || '{}'),
   };
   for (const l of H.live) { H.sessions[l.id] = { cols: l.cols, rows: l.rows }; H.nextID = Math.max(H.nextID, l.id + 1); }
   const bytes = (s) => new TextEncoder().encode(s).length;
+  const PROFILE_RULE = 'Use a name of 1 to 32 characters that no other profile has.';
+  const profilesInfo = (error) => ({ profiles: H.profiles.map((p) => ({ ...p })), current: H.profile, max: 6, ...(error ? { error } : {}) });
+  const profileName = (t) => { const c = String(t || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u2060\ufeff\u00ad\u202a-\u202e\u2066-\u2069]/g, '').trim(); return c && [...c].length <= 32 ? c : null; };
 
   /// Output from a session, as the host sends it: text, with its size in bytes.
   H.output = (id, text) => {
@@ -255,7 +260,7 @@
           agentsKnown: [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'grok', name: 'Grok Build' }, { id: 'opencode', name: 'OpenCode' }],
           agentsAll: AGENTS(), switch: H.switch,
           workspaces: H.workspaces, launch: H.launch, agentsDetected: true, persist: true, home: '/Users/you',
-          loginShell: '/bin/zsh', a11y: H.a11y, active: true, fullscreen: false, selfTest: H.selfTest, stage: {}, live: H.live,
+          loginShell: '/bin/zsh', a11y: H.a11y, active: true, fullscreen: false, selfTest: H.selfTest, stage: {}, stageProfiles: profilesInfo(), live: H.live,
         };
       case 'spawn': {
         // A first message is only ever an approved handoff, named by its token. `noFirst`
@@ -387,6 +392,30 @@
         return H.doneNever ? new Promise(() => {}) : { changed, check, compared: true, saved: true };
       }
       case 'stage.cover': return { snapshot: null };
+      // Stage profiles, with the same rules as the app's own store (AppState.swift).
+      case 'stage.profiles': return profilesInfo();
+      case 'stage.profile.add': {
+        const name = profileName(m.name);
+        if (H.profiles.length >= 6) return profilesInfo('There can be 6 profiles at most. Remove one first.');
+        if (!name || H.profiles.some((p) => p.name.toLowerCase() === name.toLowerCase())) return profilesInfo(PROFILE_RULE);
+        H.profiles.push({ id: `0000000${H.profiles.length}-0000-4000-8000-000000000000`.toUpperCase(), name });
+        return profilesInfo();
+      }
+      case 'stage.profile.rename': {
+        const name = profileName(m.name), p = H.profiles.find((x) => x.id === m.id);
+        if (!p || !name || H.profiles.some((x) => x.id !== m.id && x.name.toLowerCase() === name.toLowerCase())) return profilesInfo(PROFILE_RULE);
+        p.name = name;
+        return profilesInfo();
+      }
+      case 'stage.profile.use':
+        if (H.profiles.some((p) => p.id === m.id)) H.profile = m.id;
+        return profilesInfo();
+      case 'stage.profile.clear': H.cleared = (H.cleared || []).concat(m.id); return profilesInfo();
+      case 'stage.profile.remove':
+        if (m.id !== 'main') { H.profiles = H.profiles.filter((p) => p.id !== m.id); if (H.profile === m.id) H.profile = 'main'; }
+        return profilesInfo();
+      case 'stage.cmd': H.stageCmds = (H.stageCmds || []).concat(m.cmd); return null;
+      case 'stage.layout': H.stageLayout = m; return null;
       case 'notifications.authorize': return { granted: false };
       default: return null;
     }

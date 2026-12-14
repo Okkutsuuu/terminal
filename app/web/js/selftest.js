@@ -4,7 +4,7 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run(ctx) {
-  const { S, sessions, command, native, focused, ws, overlays, setSetting, needsYou, startAgent } = ctx;
+  const { S, sessions, command, native, focused, ws, overlays, setSetting, needsYou, startAgent, stageProfiles } = ctx;
   const out = {};
   const check = (name, ok, detail) => { out[name] = detail === undefined ? !!ok : { ok: !!ok, detail }; };
   const until = async (fn, ms = 6000, step = 40) => {
@@ -836,6 +836,74 @@ export async function run(ctx) {
     A.sheet.querySelector('.saved .thumb .x').click();
     check('vision_removing_a_saved_picture_removes_its_file', !!await poll(async () => (await report()).files.length === 0, 3000), await report());
     Object.defineProperty(DataTransfer.prototype, 'types', realTypes);
+  });
+
+  // ---------- the Stage's profiles, and what it says about windows and the browser ----------
+  if (A) await step('stageProfiles', async () => {
+    const took = (r) => { stageProfiles(r); return r || {}; };
+    // A mark in the page's own storage: it lives in the website data store of the profile in use.
+    const mark = async (set) => (await native('test.stageMark', set === undefined ? {} : { set })) || {};
+    // A plain page of the run's own. Asked of the page itself, since the Stage's web view is
+    // another one after every change of profile.
+    const page = async () => {
+      await native('test.stagePage');
+      for (let i = 0; i < 50; i++) { if ((await mark()).host === 'neutral.okkutsu.invalid') return true; await sleep(200); }
+      return false;
+    };
+    if (!S.stage.visible) command('stage.toggle');
+    await until(() => S.stage.live && S.stage.live.mode !== 'hidden', 3000);
+    const first = took(await native('stage.profiles'));
+    check('profiles_start_with_main_in_use', first.profiles && first.profiles.length === 1 && first.profiles[0].id === 'main' && first.current === 'main', first);
+    check('profile_page_loaded', await page());
+    check('profile_main_keeps_a_mark', (await mark('main-mark')).mark === 'main-mark');
+
+    let r = took(await native('stage.profile.add', { name: '  Second ' }));
+    const second = (r.profiles || [])[1] || {};
+    check('profile_added_under_the_name_typed', (r.profiles || []).length === 2 && second.name === 'Second' && !r.error, r);
+    check('profile_with_a_taken_name_is_refused', !!(await native('stage.profile.add', { name: 'second' })).error);
+    // The run's profile always has the same store: emptied first, in case an earlier run left it.
+    check('profile_can_be_signed_out', ((await native('stage.profile.clear', { id: second.id })) || {}).current === 'main');
+    r = took(await native('stage.profile.use', { id: second.id }));
+    check('profile_in_use_changes', r.current === second.id, r);
+    check('profile_page_loaded_in_the_other_profile', await page());
+    const fresh = await mark();
+    check('profile_has_storage_of_its_own', fresh.mark === null, fresh);
+    check('profile_second_keeps_a_mark', (await mark('second-mark')).mark === 'second-mark');
+    if (S.stage.live && S.stage.live.mode === 'docked') {
+      check('profile_in_use_is_shown_in_the_stage', await until(() => (document.querySelector('.stage .head .who') || {}).textContent === 'Second', 2000));
+    }
+    took(await native('stage.profile.use', { id: 'main' }));
+    await page();
+    check('profile_main_still_has_its_mark', (await mark()).mark === 'main-mark', await mark());
+    took(await native('stage.profile.use', { id: second.id }));
+    await page();
+    check('profile_second_still_has_its_mark', (await mark()).mark === 'second-mark', await mark());
+
+    // A page's button asks for a window of its own: none is opened, and the Stage says so.
+    const asked = await native('test.stageWindow');
+    check('page_window_is_not_opened', asked && asked.opened === false, asked);
+    check('refused_window_is_said', await until(() => S.stage.state.windowRefused, 3000), S.stage.state);
+    if (S.stage.live && S.stage.live.mode === 'docked') {
+      check('refused_window_note_shown', await until(() => /opens none/.test((document.querySelector('.stage .tell') || {}).textContent || ''), 2000));
+      await snap('stage-note');
+    }
+    // "Open in your browser": a self-test run opens nothing, but the page counts as opened there.
+    await native('stage.cmd', { cmd: 'browser' });
+    check('page_opened_in_browser_is_said_to_be_outside', await until(() => S.stage.state.outside, 3000), S.stage.state);
+    await native('stage.cmd', { cmd: 'dismiss' });
+    check('stage_notes_can_be_closed', await until(() => !S.stage.state.outside && !S.stage.state.windowRefused, 3000), S.stage.state);
+
+    // Removing the profile in use: back to the main one, and its store leaves the Mac.
+    const before = await native('test.stageStores');
+    check('profile_store_is_one_of_webkits', before && before.stores.includes(second.id), before);
+    r = took(await native('stage.profile.remove', { id: second.id }));
+    check('removing_the_profile_in_use_goes_back_to_main', (r.profiles || []).length === 1 && r.current === 'main', r);
+    check('removed_profile_store_is_removed', r.storeRemoved === true, r);
+    const after = await native('test.stageStores');
+    check('removed_profile_store_is_gone', after && !after.stores.includes(second.id) && after.stale.length === 0, after);
+    await page();
+    check('main_profile_untouched_by_the_removal', (await mark()).mark === 'main-mark', await mark());
+    check('main_profile_cannot_be_removed', (took(await native('stage.profile.remove', { id: 'main' })).profiles || []).length === 1);
   });
 
   // ---------- agents (optional): their own status reports reach the tab ----------

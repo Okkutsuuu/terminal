@@ -19,15 +19,23 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     private(set) var suspended = false
     /// Set when a sign-in page refuses to work inside an embedded view.
     private(set) var signinBlocked = false
+    /// Set when the page asked for a window of its own after a click: often a sign-in window.
+    /// The Stage opens none, and says so instead of leaving a button that seems to do nothing.
+    private(set) var windowRefused = false
+    /// The page the person last opened in their own browser. While the Stage still shows it,
+    /// the interface says that what plays there is outside Okkutsu.
+    private(set) var openedOutside: URL?
     private(set) var blockedNavigations: [String] = []
     private var lastPlatformURL: URL?
     private var lastCrash: TimeInterval = -100
     var onChange: (() -> Void)?
 
-    init(config: Config, persistent: Bool) {
+    /// `store` is the website data store of the profile in use. A web view keeps the store it
+    /// was made with, so another profile means another controller.
+    init(config: Config, store: WKWebsiteDataStore) {
         self.config = config
         let wc = WKWebViewConfiguration()
-        wc.websiteDataStore = persistent ? WKWebsiteDataStore(forIdentifier: Self.storeID) : .nonPersistent()
+        wc.websiteDataStore = store
         wc.mediaTypesRequiringUserActionForPlayback = []
         wc.preferences.isElementFullscreenEnabled = true
         wc.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -89,11 +97,27 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     })();
     """
 
+    /// Lets go of the web view for good: nothing of it keeps loading or playing, nothing of it
+    /// reaches this controller again, and its data store has no user left.
+    func close() {
+        onChange = nil
+        webView.stopLoading()
+        webView.pauseAllMediaPlayback(completionHandler: nil)
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        let ucc = webView.configuration.userContentController
+        ucc.removeScriptMessageHandler(forName: "stage", contentWorld: Self.world)
+        ucc.removeAllUserScripts()
+        webView.removeFromSuperview()
+        webView.loadHTMLString("", baseURL: nil)
+    }
+
     // MARK: Loading
 
     func load(_ url: URL, holdPlayback: Bool = false) {
         guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
         signinBlocked = false
+        windowRefused = false
         suspended = false
         webView.load(URLRequest(url: url))
         if holdPlayback {
@@ -131,6 +155,8 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
             "loading": loading,
             "shape": shape,
             "signinBlocked": signinBlocked,
+            "windowRefused": windowRefused,
+            "outside": openedOutside != nil && openedOutside == webView.url,
             "canPause": config.tested(p, "pause"),
             "canMute": config.tested(p, "mute"),
         ]
@@ -173,6 +199,24 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
 
     func pageWorld(_ js: String) async -> Any? {
         try? await webView.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
+    }
+
+    /// The page now showing, to open in the person's own browser. The Stage's copy stops
+    /// playing so the two do not play over each other; what plays in the browser is the
+    /// browser's, and Okkutsu neither sees nor controls it.
+    func openOutside() -> URL? {
+        guard let u = webView.url, ["https", "http"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+        openedOutside = u
+        if !suspended { webView.pauseAllMediaPlayback(completionHandler: nil) }
+        onChange?()
+        return u
+    }
+
+    /// The person read a note in the Stage and closed it.
+    func dismissNotes() {
+        windowRefused = false
+        openedOutside = nil
+        onChange?()
     }
 
     /// Back to the platform's own page, signed out, after a refused sign-in.
@@ -226,13 +270,26 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
         return p.contains("/signin/rejected") || p.contains("deniedsigninrejected")
     }
 
-    /// Links that ask for a new window open in the Stage itself. No new web views are created.
+    /// Links that ask for a new window open in the Stage itself. No new web views are created:
+    /// a window a page opens by script (a "Continue with…" sign-in, for one) is not opened, and
+    /// the interface says so, with the way out: the site's own sign-in form, or the browser.
     func webView(_ webView: WKWebView, createWebViewWith wc: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         if action.navigationType == .linkActivated, let url = action.request.url, ["https", "http"].contains(url.scheme ?? "") {
             webView.load(URLRequest(url: url))
+        } else if !windowRefused {
+            windowRefused = true
+            onChange?()
         }
         return nil
+    }
+
+    /// Another page: the notes about the last one no longer apply.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard windowRefused || (openedOutside != nil && openedOutside != webView.url) else { return }
+        windowRefused = false
+        if openedOutside != webView.url { openedOutside = nil }
+        onChange?()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; onChange?() }
@@ -271,7 +328,9 @@ final class StageHost {
     /// Where the docked media is, in the window's content view, while it is on screen.
     var dockedFrame: CGRect? { mode == .docked && shadow.superview != nil && !shadow.isHidden ? shadow.frame : nil }
     private(set) var mode = Mode.hidden
-    private var covered = false
+    /// True while a panel or menu is open over the workspace. Carried over when another
+    /// profile's web view takes this one's place, so it does not appear above that panel.
+    var covered = false
     let panel: FloatingStagePanel
 
     init(controller: StageController, window: NSWindow, panel: FloatingStagePanel) {

@@ -24,9 +24,12 @@ const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'te
 export function settingsDefaults() {
   const src = fs.readFileSync(path.join(app, 'Sources/OkkutsuCore/Settings.swift'), 'utf8');
   const out = {};
+  // A default written as a name (`stagePlatforms`) is a list declared above the schema.
+  const named = (name) => JSON.parse(src.match(new RegExp(`static let ${name} = (\\[.*\\])`))[1]);
   for (const m of src.matchAll(/^\s*"([\w.]+)": \((.+), \.\w+/gm)) {
     const raw = m[2].trim();
-    out[m[1]] = raw === '[String: String]()' ? {} : JSON.parse(raw);
+    if (raw === '[String: String]()') out[m[1]] = {};
+    else out[m[1]] = /^[A-Za-z_]\w*$/.test(raw) && !['true', 'false'].includes(raw) ? named(raw) : JSON.parse(raw);
   }
   return out;
 }

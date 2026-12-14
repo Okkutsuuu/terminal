@@ -8,6 +8,9 @@ import OkkutsuCore
 @MainActor
 final class SelfTest {
     static let neutralHost = "neutral.okkutsu.invalid"
+    /// The website data store of the profile a self-test run adds: always this one, never one
+    /// of the person's, so at most one store of the tests' own can ever be left on a Mac.
+    static let profileStore = UUID(uuidString: "6F6B6B75-7473-7500-5354-455354000001")!
     /// Records interface errors, including ones that stop the page from loading at all.
     static let errorScript = """
     window.addEventListener('error', (e) => { try { webkit.messageHandlers.okkutsu.postMessage({ type: 'test.error', message: String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0) }); } catch (x) {} });
@@ -143,6 +146,42 @@ final class SelfTest {
             }
         case "test.sites":
             Task { reply(await self.sites(), nil) }
+        case "test.stagePage":
+            // A plain page of the run's own in the Stage, on the neutral host: somewhere to keep
+            // a mark in a profile's website data without any website.
+            let s = app.ensureStage()
+            s.webView.loadHTMLString("<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>",
+                                     baseURL: URL(string: "https://\(Self.neutralHost)/"))
+            reply(nil, nil)
+        case "test.stageMark":
+            // Reads, and with `set` first writes, a mark in the page's own storage. It lives in
+            // the website data store of the profile in use.
+            Task {
+                guard let s = self.app.stageController else { reply(["error": "no Stage"], nil); return }
+                let js = """
+                try {
+                  if (typeof mark === 'string') localStorage.setItem('okk-mark', mark);
+                  return { host: location.hostname, mark: localStorage.getItem('okk-mark') };
+                } catch (e) { return { error: String(e) }; }
+                """
+                let r = try? await s.webView.callAsyncJavaScript(js, arguments: ["mark": b["set"] as? String ?? NSNull()], in: nil, contentWorld: .page)
+                reply(r ?? NSNull(), nil)
+            }
+        case "test.stageWindow":
+            // As a page's button does when it opens a window of its own (a "Continue with…"
+            // sign-in). The Stage opens none; the check is that it says so.
+            Task {
+                guard let s = self.app.stageController else { reply(["error": "no Stage"], nil); return }
+                let r = await s.pageWorld("const w = window.open('https://\(Self.neutralHost)/sign-in', '_blank', 'width=480,height=640'); return { opened: !!w };")
+                reply(r ?? NSNull(), nil)
+            }
+        case "test.stageStores":
+            // The website data stores WebKit holds for this app by name, and the removed
+            // profiles' stores still to be taken away.
+            let stale = app.appState.staleStores
+            WKWebsiteDataStore.fetchAllDataStoreIdentifiers { ids in
+                reply(["stores": ids.map(\.uuidString), "stale": stale], nil)
+            }
         case "test.git":
             reply(Self.makeRepository(dir.appendingPathComponent("repo")), nil)
         case "test.fakeNext":
@@ -321,31 +360,56 @@ final class SelfTest {
         return true
     }
 
-    /// Optional (--test-sites): does pause, mute and suspension work on a real YouTube watch page?
-    /// Records what happens; it never signs in or clicks anything on the page.
+    /// Optional (--test-sites): what pause, mute and suspension do on real pages that play
+    /// without signing in. It records what happens; it never signs in or clicks anything on a
+    /// page, and everything is loaded muted. The flags in config/platforms.json are set by hand
+    /// from these records, never by this run. YouTube's record stays at the top, where earlier
+    /// runs put it; the other sites are under "more".
     private func sites() async -> [String: Any] {
         guard app.options.testSites else { return ["skipped": true] }
+        var r = await site("youtube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", host: "youtube.com")
+        var more: [String: Any] = [:]
+        for (id, url, host) in [("youtube-shorts", "https://www.youtube.com/shorts/", "youtube.com"),
+                                ("tiktok", "https://www.tiktok.com/explore", "tiktok.com"),
+                                ("twitch", "https://www.twitch.tv/", "twitch.tv")] {
+            more[id] = await site(id, url, host: host)
+        }
+        r["more"] = more
+        return r
+    }
+
+    private func site(_ id: String, _ address: String, host: String) async -> [String: Any] {
         let s = app.ensureStage()
         s.testPlatform = nil
         func wait(_ sec: Double) async { try? await Task.sleep(nanoseconds: UInt64(sec * 1e9)) }
         func limit(_ op: @escaping @MainActor () async -> Any?) async -> Any { await Self.within(8, op) ?? NSNull() }
-        let probe = "const v = [...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]; return v ? {paused: v.paused, t: Math.round(v.currentTime*10)/10, muted: v.muted, w: v.videoWidth} : null"
+        let probe = "const v = [...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]; return v ? {paused: v.paused, t: Math.round(v.currentTime*10)/10, muted: v.muted, w: v.videoWidth, h: v.videoHeight} : null"
         var r: [String: Any] = [:]
         // Loaded held and muted, so the check never makes a sound on the Mac it runs on.
-        s.load(URL(string: "https://www.youtube.com/watch?v=aqz-KE-bpKQ")!, holdPlayback: true)
+        s.load(URL(string: address)!, holdPlayback: true)
         // The page's player can take a while on a slow network: wait for its video, up to 30 s.
         let loadStart = Date()
+        var found = false
         while Date().timeIntervalSince(loadStart) < 30 {
             // Asked of the document itself: the web view's URL changes before the old page goes.
-            let ready = await limit { await s.isolated("return location.hostname.endsWith('youtube.com') && !!document.querySelector('video')") }
-            if ready as? Bool == true { break }
+            let ready = await limit { await s.isolated("return location.hostname.endsWith('\(host)') && !!document.querySelector('video')") }
+            if ready as? Bool == true { found = true; break }
             await wait(1)
         }
         r["seconds_to_video"] = Int(Date().timeIntervalSince(loadStart))
+        r["video_found"] = found
+        r["url"] = s.currentURL?.absoluteString ?? ""
+        r["platform"] = s.state["platform"] ?? ""
+        guard found else {
+            // No video without signing in, or the site did not load here: that is the record.
+            _ = await limit { await self.snapshot("site-\(id)") }
+            return r
+        }
         await wait(2)
         _ = await limit { await s.mute(true); return true }
         _ = await limit { await s.play(); return true }; await wait(4)
         r["title"] = s.state["title"] ?? ""
+        r["shape"] = s.state["shape"] ?? ""
         r["after_load"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
         // Mute: the element's own muted flag, set from Okkutsu's isolated world, holds while playing.
         _ = await limit { await s.mute(true); return true }; await wait(2)
@@ -360,7 +424,7 @@ final class SelfTest {
         r["while_suspended"] = ["state": await limit { await s.playbackState() }, "t0": q1, "t1_5s": q2]
         _ = await limit { await s.suspend(false); return true }; await wait(2)
         r["after_release"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
-        _ = await limit { await self.snapshot("site-youtube") }
+        _ = await limit { await self.snapshot("site-\(id)") }
         _ = await limit { await s.pause(); return true }; await wait(0.5)
         _ = await limit { await s.mute(false); return true }; await wait(0.5)
         r["unmute_while_paused"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]

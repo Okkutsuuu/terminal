@@ -1,4 +1,5 @@
 import Foundation
+import OkkutsuCore
 
 /// Bundled configuration: branding, Stage platforms and the command table. Read once, from the
 /// app bundle, and handed to the interface as-is.
@@ -26,13 +27,8 @@ struct Config {
 
     func platform(id: String) -> [String: Any]? { platforms.first { $0["id"] as? String == id } }
 
-    /// The platform a page belongs to, by host.
-    func platform(for url: URL?) -> [String: Any]? {
-        guard let host = url?.host?.lowercased() else { return nil }
-        return platforms.first { p in
-            (p["hosts"] as? [String] ?? []).contains { host == $0 || host.hasSuffix("." + $0) }
-        }
-    }
+    /// The platform a page belongs to (`Platforms.match`).
+    func platform(for url: URL?) -> [String: Any]? { Platforms.match(platforms, url: url) }
 
     /// What has been verified for a platform: "playback", "pause", "mute".
     func tested(_ platform: [String: Any]?, _ what: String) -> Bool {

@@ -20,7 +20,8 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 
 **v0.2 Unification** (ROADMAP.md). Read PROVIDERS.md and D-027 to D-031 before touching agents,
 CONTINUITY.md and D-032 to D-037 before touching project context, git reading or handoffs,
-D-038 to D-040 and SECURITY.md ("Pictures") before touching pictures.
+D-038 to D-040 and SECURITY.md ("Pictures") before touching pictures, D-041 to D-043 before
+touching the Stage's sites, profiles or windows.
 
 | Part | State |
 |---|---|
@@ -29,8 +30,8 @@ D-038 to D-040 and SECURITY.md ("Pictures") before touching pictures.
 | Unified conversations in the host (`UnifiedHost`) and the bridge messages | Done, in CI |
 | The Switch (`web/js/switch.js`, `switchmodel.js`) and the conversation view (`web/js/unified.js`, `markdown.js`) | Written and wired in. Unit tests and the browser harness pass (69 checks); the self-test drives both with the stand-in agent. See the CI run of the latest commit for the macOS result |
 | Continuity (project context, reading git, handoff with consent, the switching transaction; CONTINUITY.md) | Built and passing in CI, then reviewed for security on its own and repaired (D-033, D-034, D-035 amended; D-037). See the CI run of the latest commit for the macOS result of the repairs. Not yet run with real agents on the development Mac |
-| Vision (pictures: paste, drop, choose, previews, looking, removing; image blocks in a conversation, a private file and its path in a terminal; D-038 to D-040) | Built. Interface: unit tests and the browser harness pass (155 checks, with the picture helper's own function run in Chromium). Host: `Pictures`, `PictureFolder`, `ImageWorker`, `ImageHost`, XCTest cases and a `vision` step in the self-test; see the CI run of the latest commit for the macOS result. Its own security review is still to do. Not yet tried with a real screenshot, Finder or real agents on the development Mac |
-| Stage improvements | Not started |
+| Vision (pictures: paste, drop, choose, previews, looking, removing; image blocks in a conversation, a private file and its path in a terminal; D-038 to D-040) | Built, reviewed for security on its own (no critical finding; one high, three medium and eight low, all repaired) and passing in CI on macOS: 181 XCTest cases, self-test 184 of 184. The picture helper gives back only pixels and the host writes every file. Not yet tried with a real screenshot, Finder or real agents on the development Mac |
+| Stage (nine sites with honest "tested" flags, profiles for more than one account, no windows, a page in the browser said to be outside; D-041 to D-043) | Built. Interface: unit tests and the browser harness pass (178 checks). Host: `Platforms`, profiles in `AppStateStore`, XCTest cases, a `stageProfiles` step in the self-test; see the CI run of the latest commit for the macOS result. Only YouTube's watch page is marked tested. Every other site, and signing in anywhere, is still to try on the development Mac (TESTING.md, P-4) |
 | Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Not started |
 
 ## How to resume

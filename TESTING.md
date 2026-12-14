@@ -49,8 +49,18 @@ it also floods a shell with `yes` for three seconds (the backlog stays bounded, 
 gets the prompt back, host memory stays flat), pastes text that contains an end-of-paste marker into
 `cat -v` (one paste arrives), and asks for the microphone from a Stage page (refused). It types
 only into shells it opened and never runs an agent. Optional: `--test-sites` loads one YouTube video,
-muted, and records pause, mute and suspension (needs a normal network); `--test-agents` starts
-the detected agents and records their status reports.
+muted, and records pause, mute and suspension (needs a normal network); since v0.2 it then does
+the same for YouTube Shorts and for TikTok's and Twitch's own pages, and for each records first
+whether a video was there at all without signing in. It never signs in and never clicks on a
+page. Its records are what a platform's "tested" flags are set from, by hand (D-041).
+`--test-agents` starts the detected agents and records their status reports.
+
+Since v0.2 the run also goes through the Stage's profiles (D-042) with a plain local page: a
+mark stored in one profile is not there in another, each profile still has its own mark after
+changing back and forth, removing the profile in use goes back to Main and takes its store out
+of WebKit's list, and Main is untouched. And a window a page asks for is not opened, with the
+Stage saying so (D-043). Main is kept in memory for the run and the extra profile is made under
+an identifier of the tests' own, so the person's own Stage sign-ins are never touched.
 
 **The interface's process ending (D-022).** A second run ends WebKit's process for the interface
 on purpose, then checks that both shells are still the same processes, the layout, grid and focus
@@ -90,7 +100,8 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `interface.not_checked` | What this run could not check and why (a window under 1180 points has no orbit) | empty at 1440 by 900 |
 | `interface_before_crash`, `interface` | With `--test-crash`: the checks before and after the interface's process ended | all ok |
 | `interface.stage_page_*` | From the Stage page's own world: no bridge, no controls, no app files | ok |
-| `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action | as described |
+| `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action, for YouTube; under `more`, the same for YouTube Shorts, TikTok and Twitch, each with `video_found` | as described |
+| `interface.profile_*`, `refused_window_*` | Since v0.2: the Stage's profiles keep separate storage and a removed one's store is gone; a window a page asks for is not opened and is said | ok |
 
 **Results, development Mac, 13 Dec 2026.** Every check passed in the last six runs (58, 58, 61,
 61, 64 and 64 checks, as checks were added), with no interface errors and no rejected messages.
@@ -229,7 +240,15 @@ Do these by hand; the spike never enters credentials.
    lets you answer it.
 3. Instagram signed out and signed in: does a reel start playing, with sound, and does
    `requestMediaPlaybackState` report it.
-4. Browser fallback: "Open in browser" opens the same URL in your default browser.
+4. Browser fallback: "Open in your browser" opens the same URL in your default browser, the
+   Stage's copy pauses, and the Stage says the page is also open there, outside Okkutsu.
+5. Since v0.2, with your own accounts, for each of Instagram, TikTok, Twitch, X, Reddit and
+   Spotify: does the site's own sign-in form work in the Stage; does it stay signed in after
+   quitting and opening Okkutsu again; does anything play. For Spotify: does a track play at
+   all (FEASIBILITY.md). Then add a second profile in Settings, Stage, sign a second account
+   in to one site there, and change between the two from the Stage menu.
+6. A "Continue with…" button on any of them: the Stage should say that the page asked for a
+   window, and offer the browser.
 
 ## P-5 Agent event capture
 

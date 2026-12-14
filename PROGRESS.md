@@ -16,19 +16,19 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 | Terminal | Verified: login shell, typing, output, resize, find, splits, close confirmation; echo p95 2 to 4 ms, 18.5 to 19.6 MB/s. Since v0.1.1: flow control, sessions survive a crash of the interface, last output kept, a paste cannot end itself |
 | Workspaces | Verified: Launchpad, opening a workspace, tabs, palette, closing the last workspace, restore across two launches (D-014). Built, not checked automatically: `⌘1`–`⌘9` |
 | Presence and Smart Focus | Verified with OSC 7501 from the test's own shell: notice, announcement, media quieted and released. Real agents verified in Phase 0 |
-| Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world, microphone refused. YouTube pause, mute, suspension verified signed out. Not verified: signed-in YouTube, Instagram, floating over full-screen apps |
+| Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world, microphone refused. YouTube pause, mute, suspension verified signed out. Since v0.2: nine sites listed, profiles for more than one account, no windows opened, a page in the browser said to be outside (D-041 to D-043). Not verified: every site but YouTube, signing in anywhere, floating over full-screen apps |
 | Settings | Verified: all eight sections open and the dark appearance applies. Built, not checked automatically: shortcut rebinding, privacy actions |
 | Agents | Claude Code, Codex, Grok Build and OpenCode are recognised when installed. Grok Build was added in v0.1.1 |
-| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), and Vision (pictures by paste, drop or file panel; D-038 to D-040). Verified in CI on macOS with a stand-in agent, except Vision, whose first macOS run is the CI run of the latest commit. Not yet verified with real agents on the development Mac |
+| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), Vision (pictures by paste, drop or file panel; D-038 to D-040), and the Stage's sites and profiles (D-041 to D-043). Verified in CI on macOS with a stand-in agent, except the Stage work, whose first macOS run is the CI run of the latest commit. Continuity and Vision each had a security review of their own, repaired. Not yet verified with real agents on the development Mac |
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image, from the lock file. Ad-hoc signed; not notarized |
 
 ## Next
 
-1. v0.2 Unification, what is left, in this order: Vision's macOS result and its own security
-   review; Stage improvements; the documents for v0.2 (ARCHITECTURE.md, TESTING.md,
-   CHANGELOG.md, RELEASE-READINESS.md); the acceptance run on a real Mac with Grok Build and
-   Claude Code.
+1. v0.2 Unification, what is left, in this order: the Stage work's macOS result; the documents
+   for v0.2 (ARCHITECTURE.md, TESTING.md, CHANGELOG.md, RELEASE-READINESS.md); the acceptance
+   run on a real Mac with Grok Build and Claude Code, which is also where the sites are tried
+   (`--test-sites`) and their "tested" flags set from the records.
 2. Then v0.2.1 Orbital Motion and v0.3 Orchestration.
 3. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
@@ -53,5 +53,10 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 - A picture someone gave Okkutsu is opened only by `ImageWorker` (D-038). Do not decode one
   with `NSImage` or ImageIO in the host, or in the interface's page, however convenient. The
   self-test draws its own picture; that is making one, not opening one.
+- A Stage platform's "tested" flags are set by hand from a recorded run on a Mac, and a test
+  fails until the record is added beside the flag (D-041). Do not turn one on because WebKit's
+  pause "should" work there.
+- Another Stage profile is another web view (D-042). Anything that holds on to the Stage's web
+  view across a change of profile keeps the old store in use and stops it being removed.
 - Vision says "received" only from `UnifiedSession`'s own sign that the agent took the turn,
   and never says "attached" for a terminal (D-039). Keep new wording inside those two rules.

@@ -1,6 +1,6 @@
 // The command palette: commands, sessions and projects, grouped as Sessions, Stage and
 // Workspace, each with its shortcut. It is what lets the bar stay short.
-import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, focused, ws, center, shortPath, resume } from './main.js';
+import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, focused, ws, center, shortPath, resume, useProfile } from './main.js';
 import { h, frag } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
 import { capKeys } from './keys.js';
@@ -85,6 +85,8 @@ function items() {
     const p = S.platforms.find((x) => x.id === id);
     if (p) add('Stage', { title: `Watch ${p.name} in the Stage`, keywords: 'stage platform video', lead: ico('stage'), run: () => command('stage.platform', { id: p.id }) });
   }
+  const prof = S.stage.profiles;
+  if (prof.profiles.length > 1) for (const p of prof.profiles) if (p.id !== prof.current) add('Stage', { title: `Use the Stage profile ${p.name}`, keywords: 'stage profile account sign in', lead: ico('person'), run: () => useProfile(p.id) });
   if (S.workspaces.length > 1) S.workspaces.forEach((w, i) => { if (i !== S.current || !inWs) add('Workspace', { title: `Switch to ${w.name}`, detail: shortPath(w.root), keywords: 'workspace project', lead: ico('folder'), run: () => command('workspace.switch', { index: i }) }); });
   const canResume = new Set(S.agents.filter((a) => a.canResume).map((a) => a.id));
   for (const r of S.resumables) if (canResume.has(r.agent)) add('Workspace', { title: `Resume ${r.name} in ${r.project}`, detail: r.title || '', keywords: 'resume continue agent', lead: presence('idle'), run: () => resume(r) });

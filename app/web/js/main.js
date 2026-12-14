@@ -26,7 +26,7 @@ export const S = {
   home: '', a11y: {}, active: true, fullscreen: false, selfTest: false,
   screen: 'launchpad',
   workspaces: [], current: -1,
-  stage: { visible: false, state: {}, live: null, dragWidth: null, covered: null, lastSent: '' },
+  stage: { visible: false, state: {}, live: null, dragWidth: null, covered: null, lastSent: '', profiles: { profiles: [], current: 'main', max: 6 } },
   dark: false, find: null,
 };
 export const sessions = new Map();
@@ -1086,6 +1086,22 @@ export function loadPlatform(id) {
   save();
 }
 
+/// The host's list of Stage profiles, taken from its answer to any profile message. Another
+/// profile is another web view: a still picture of the old one is not shown in its place.
+export function stageProfiles(r) {
+  if (!r || !Array.isArray(r.profiles)) return r;
+  const before = S.stage.profiles.current;
+  S.stage.profiles = { profiles: r.profiles, current: r.current, max: r.max || 6 };
+  if (before !== r.current) S.stage.covered = null;
+  if (S.screen === 'workspace') render();
+  return r;
+}
+
+export async function useProfile(id) {
+  if (id === S.stage.profiles.current) return;
+  stageProfiles(await native('stage.profile.use', { id }));
+}
+
 export function openLink() {
   promptDialog({
     title: 'Open a link in the Stage', text: `Paste the address of a page to watch. It plays inside ${S.branding.appName || 'Okkutsu'}, apart from the terminal.`,
@@ -1415,6 +1431,7 @@ document.addEventListener('keydown', (e) => {
     active: b.active, fullscreen: b.fullscreen, selfTest: b.selfTest, persist: b.persist, agentsChecked: b.agentsDetected,
   });
   S.stage.state = b.stage || {};
+  if (b.stageProfiles && Array.isArray(b.stageProfiles.profiles)) S.stage.profiles = { profiles: b.stageProfiles.profiles, current: b.stageProfiles.current, max: b.stageProfiles.max || 6 };
   applyAppearance();
   // The terminal font is measured once it is loaded, so the grid is right the first time.
   await Promise.all(['400 14px "JetBrains Mono"', '700 14px "JetBrains Mono"', '400 14px Geist', '500 14px Geist'].map((f) => document.fonts.load(f).catch(() => null)));
@@ -1423,5 +1440,5 @@ document.addEventListener('keydown', (e) => {
   if (b.launch === 'restore' && (b.workspaces || live.length)) restored = await restore(b.workspaces, live);
   if (!restored && b.launch === 'fresh') { await openWorkspace(S.home, { project: false }); restored = true; }
   if (!restored) { S.screen = 'launchpad'; renderNow(); }
-  if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou, startAgent }));
+  if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou, startAgent, stageProfiles }));
 })();

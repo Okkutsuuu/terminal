@@ -18,7 +18,8 @@ Okkutsu.app (one process, Swift)
 │                  hang-up; a SignalScanner, a PresenceMachine and a ReplayBuffer in each read
 │                  path; reading paced by what the interface has drawn
 ├── Interface      WKWebView on okkutsu://app/ (bundled HTML, CSS, ES modules, xterm.js), strict CSP
-├── Stage          StageController: WKWebView for remote sites, its own persistent data store,
+├── Stage          StageController: WKWebView for remote sites, the persistent data store of the
+│   │              Stage profile in use (D-042; another profile is another controller),
 │   │              control script in the isolated world "okkutsu-stage"
 │   ├── StageHost  places the web view docked in the window, or in the float panel
 │   └── Float      NSPanel (.floating) with its own bar; drag, resize, snap to corners
