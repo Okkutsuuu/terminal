@@ -1433,10 +1433,22 @@ try {
     render();
     await new Promise((r) => setTimeout(r, 40));
     const b = parseFloat(document.querySelector('.tab .spin').style.animationDelay);
-    window.okk.presence(5, { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false });
     const d = ((a - b) % 2200 + 2200) % 2200;   // how much further on the second drawing starts
     return a <= 0 && b <= 0 && d > 250 && d < 500;
   }));
+  // The arc is a layer of its own that only turns: an element of the page, over the ring, the
+  // ring's size, with nothing inside it moving. That is what lets the compositor turn it.
+  const arc = await page.evaluate(() => {
+    const g = document.querySelector('.tab .presence.work'), spin = g && g.querySelector(':scope > .spin'), ring = g && g.querySelector(':scope > svg');
+    if (!spin || !ring) return null;
+    const cs = getComputedStyle(spin), a = spin.getBoundingClientRect(), b = g.getBoundingClientRect();
+    const inner = [...spin.querySelectorAll('*')].filter((el) => getComputedStyle(el).animationName !== 'none').length;
+    return { tag: spin.tagName, will: cs.willChange, name: cs.animationName, box: [Math.round(b.width), Math.round(b.height)], inner,
+      over: Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) < 0.6 && Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) < 0.6 };
+  });
+  check('the working arc turns as a layer of its own, over its ring', arc && arc.tag === 'SPAN' && arc.will === 'transform' && arc.name === 'zg-spin' && arc.box.join() === '16,16' && arc.inner === 0 && arc.over, arc);
+  await shot(page, 'working-arc');
+  await page.evaluate(() => window.okk.presence(5, { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false }));
   await page.waitForTimeout(450);
   // Light to dark: the window's own colours cross over, for a moment only.
   await page.evaluate(async () => { const { setSetting } = await import('/js/main.js'); await setSetting('appearance.interface', 'dark'); });

@@ -42,10 +42,10 @@ before touching the Stage's sites, profiles, windows or what it says about a pag
 
 | Part | State |
 |---|---|
-| The orbit that answers, what arrives and leaves, layout that eases, appearance, Low Power Mode | Written. 76 interface tests and 234 browser checks pass. Reviewed independently and repaired |
-| Its checks and measurements in the self-test (`motion_launchpad`, `motion_workspace`, `test.load`) | Written, and tried in Chromium against stand-in answers. Not yet run in the app |
-| Swift and C for it (`StageHost.set(ease:)`, Low Power Mode, `okk_proc_cpu_ms`) | Written without a compiler. CI compiles it first |
-| Build, self-test and measurements on the development Mac; the disk image | Not yet. The version stays as it is until then |
+| The orbit that answers, what arrives and leaves, layout that eases, appearance, Low Power Mode | Done. 76 interface tests and 235 browser checks pass. Reviewed independently and repaired |
+| Build server (commit `5fb0aed`) | Compiles; 207 Swift tests, self-test 233 of 233, crash run 17 of 17 |
+| Development Mac (commit `5fb0aed`) | Builds with no warnings, disk image made, 207 Swift tests, self-test 242 of 242 with the window in front, crash run 17 of 17. Measurements in RELEASE-READINESS.md: the orbit left alone costs what it did, keys are as fast while the layout eases |
+| The working arc's cost (16 % of a core while an agent works, found by that round) | Repaired: the arc is a layer of its own. **Next: measure it again on the development Mac, then the version number and the disk image** |
 
 ## How to resume
 

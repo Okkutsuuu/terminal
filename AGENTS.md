@@ -8,7 +8,8 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
 Smart Focus. Version in the tree: v0.1.1 (v0.1 Foundation, audited and stabilized). v0.2
 Unification is built on the working branch and keeps that number until its acceptance run on a
-real Mac; v0.2.1 Orbital Motion is built on top of it and waits for its measurements there. The app is in `app/`. Work follows ROADMAP.md. Read
+real Mac; v0.2.1 Orbital Motion is built on top of it and measured there; v0.3 Orchestration
+is designed and being built. The app is in `app/`. Work follows ROADMAP.md. Read
 [CURRENT_STATE.md](CURRENT_STATE.md) for where things stand right now.
 
 ## Documents
@@ -31,6 +32,7 @@ real Mac; v0.2.1 Orbital Motion is built on top of it and waits for its measurem
 | [TOOLING.md](TOOLING.md) | Tools and versions the build, tests and CI use | A tool or version changes |
 | [PROVIDERS.md](PROVIDERS.md) | Each agent: modes its provider allows, sign-in, billing, flags, what was checked and when | An agent, a flag or a provider's terms change |
 | [CONTINUITY.md](CONTINUITY.md) | Project context, reading git, the handoff and the switch, step by step | Anything near project context, git reading or handoffs changes |
+| [ORCHESTRATION.md](ORCHESTRATION.md) | Several agents on one project: runs, tasks, working copies, briefs, evidence, limits | Anything near runs, tasks, working copies or integrating changes |
 
 ## Repository layout
 

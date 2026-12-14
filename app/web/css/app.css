@@ -36,7 +36,9 @@ input, select { font: inherit; color: inherit; }
 
 /* ---------- motion ---------- */
 @keyframes zg-spin { to { transform: rotate(360deg); } }
-.presence .spin { transform-origin: 8px 8px; animation: zg-spin 2.2s linear infinite; }
+.presence.work { position: relative; }
+.presence.work > svg, .presence.work > .spin, .presence.work > .spin > svg { position: absolute; inset: 0; display: block; }
+.presence .spin { transform-origin: 50% 50%; will-change: transform; animation: zg-spin 2.2s linear infinite; }
 :root[data-motion="reduced"] .presence .spin { animation: none !important; }
 :root[data-motion="reduced"] * { transition-duration: 0ms !important; }
 /* The working arc does not turn at one pace: it gathers speed and eases off, once a turn. */

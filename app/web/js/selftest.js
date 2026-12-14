@@ -663,9 +663,14 @@ export async function run(ctx) {
       }
       out.orbit_left_alone = calm;
       if (calm.a_real_pointer_moved) notChecked('orbit_left_alone_is_drawn_ten_times_a_second: a real pointer kept moving over the window');
+      else if (!S.active || !orbit.moving) { notChecked('orbit motion: the window lost its place in front, so the orbit stood still'); return; }
       else check('orbit_left_alone_is_drawn_ten_times_a_second', calm.drawn_per_s >= 7 && calm.drawn_per_s <= 12 && calm.with_the_display === 0, calm);
 
-      if (!orbit.answering) { notChecked('orbit answering the pointer: Low Power Mode is on, so it keeps to its calm pace'); return; }
+      if (!orbit.answering) {
+        notChecked(S.a11y && S.a11y.lowPower ? 'orbit answering the pointer: Low Power Mode is on, so it keeps to its calm pace'
+          : 'orbit answering the pointer: the orbit is not answering here (the window is not in front)');
+        return;
+      }
       // The pointer goes round inside the orbit for three seconds: the dashes give way, drawn with the display.
       const b = orbit.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       const point = (x, y) => { const el = lp(); if (el) el.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true })); };
@@ -848,15 +853,21 @@ export async function run(ctx) {
 
   // ---------- Orbital Motion in the workspace: panels leaving, and keys while the layout eases ----------
   if (A) await step('motion_workspace', async () => {
-    const moving = !still();
+    // Motion that is off because the person asked for less of it is a state to check. Motion
+    // that is off only because the window is not in front shows nothing either way: those
+    // checks are said as not checked, never counted as passed.
+    const reduced = () => document.documentElement.dataset.motion === 'reduced';
+    const moving = !reduced();
     // A closed panel is out of the page at once, and fades where no key, pointer or script reaches it.
     command('palette');
     await until(() => overlays.kind === 'palette' && document.querySelector('.panel.palette'), 2000);
     await sleep(250);
+    const away = still() && !reduced();
     overlays.close();
     const shut = { in_the_page: !!document.querySelector('.panel, .veil, .leaving'), fading: leavingNow(), keys_in_the_terminal: !!(document.activeElement && document.activeElement.closest('.sheet')) };
     check('closed_panel_is_out_of_the_page_at_once_with_the_keys_back_in_the_terminal', !shut.in_the_page && shut.keys_in_the_terminal, shut);
-    check('closed_panel_fades_out_of_reach', shut.fading === (moving ? 2 : 0), shut);
+    if (away) notChecked('closed_panel_fades_out_of_reach: the window is not in front, so nothing fades');
+    else check('closed_panel_fades_out_of_reach', shut.fading === (moving ? 2 : 0), shut);
     check('closed_panel_is_gone_after_its_fade', !!await until(() => leavingNow() === 0, 1500));
     if (!opts.testMedia || !S.stage.visible || !S.stage.live || S.stage.live.mode !== 'docked') { notChecked('keys while the layout eases: the Stage is not docked in this run'); return; }
 
@@ -874,9 +885,10 @@ export async function run(ctx) {
       });
       const round = async () => {
         const keys = [], gaps = [], shown = [];
-        let eased = 0;
+        let eased = 0, lost = false;
         const fades0 = (await stageState()).fades;
         for (let i = 0; i < 6; i++) {
+          if (!S.active) lost = true;
           command('stage.toggle');
           const pace = frames(260);
           await sleep(25);   // drawn on the next turn of the event loop
@@ -890,7 +902,7 @@ export async function run(ctx) {
           await sleep(150);
         }
         const worst = Math.max(...gaps.map((g) => g.worst_ms || 0)), per = gaps.reduce((n, g) => n + (g.per_s || 0), 0) / gaps.length;
-        return { keys: spread(keys), eased, shown, fades: (await stageState()).fades - fades0, display: { per_s: +per.toFixed(1), worst_ms: +worst.toFixed(1) } };
+        return { keys: spread(keys), eased, shown, lost: lost || !S.active, fades: (await stageState()).fades - fades0, display: { per_s: +per.toFixed(1), worst_ms: +worst.toFixed(1) } };
       };
       const eases = await round();
       await setSetting('appearance.motion', 'reduced');
@@ -899,10 +911,15 @@ export async function run(ctx) {
       await setSetting('appearance.motion', motionWas);
       out.keystroke_echo_while_the_layout_eases_ms = { ...eases.keys, display: eases.display };
       out.keystroke_echo_while_the_layout_cuts_ms = { ...cuts.keys, display: cuts.display };
-      check('layout_eases_in_one_step_and_cuts_under_reduced_motion', (moving ? eases.eased === 6 : eases.eased === 0) && cuts.eased === 0, { eases: eases.eased, cuts: cuts.eased });
       // Shown three times in each round: the Stage's own view fades in each time the layout
       // eases and never when it cuts, and is set fully opaque either way.
-      check('stage_view_fades_in_when_the_layout_eases_and_not_when_it_cuts', eases.fades === (moving ? 3 : 0) && cuts.fades === 0, { eases: eases.fades, cuts: cuts.fades });
+      if (eases.lost) {
+        notChecked('layout_eases_in_one_step_and_cuts_under_reduced_motion: the window lost its place in front, so nothing eased');
+        notChecked('stage_view_fades_in_when_the_layout_eases_and_not_when_it_cuts: the window lost its place in front');
+      } else {
+        check('layout_eases_in_one_step_and_cuts_under_reduced_motion', (moving ? eases.eased === 6 : eases.eased === 0) && cuts.eased === 0, { eases: eases.eased, cuts: cuts.eased });
+        check('stage_view_fades_in_when_the_layout_eases_and_not_when_it_cuts', eases.fades === (moving ? 3 : 0) && cuts.fades === 0, { eases: eases.fades, cuts: cuts.fades });
+      }
       check('stage_view_fully_shown_after_it_arrives', [...eases.shown, ...cuts.shown].every((o) => o === 1) && eases.shown.length === 3 && cuts.shown.length === 3, { eases: eases.shown, cuts: cuts.shown });
       // Easing may not make a key slower than the same change made as a cut does, beyond noise.
       // (500 stands for a key that was never echoed.)

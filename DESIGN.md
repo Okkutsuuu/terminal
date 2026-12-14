@@ -777,7 +777,8 @@ one system with four rules, and every part below follows them.
   arrive one by one: the project's name and its tabs come in together, 3 px.
 - **The working arc**, one turn in 2.2 s, is still the only looping motion in the working
   window and is 16 px across. It gathers speed and eases off once a turn, and a tab drawn
-  again carries the turn on. When an agent's state turns, its glyph lands at its new shape.
+  again carries the turn on. It is a layer of its own over its ring, so turning it paints
+  nothing. When an agent's state turns, its glyph lands at its new shape.
 - **Layout.** A change made in one step eases: the Stage shown, hidden, docked, floated, its
   shape or side changing, a split opening or closing. A sheet eases its width and height and
   never its corner; a sheet whose corner has to move goes there at once. A new sheet is

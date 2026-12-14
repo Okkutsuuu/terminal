@@ -12,7 +12,7 @@ renders of the interface are useful for layout, not for terminal, media or windo
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
 | CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface) | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 234 with v0.2.1) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -93,6 +93,13 @@ working arc turning is recorded too (`load_one_shell_idle`, `load_one_agent_work
 check that a real pointer over the window, or the window losing its place in front, would
 spoil is reported as not checked, not as failed. Whatever the run changed in Settings is put
 back at its end.
+
+**Results, v0.2.1, 14 Dec 2026, commit `5fb0aed`.** CI Mac: 233 of 233, with the orbit's
+checks reported as not checked (that Mac shows no motion). Development Mac, the window in
+front throughout: 242 of 242, crash run 17 of 17; the measurements are in
+RELEASE-READINESS.md. A run there with another app in front for most of it gave 233 of 234:
+the failure and three empty passes were the self-test's own (it took "nothing moved because
+the window was not in front" for a result), repaired since.
 
 **The interface's process ending (D-022).** A second run ends WebKit's process for the interface
 on purpose, then checks that both shells are still the same processes, the layout, grid and focus
@@ -300,7 +307,7 @@ screen-reader mode on; and after a reload with live sessions the interface adopt
 starting anything. 28 checks in v0.1.1; 193 with v0.2, which adds the Switch for each kind of
 agent, a Unified conversation from first message to a refused permission, the handoff sheet and
 what it sends, pictures by paste, drop and file panel (with the picture helper's own function
-run on real pictures), and the Stage's platforms, notes and profiles. 234 with v0.2.1, which
+run on real pictures), and the Stage's platforms, notes and profiles. 235 with v0.2.1, which
 adds the orbit answering a pointer and an agent, Low Power Mode, what arrives and leaves and
 that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
 bar's controls measured where they come to stand, and all of it cut under reduced motion. It

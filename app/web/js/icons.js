@@ -85,7 +85,16 @@ export function presence(state, o = {}) {
     // Glyphs are drawn again whenever their bar is. The arc takes up its turn where the clock
     // says it is, so a new drawing carries on from the last instead of starting over.
     const turn = Math.round(performance.now() % 2200);
-    inner = `<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/><g class="spin" style="animation-delay:-${turn}ms"><path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${o.color || 'var(--signal)'}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${o.color || 'var(--signal)'}"/></g>`;
+    const c = o.color || 'var(--signal)';
+    const svg = (cls, body) => `<svg${cls} width="${size}" height="${size}" viewBox="0 0 16 16" fill="none">${body}</svg>`;
+    // The arc is a layer of its own that only turns, so the compositor can turn it: nothing is
+    // painted again while it does (measured: a turning group inside one drawing cost a sixth
+    // of a core).
+    return `<span aria-hidden="true" class="presence work" style="width:${size}px;height:${size}px">`
+      + svg('', '<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/>')
+      + `<span class="spin" style="animation-delay:-${turn}ms">`
+      + svg('', `<path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${c}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${c}"/>`)
+      + '</span></span>';
   } else if (state === 'done') {
     const c = o.color || 'var(--ok)';
     inner = `<circle cx="8" cy="8" r="5.25" stroke="${c}" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="${c}"/>`;

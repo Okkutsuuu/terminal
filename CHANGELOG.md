@@ -5,9 +5,9 @@ v0.1.1, AUDIT-V0.1.md.
 
 ## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
 
-Motion only: nothing was redesigned and nothing new was added to do. Passing in a browser with
-a stand-in host; not yet built or measured on a Mac. RELEASE-READINESS.md says what was checked
-where. The rules are DESIGN.md 12; the reasons are D-046.
+Motion only: nothing was redesigned and nothing new was added to do. Built, tested and
+measured on macOS; RELEASE-READINESS.md has the numbers and what is still open. The rules are
+DESIGN.md 12; the reasons are D-046.
 
 **New**
 
@@ -39,6 +39,9 @@ where. The rules are DESIGN.md 12; the reasons are D-046.
 - The working arc carries its turn on when a tab is drawn again, instead of starting over.
 - The orbit is drawn on a canvas the size of the orbit, about two fifths of the window, not
   the size of the window.
+- The working arc on a tab is turned by the compositor instead of being painted again on
+  every frame. Measured before the change: a sixth of a processor core for as long as an
+  agent worked, since v0.1.
 
 **Fixed before release**
 
@@ -57,7 +60,7 @@ where. The rules are DESIGN.md 12; the reasons are D-046.
   answers, the gaps between the display's frames, what the app's three processes use in each
   state (`test.load`), and the echo of keys typed while the layout eases against the same
   change as a cut (TESTING.md A-2, "Motion").
-- 207 Swift tests, 76 interface tests and 234 browser checks.
+- 207 Swift tests, 76 interface tests and 235 browser checks.
 
 ## 0.2.0 — in progress, December 2026 (Unification, not yet released)
 

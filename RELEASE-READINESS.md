@@ -6,50 +6,76 @@ measured it says so.
 
 ## v0.2.1 Orbital Motion (in progress, 14 December 2026)
 
-**State: written, reviewed and repaired; correct in a browser with a stand-in host. Its Swift
-and C have not been compiled yet, and nothing of it has run on macOS. Not called 0.2.1 and not
-called done.** It also waits for v0.2's own gate (below), which comes first.
+**State: built, correct on macOS 26 in CI, and built, tested and measured on the development
+Mac. One finding from that Mac (the working arc's cost, below) is repaired and waits to be
+measured again. Not called 0.2.1 until then.** It also waits for v0.2's own gate (below),
+which comes first.
 
 ### Verified
 
-| Check | Where | Result |
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `5fb0aed` | Development Mac (M5 Max, macOS 27.2), commit `5fb0aed` |
 |---|---|---|
-| Interface unit tests, with the orbit's new behaviour | Cloud Linux, Node | 76 of 76 |
-| Interface in Chromium with a stand-in host (A-5) | Cloud Linux; not macOS verification | 234 of 234 |
-| The self-test's own script for motion, run in Chromium against the stand-in host with stand-in answers for the host's measurements | Cloud Linux; a dry run to find mistakes in the script, not a result | No failed check |
-| Build, Swift tests, self-test, crash run | CI Mac | Not yet |
-| The same, and the measurements | Development Mac | Not yet |
+| Build, app and disk image | Pass | Pass, no compiler warnings; 4.8 MB app, 2.2 MB disk image |
+| Swift tests | 207 of 207 | 207 of 207 |
+| Interface unit tests | 76 of 76 | 76 of 76 |
+| Self-test (TESTING.md A-2) | 233 of 233. Its Mac shows no motion, so the orbit's checks were reported as not checked there | 242 of 242 with the window in front throughout. An earlier run the same morning, with another app in front for most of it: 233 of 234 (below) |
+| Interface process ended on purpose | 17 of 17 | 17 of 17 |
+| Interface in Chromium with a stand-in host (A-5) | 234 of 234 (Linux; not macOS verification) | — |
+
+The Swift and C written without a compiler (the Stage view's fade, Low Power Mode,
+`test.load`) compiled as written, on both. `test.load` found WebKit's two processes on both.
+
+The run with another app in front failed one check and passed three without showing
+anything: the orbit stood still because the window was not in front, which the check counted
+as a failure, and three checks of easing were satisfied by nothing having eased. That was the
+self-test's fault, not the app's, and is repaired: motion that is off because the window is
+not in front is now reported as not checked, never as passed or failed.
 
 Independent review, by a reviewer who had not written it, with scripts of its own in Chromium:
 nothing that leaves can still be reached, and nothing about the Stage's boundary changed. It
 found that terminal text moved and faded with its pane, and seven smaller faults; all are
 repaired, each with a check (D-046, CHANGELOG.md).
 
-### Measurements
+### Measurements (development Mac, 1440 by 900 window, on battery, the window in front)
 
-None that count yet: they are the development Mac's to make (TESTING.md A-2, "Motion"). What
-has to hold, against v0.1.1 and v0.2 on that Mac:
+Shares are of one processor core, over two and a half to three seconds, for the app's own
+process, WebKit's process for the interface, and WebKit's GPU process.
 
-- the Launchpad left alone, in front: about 6 % of a core in all (v0.1.1's corrected figure);
-- with another app in front: nothing;
-- keystroke echo, median 1 ms and p95 2 to 4 ms, and no worse while the layout eases than
-  while it cuts;
-- one idle shell in front: host 1.4 %, web content 1.3 %, GPU 0.3 % (v0.1.1).
+| | v0.1.1 / v0.2 | v0.2.1 |
+|---|---|---|
+| Launchpad left alone: drawings of the orbit | 10 a second | 10 a second, none with the display |
+| Launchpad left alone: load | about 6 % in all | 6.3 % in all (host 0.7, interface 2.5, GPU 3.1) |
+| Orbit answering a moving pointer | (it did not) | 60 drawings a second, each 0.46 ms of script (worst 2 ms); the display's frames 17 ms apart, worst 18 ms; 32 % in all (host 2.7, interface 11.8, GPU 17.6), for as long as the pointer moves |
+| One shell idle | host 1.4, interface 1.3, GPU 0.3 | host 0.9, interface 1.4, GPU 0.3 |
+| Keystroke echo, median / p95 | 1 ms / 2 to 4 ms | 1 ms / 4 ms |
+| Keystroke echo while the layout eases | — | median 0 ms, p95 1 ms, worst 1 ms |
+| The same change made as a cut | — | median 1 ms, p95 1 ms, worst 2 ms |
+| The display while the layout eases | — | 58 frames a second, worst gap 25 ms (the same while it cuts) |
+| Throughput | 16.7 to 21.3 MB/s | 19.6 and 20.9 MB/s |
+| Interface boot | 218 to 309 ms | 239 and 324 ms |
+| An agent's working arc turning in a tab | not measured before | **16 % in all** (host 3.7, interface 7.2, GPU 4.9) |
 
-For orientation only, from Chromium on a cloud machine with no GPU: the orbit left alone was
-drawn ten times a second and never with the display; answering a pointer it was drawn about
-sixty times a second, each drawing about half a millisecond of script; keys typed while the
-layout eased were echoed in 8.4 ms against 8.3 ms for the same change as a cut.
+The last row is a finding. The arc is as old as v0.1 and had never been measured; it was a
+group turning inside a drawing, which WebKit paints again on every frame. A sixth of a core
+for as long as an agent works is too much for a 16-point glyph. It is now a layer of its own
+that only turns, which the compositor can do without painting; the browser checks hold its
+structure. **Its new cost is not measured yet**: the next round on the development Mac.
+
+The orbit answering a pointer costs a third of a core while the pointer moves over it, and
+returns to its calm pace within two seconds of the pointer resting or leaving. In Low Power
+Mode it does not answer at all.
 
 ### Not verified yet
 
-- That the Swift and C compile (the Stage view's fade, Low Power Mode, `test.load`).
-- Everything on macOS: WebKit's own drawing of the transitions, whether the style sheet of
-  the tree things fade in loads there (if it does not, a closed panel is simply gone at once,
-  which is safe), what the working arc costs while it turns, frame pacing on a real display.
+- What the working arc costs now that it is a layer of its own.
 - Reduced motion and Low Power Mode as the system reports them, by a person changing the
-  system setting. The run sets Okkutsu's own Motion setting, and CI's Mac has no battery.
+  system setting. The run sets Okkutsu's own Motion setting; neither system setting was on.
+- Anything on the target M3 with 16 GB.
 - How it feels. That is the owner's to say.
+
+Settled on the development Mac: the style sheet of the tree things fade in does load in
+WebKit (a closed panel was counted fading there, out of the page), and the Stage's own view
+faded in three times in three while the layout eased and never when it cut.
 
 ### Known limits
 

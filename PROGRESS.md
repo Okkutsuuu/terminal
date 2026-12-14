@@ -34,11 +34,11 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
    needed the window in sight. The version number moves to 0.2.0 only after a whole pass.
    Signed-in checks of the Stage's sites need the owner's accounts and are kept for the end
    (TESTING.md P-4).
-2. v0.2.1 Orbital Motion (DESIGN.md 12, D-046): written, reviewed and repaired, and in this
-   branch. Left: CI compiling its Swift and C and passing its self-test, a round on the
-   development Mac for the measurements (TESTING.md A-2, "Motion"; RELEASE-READINESS.md says
-   what the numbers have to hold against), the disk image, and then the version number.
-3. Then v0.3 Orchestration.
+2. v0.2.1 Orbital Motion (DESIGN.md 12, D-046): built, reviewed, repaired, green in CI and
+   measured on the development Mac (RELEASE-READINESS.md). Left: measure the working arc
+   again there now that it is a layer of its own (it cost 16 % of a core), then the version
+   number and the disk image.
+3. v0.3 Orchestration: designed (ORCHESTRATION.md), being built.
 4. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
 ## Notes for whoever continues
@@ -81,5 +81,10 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
   terminal text. Terminal text must not move (DESIGN.md 12, rule 2); the browser checks fail
   if it does.
 - The Stage's native view only fades in. Do not move or resize it in steps.
+- Something that turns or moves for as long as a state lasts must be a layer of its own that
+  only transforms (the working arc). A part of a drawing that animates is painted again on
+  every frame: the arc cost a sixth of a core that way.
+- A self-test check of motion must tell "nothing moved because the window was not in front"
+  from a result: report it as not checked (`motion_launchpad`, `motion_workspace`).
 - Vision says "received" only from `UnifiedSession`'s own sign that the agent took the turn,
   and never says "attached" for a terminal (D-039). Keep new wording inside those two rules.
