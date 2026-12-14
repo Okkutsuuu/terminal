@@ -202,6 +202,39 @@ every pull request. Failures and the self-test's numbers appear on the run as an
 (`scripts/ci-annotate.py`, `scripts/selftest-summary.py`); results and the disk image are kept as
 an artifact for 14 days.
 
+### A-7 The acceptance run of v0.2, with the real agents
+
+```bash
+cd app && scripts/acceptance.sh
+```
+
+The gate for v0.2 (RELEASE-READINESS.md), on a Mac where Grok Build and Claude Code are signed
+in. It makes a throwaway git repository with a three-line calculator and a test, opens it as a
+project, and then drives the real app as a person would (D-044 says exactly what it may press):
+
+1. Both agents are found, signed in on the owner's own plans, with no billing variable set.
+   Otherwise it stops there and sends nothing.
+2. A YouTube page plays in the Stage, muted, for the whole run.
+3. Grok Build is started in Unified Mode from the Switch with one of its own models and a
+   reasoning level, and is asked to add a function and a test. The run is in another tab when
+   the agent asks for permission: the tab must say so, Smart Focus must raise its notice and
+   quiet the Stage. The files are then checked from the run's own shell, and the tests run.
+4. A picture of the run's own window, with a code printed in it, is pasted into the
+   conversation. The agent must take it and say the code.
+5. The Switch is opened from that conversation for Claude Code (Native Mode, a model and a
+   level). The handoff sheet must show the repository as git has it and what Grok Build was
+   asked; it is approved; Claude Code is started with it as its first message and continues
+   the task in its own interface. Both agents' work must be in the files and the tests pass.
+6. The Grok Build conversation is closed and returned to from the project's record: it must
+   load from Grok Build's own record and remember what it did.
+7. Failures on purpose: the agent's process is ended as it starts ("Start again" must work),
+   and Grok Build is started with no sign-in ("needs you to sign in", nothing can be sent,
+   "Try again" works once the sign-in is there). The other sessions, the files and the git
+   history must be as they were.
+
+It takes five to fifteen minutes and uses a little of both plans. Results:
+`app/results/accept/results.json`, with pictures. Not run in CI: there are no agents there.
+
 ### A-4 By hand, still to do
 
 - On the target M3 / 16 GB: A-2 three times, then an hour of real work with Claude Code or Codex
@@ -210,6 +243,9 @@ an artifact for 14 days.
 - VoiceOver: Launchpad, tabs, a notice being announced, palette, Settings.
 - P-4 below (YouTube signed in, Instagram, consent walls), now in the app instead of the spike.
 - Floating Stage over a full-screen app.
+- Pictures, from the real clipboard and the real Finder (the acceptance run uses a pasteboard
+  of its own): a screenshot taken to the clipboard and pasted with `⌘V` into a conversation
+  and into a terminal; a picture file dragged in from Finder; "Copy Image" in Safari or Chrome.
 
 ## Phase 0 spike
 

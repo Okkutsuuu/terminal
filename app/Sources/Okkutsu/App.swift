@@ -19,6 +19,9 @@ struct LaunchOptions {
     /// Self-test only: the node program that runs the stand-in agent, when it is not on the
     /// login shell's PATH (a build server's node often is not).
     var testNode: String?
+    /// Self-test only: the acceptance run of v0.2 with the real agents signed in on this Mac,
+    /// in this throwaway git repository (scripts/acceptance.sh makes it).
+    var testAcceptance: URL?
     var size: NSSize?
 
     init(_ args: [String]) {
@@ -34,6 +37,7 @@ struct LaunchOptions {
             case "--test-crash": testCrash = true
             case "--test-fake-agent": i += 1; if i < args.count { testFakeAgent = args[i] }
             case "--test-node": i += 1; if i < args.count { testNode = args[i] }
+            case "--test-acceptance": i += 1; if i < args.count { testAcceptance = URL(fileURLWithPath: args[i]) }
             case "--size":
                 i += 1
                 if i < args.count {

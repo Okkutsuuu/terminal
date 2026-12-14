@@ -44,6 +44,11 @@ final class UnifiedHost {
     var onSessionID: ((Int, String) -> Void)?
     var onTurn: ((Int, UnifiedSession.Turn) -> Void)?
 
+    /// Self-test only: another home folder for an agent's next starts, by catalog id. There the
+    /// agent finds no sign-in of the person's, so what it says without one can be checked with
+    /// the real program and without touching the real sign-in.
+    var testHome: [String: String] = [:]
+
     /// Makes a conversation. `asleep` leaves the agent unstarted until the person asks: a
     /// conversation brought back when Okkutsu opens is not started on its own.
     func open(id: Int, spec: AgentSpec, shell: String, directory: String, clientVersion: String,
@@ -65,7 +70,8 @@ final class UnifiedHost {
     /// for by the agent's own id, and loaded from the agent's own record.
     func start(_ id: Int) {
         guard let e = entries[id] else { return }
-        if let old = e.session, old.phase != .failed, old.phase != .closed { return }
+        // Started again after it stopped, or after it asked for a sign-in ("Try again").
+        if let old = e.session, old.phase != .failed, old.phase != .closed, old.phase != .signIn { return }
         guard let program = executable?(e.agent) else {
             // Nothing is started. The tab stays, says so, and offers to try again.
             e.problem = "\(e.name) was not found on this Mac."
@@ -77,13 +83,19 @@ final class UnifiedHost {
         // environment it sees in their terminal. Whatever the shell prints first is skipped.
         e.launch.arguments = ["-l", "-i", "-c", "exec " + AgentCatalog.command(executable: program, arguments: e.words, shell: e.launch.executable)]
         if let old = e.session {
-            // A restart keeps the model and level the conversation had, not the first choice.
             old.close()
-            e.launch.model = nil
-            e.launch.effort = nil
+            // A conversation that had begun keeps the model and level it had, not the first
+            // choice. One that never began (no sign-in, or stopped as it started) has had no
+            // chance to take the choice yet, so the choice stands.
+            if e.agentSession != nil {
+                e.launch.model = nil
+                e.launch.effort = nil
+            }
         }
         e.launch.resume = e.agentSession
-        let s = UnifiedSession(e.launch)
+        var launch = e.launch
+        if let home = testHome[e.agent] { launch.environment["HOME"] = home }
+        let s = UnifiedSession(launch)
         e.session = s
         send(e, ["op": "reset"])
         s.onEvent = { [weak self, weak e, weak s] event in
@@ -130,6 +142,12 @@ final class UnifiedHost {
     func prompt(_ id: Int, text: String, images: [UnifiedSession.Image], taken: ((Bool, Bool) -> Void)? = nil) -> Bool {
         guard let s = entries[id]?.session else { return false }
         return s.prompt(text, images: images, taken: taken)
+    }
+
+    /// Self-test only: ends one conversation's own agent process, as a crash would.
+    func testKill(_ id: Int) -> Bool {
+        guard let pid = entries[id]?.session?.processIdentifier else { return false }
+        return kill(pid, SIGKILL) == 0
     }
 
     func cancel(_ id: Int) { entries[id]?.session?.cancel() }

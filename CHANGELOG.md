@@ -52,12 +52,20 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
   not to a terminal. A file dragged over the Stage is not handed to the site.
 - Agents are told apart by asking the program what it is, not by its name alone.
 
+**Fixed before release**
+
+- In a conversation that said an agent "needs you to sign in", the "Try again" button did
+  nothing. It now starts the agent again, with the model and level first chosen. Found while
+  writing the acceptance run; the self-test checks it with the stand-in agent.
+
 **For developers**
 
 - 195 Swift tests, 67 interface tests and 178 browser checks, all in CI on every push. A
   stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) speaks the agent protocol in tests.
 - Continuity and Vision each had an independent security review; what they found is repaired
   and recorded in DECISIONS.md and SECURITY.md.
+- `scripts/acceptance.sh` runs the v0.2 gate with the real agents signed in on a Mac, in a
+  throwaway repository (TESTING.md A-7, D-044).
 - New documents: PROVIDERS.md, CONTINUITY.md, CURRENT_STATE.md.
 
 ## 0.1.1 — 13 December 2026 (stabilization, not yet released)

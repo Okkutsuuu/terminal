@@ -77,6 +77,11 @@ public final class UnifiedSession {
     public private(set) var options: [[String: Any]] = []
     /// The agent has asked for a permission and the person has not answered yet.
     public var waitingForAnswer: Bool { !permissions.isEmpty }
+    /// The agent's own process, once it runs. Only the self-test asks.
+    public var processIdentifier: pid_t? {
+        guard let pid = connection?.processIdentifier, pid > 0 else { return nil }
+        return pid
+    }
 
     private let launch: Launch
     private var connection: ACPConnection?

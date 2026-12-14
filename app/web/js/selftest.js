@@ -1,6 +1,8 @@
 // The self-test's interface half: runs only when the app was started with --selftest. It goes
-// through v0.1 with the real controls and commands, and records what it saw. It types only into
-// the shells it opened itself, and never answers an agent.
+// through the app with the real controls and commands, and records what it saw. It types only
+// into the shells it opened itself. It answers the questions of the tests' own stand-in agent
+// and never a real agent's. The one exception is the acceptance run (`acceptance` below),
+// which says what it answers and why.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run(ctx) {
@@ -137,10 +139,395 @@ export async function run(ctx) {
     await native('test.done');
   }
 
+  // One launch with --test-acceptance <folder> (scripts/acceptance.sh): the gate for v0.2
+  // (RELEASE-READINESS.md), with the real agents signed in on this Mac, in a throwaway git
+  // repository made for the run. Here, and only here, the run plays the person all the way:
+  // it sends real messages to real agents, so a little of the owner's plans with them is used,
+  // and it gives the answer a person would give to an agent's question about the two files of
+  // that repository, with the control or the key a person has. Each such answer is written
+  // down in `accept_log`. It answers no other question, and Okkutsu itself answers none.
+  async function acceptance() {
+    const repo = String(opts.acceptance).replace(/\/$/, '');
+    const log = [];
+    const did = (what) => { log.push(what); out.accept_log = log; };
+    const part = async (name, fn) => {
+      try { await fn(); } catch (e) { out[`accept_${name}_exception`] = String(e && (e.stack || e.message) || e); }
+      await native('test.result', { key: 'interface', value: out });
+    };
+    const tidy = (t) => String(t || '').split(S.home || '\u0000').join('~');
+    const flat = (t) => tidy(t).replace(/\s+/g, ' ').trim();
+    const agent = (id) => (S.agentsAll || []).find((a) => a.id === id);
+    const option = (u, cat) => ((u.view.state || {}).options || []).find((o) => o.category === cat) || {};
+    const rows = (s) => tail(s, s.view.term.rows);
+    const closeSession = async (s) => {
+      if (!s || !sessions.has(s.id)) return;
+      command('session.focus', { id: s.id }); await sleep(120);
+      command('session.close');
+      if (await until(() => overlays.kind === 'dialog', 800)) document.querySelector('.dialog .pill.primary').click();
+      await until(() => !sessions.has(s.id), 8000);
+    };
+    // A command in the run's own shell, and how it ended.
+    let marks = 0;
+    const sh = async (s, cmd, ms = 20000) => {
+      const mark = `okkm${++marks}`;
+      type(s, `clear; ${cmd}; echo ${mark}-$?-\r`);
+      const re = new RegExp(`${mark}-(\\d+)-`);
+      const hit = await until(() => re.exec(rows(s).replace(/\n/g, '')), ms, 150);
+      return { code: hit ? Number(hit[1]) : -1, text: tidy(rows(s)).trim() };
+    };
+    // What an agent asks about must be inside the repository: its two files, by name or path.
+    const real = (p) => p.replace(/^\/private(?=\/(var|tmp)\/)/, '');
+    const inside = (paths, text) => (paths.length
+      ? paths.every((p) => (p.startsWith('/') ? real(p).startsWith(`${real(repo)}/`) : !p.includes('..')))
+      : /calc\.js|test\.js/.test(text));
+    // Waits for a conversation's turn to end. A permission request on the way is read: one about
+    // the repository's own files gets the agent's own "allow once", by its button. Any other is
+    // left unanswered and the turn is stopped. `first` is called at the first request.
+    const turn = async (u, ms, first) => {
+      await until(() => phase(u) === 'working' || u.view.col.querySelector('.item.permission .ask'), 6000);
+      const end = performance.now() + ms;
+      let asked = 0;
+      while (performance.now() < end) {
+        const box = u.view.col.querySelector('.item.permission .ask');
+        if (box) {
+          const text = flat(box.textContent);
+          const paths = [...box.querySelectorAll('.ask-path')].map((p) => p.getAttribute('title') || '');
+          if (asked === 0 && first) await first(box);
+          const allow = box.querySelector('.ask-row .pill.primary');
+          if (!inside(paths, text) || !allow || asked >= 10) {
+            did(`Left unanswered, and stopped the turn: ${text.slice(0, 200)}`);
+            u.view.sendBtn.click();
+            await until(() => phase(u) !== 'working', 15000);
+            return { went: false, asked, why: 'a request the run does not answer' };
+          }
+          asked += 1;
+          did(`Pressed "${allow.textContent.trim()}" (the agent's own allow-once) at: ${text.slice(0, 200)}`);
+          allow.click();
+          await until(() => !box.isConnected, 6000);
+          continue;
+        }
+        if (phase(u) === 'ready') return { went: true, asked };
+        if (phase(u) !== 'working') return { went: false, asked, why: phase(u) };
+        await sleep(200);
+      }
+      return { went: false, asked, why: 'not finished in time' };
+    };
+    const notices = [];   // which real agent raised a Smart Focus notice
+    let A = null, U = null, C = null, R = null, ok = false;
+
+    // 1, 2: the project, and two agents that are signed in on the person's own plans.
+    await part('project', async () => {
+      command('workspace.openPath', { path: repo });
+      A = await until(() => S.screen === 'workspace' && focused(), 10000);
+      check('accept_project_opened', !!A && !!ws() && ws().root.replace(/\/$/, '') === repo, ws() && tidy(ws().root));
+      if (!A) return;
+      await until(() => /\S/.test(tail(A)), 10000);
+      const g = await sh(A, 'test "$(git rev-list --count HEAD)" = 1 && test -z "$(git status --porcelain)" && node test.js');
+      check('accept_repository_starts_clean_and_its_tests_pass', g.code === 0, g.text.slice(-300));
+      await until(() => ['grok', 'claude'].every((id) => agent(id) && agent(id).probed), 90000, 200);
+      const facts = (a) => (a ? { installed: a.installed, version: a.version, checkedWith: a.checkedWith, signedIn: a.signedIn === undefined ? null : a.signedIn,
+        billing: a.billing, account: a.account, env: a.env, models: (a.models || []).map((m) => m.id).slice(0, 40), modelsFromAgent: a.modelsFromAgent } : null);
+      out.accept_agents = { grok: facts(agent('grok')), claude: facts(agent('claude')), codex: facts(agent('codex')) };
+      // Nothing is sent to an agent that is signed out, or that an API key would bill.
+      const usable = (a) => !!a && a.installed && a.signedIn === true && a.billing === 'subscription' && !(a.env || []).length;
+      ok = usable(agent('grok')) && usable(agent('claude'));
+      check('accept_two_agents_signed_in_on_their_own_plans', ok, out.accept_agents);
+      if (!ok) did('Stopped before sending anything: an agent is missing, signed out, or would be billed as API usage.');
+    });
+    if (!A || !ok) { await native('test.done'); return; }
+
+    // 12: something playing in the Stage beside the work, muted.
+    await part('stage', async () => {
+      if (!S.stage.visible) command('stage.toggle');
+      await until(() => S.stage.live && S.stage.live.mode === 'docked', 5000);
+      const w = await native('test.stageWatch');
+      out.accept_stage = w;
+      check('accept_stage_plays_beside_the_work', !!w && w.video_found === true && !!await until(() => S.stage.state.playing, 10000), [w, S.stage.state.playing]);
+      check('accept_terminal_keeps_80_columns_beside_the_stage', A.view.term.cols >= 80, A.view.term.cols);
+    });
+
+    // 2, 3, 4: Grok Build in Unified Mode, with a model and a reasoning level from the Switch.
+    await part('grok_start', async () => {
+      command('session.focus', { id: A.id });
+      command('switch.open');
+      check('accept_switch_opens', !!await until(() => overlays.kind === 'switch', 4000));
+      clickText('.switch-panel nav button', 'Grok Build'); await sleep(200);
+      clickText('.switch-panel .modes button', 'Unified'); await sleep(200);
+      const g = agent('grok');
+      const offered = [...document.querySelectorAll('.switch-panel .mrow')].map((r) => flat(r.textContent));
+      out.accept_grok_models_offered = offered.slice(0, 20);
+      check('accept_switch_lists_grok_builds_own_models', offered.length > 0 && g.modelsFromAgent === true, offered.length);
+      check('accept_switch_says_who_pays', /Billing/.test(document.querySelector('.sw-head').textContent), flat(document.querySelector('.sw-head').textContent));
+      const pick = (g.models || []).find((m) => m.isDefault) || (g.models || [])[0] || {};
+      if (pick.name) clickText('.switch-panel .mrow', pick.name);
+      await sleep(120);
+      const levels = [...document.querySelectorAll('.switch-panel .efforts button')].map((e) => e.textContent.trim());
+      out.accept_grok_levels_offered = levels;
+      const level = levels.includes('Low') ? 'low' : '';
+      if (level) clickText('.switch-panel .efforts button', 'Low');
+      await sleep(120);
+      await snap('accept-switch-grok');
+      const go = document.querySelector('.sw-foot .pill.primary');
+      check('accept_start_is_plain_when_no_agent_is_left', !!go && /^Start/.test(go.textContent.trim()), go && go.textContent);
+      if (go) go.click();
+      U = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused(), 10000);
+      check('accept_grok_conversation_opens', !!U);
+      if (!U) return;
+      const up = await until(() => (phase(U) !== 'starting' ? phase(U) : null), 120000, 200);
+      check('accept_grok_ready', up === 'ready', [up, flat(U.view.status.textContent).slice(0, 300)]);
+      if (up !== 'ready') return;
+      const said0 = flat(said(U, 'notice'));
+      const m = option(U, 'model'), l = option(U, 'thought_level');
+      out.accept_grok_live = { model: m.value, models: (m.choices || []).length, level: l.value, levels: (l.choices || []).map((c) => c.value), notices: said0.slice(0, 400) };
+      check('accept_grok_runs_the_chosen_model_or_says_it_cannot', !pick.id || m.value === pick.id || /does not offer/.test(said0), [pick.id, m.value, said0.slice(0, 200)]);
+      check('accept_grok_runs_the_chosen_level_or_says_it_cannot', !level || l.value === level || /does not offer/.test(said0), [level, l.value, said0.slice(0, 200)]);
+      check('accept_composer_shows_the_live_model', !!m.value && U.view.optionsBtn.textContent.trim().length > 0, U.view.optionsBtn.textContent);
+    });
+    if (!U || phase(U) !== 'ready') { did('Stopped: Grok Build did not become ready.'); await native('test.done'); return; }
+
+    // 5, 6, 13: a real task. The person is in another tab when the agent asks for something.
+    await part('grok_task', async () => {
+      await ask(U, 'In this repository, add a function multiply(a, b) to calc.js and export it, and add one test for it to test.js in the style of the test that is there. Edit only those two files and do not run any command. When both files are saved, reply with the single word FINISHED.');
+      command('session.focus', { id: A.id });
+      const t = await turn(U, 420000, async () => {
+        check('accept_tab_says_the_agent_needs_you', !!await until(() => U.presence.state === 'needs', 5000), U.presence);
+        const raised = !!await until(() => U.presence.notice && document.querySelector('.tab.notice'), 5000);
+        if (raised) notices.push('Grok Build');
+        out.accept_grok_notice = { raised, live: document.getElementById('live').textContent, quiet: (await until(() => S.stage.state.quiet, 4000)) || '', pausedFor: S.stage.state.pausedFor || '' };
+        await snap('accept-needs-you');
+      });
+      out.accept_grok_turn = { went: t.went, asked: t.asked, why: t.why || '' };
+      check('accept_grok_finished_the_task', t.went === true, [t, flat(said(U)).slice(-300)]);
+      // Media that was quieted for the agent plays again when the person says so.
+      if (S.stage.state.quiet) { native('stage.cmd', { cmd: 'play' }); await until(() => !S.stage.state.quiet && S.stage.state.playing, 6000); }
+      check('accept_stage_still_playing_after_the_task', !!S.stage.state.playing, [S.stage.state.playing, S.stage.state.quiet || '']);
+      const files = await sh(A, 'grep -q multiply calc.js && grep -q multiply test.js && node test.js');
+      check('accept_grok_changed_both_files_and_the_tests_pass', files.code === 0, files.text.slice(-400));
+      const st = await sh(A, 'git status --porcelain');
+      check('accept_changes_are_in_the_working_folder', /M calc\.js/.test(st.text) && /M test\.js/.test(st.text), st.text.slice(-300));
+      check('accept_change_summary_drawn', !!U.view.col.querySelector('.item.tool .change'), flat(said(U, 'tool')).slice(0, 300));
+      command('session.focus', { id: U.id });
+      await sleep(300);
+      await snap('accept-grok-task');
+    });
+
+    // 11: a picture of this run's own window, as a screenshot arrives, read by the agent. The
+    // code in it is printed in the run's shell and is in no text the agent is given.
+    await part('picture', async () => {
+      const code = `OKK${Array.from({ length: 5 }, () => 'ACDEFHJKLMNPRTUVWXY34679'[Math.floor(Math.random() * 24)]).join('')}`;
+      command('session.focus', { id: A.id });
+      await until(() => focused() === A, 3000);
+      await sh(A, `printf '\\n\\n      %s\\n\\n      %s\\n\\n' ${code} ${code}`);
+      await sleep(400);
+      await snap('accept-shot');
+      command('session.focus', { id: U.id });
+      await until(() => focused() === U && phase(U) === 'ready', 8000);
+      check('accept_attach_button_where_grok_takes_images', U.view.state.images === true, U.view.state.images);
+      await native('test.paste', { what: 'shot', name: 'accept-shot' });
+      const thumb = await until(() => U.view.tray.querySelector('.thumb img'), 30000);
+      check('accept_screenshot_waits_in_the_message', !!thumb, U.view.noteEl.textContent);
+      if (!thumb) return;
+      await snap('accept-picture-waiting');
+      U.view.input.value = 'This is a screenshot of a terminal window. A code that starts with OKK is printed in it. Reply with that code and nothing else.';
+      await U.view.send();
+      const t = await turn(U, 240000);
+      const note = [...U.view.col.querySelectorAll('.item.user .sent-note')].pop();
+      check('accept_received_is_said_once_grok_took_the_picture', !!note && /received the image/.test(note.textContent), note && note.textContent);
+      check('accept_grok_read_the_code_in_the_screenshot', t.went === true && said(U).includes(code), [code, flat(said(U)).slice(-200)]);
+      const rep = await native('test.images');
+      check('accept_nothing_is_held_after_sending', rep.held === 0 && rep.files.length === 0, rep);
+    });
+
+    // 7, 8, 9: leaving Grok Build for Claude Code, with a handoff the person reads and approves.
+    await part('switch', async () => {
+      command('session.focus', { id: U.id });
+      await until(() => focused() === U && phase(U) === 'ready', 8000);
+      const before = sessions.size;
+      command('switch.open');
+      await until(() => overlays.kind === 'switch', 4000);
+      clickText('.switch-panel nav button', 'Claude Code'); await sleep(200);
+      const panel = flat(document.querySelector('.switch-panel').textContent);
+      check('accept_switch_says_why_claude_code_is_native_only', /Unified Mode is not offered: Anthropic/.test(panel), panel.slice(0, 500));
+      clickText('.switch-panel .mrow', 'Sonnet'); await sleep(120);
+      clickText('.switch-panel .efforts button', 'Low'); await sleep(120);
+      await snap('accept-switch-claude');
+      const go = document.querySelector('.sw-foot .pill.primary');
+      check('accept_handoff_offered_when_leaving_an_agent', !!go && /Review the handoff/.test(go.textContent), go && go.textContent);
+      if (go) go.click();
+      const sheet = await until(() => overlays.kind === 'handoff' && document.querySelector('.handoff .part'), 15000);
+      check('accept_handoff_sheet_opens', !!sheet);
+      if (!sheet) return;
+      const sheetText = () => flat((document.querySelector('.handoff') || {}).textContent);
+      const sheetGo = () => document.querySelector('.handoff .sw-foot .pill.primary');
+      const partText = (id) => { const t = document.querySelector(`.handoff .part[data-id="${id}"] textarea`); return t ? t.value : ''; };
+      check('accept_handoff_says_what_git_says_now', /Branch: main/.test(partText('git')) && /calc\.js/.test(partText('git')) && /test\.js/.test(partText('git')), partText('git').slice(0, 400));
+      check('accept_handoff_holds_what_grok_was_asked', /multiply/.test(partText('session')), partText('session').slice(0, 400));
+      check('accept_handoff_says_who_gets_it_and_who_pays', /Goes to/.test(sheetText()) && /Billing/.test(sheetText()) && /Claude Code/.test(sheetText()), sheetText().slice(0, 400));
+      check('accept_nothing_started_before_approval', sessions.size === before, sessions.size);
+      const next = document.querySelector('.handoff .part[data-id="next"] textarea');
+      if (next) {
+        next.value = 'Add a function divide(a, b) to calc.js that throws an Error when b is 0, export it, and add one test for it to test.js. Edit only those two files and do not run any command.';
+        next.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await snap('accept-handoff');
+      await until(() => sheetGo() && !sheetGo().disabled, 15000);
+      did('Approved the handoff to Claude Code, with its send button.');
+      if (sheetGo()) sheetGo().click();
+      C = await until(() => !overlays.open && focused() && focused().agent === 'claude' && focused().kind !== 'unified' && focused(), 60000);
+      check('accept_claude_code_gets_its_tab', !!C, C ? '' : sheetText().slice(-400));
+      check('accept_grok_conversation_stays_open', sessions.has(U.id) && phase(U) === 'ready', phase(U));
+      const got = await native('continuity.get', { cwd: repo });
+      const hand = (got.context.handoffs || []).slice(-1)[0];
+      out.accept_handoff = hand ? { outcome: hand.outcome, from: hand.from, to: hand.to, mode: hand.mode, billing: hand.billing, check: hand.check, length: hand.text.length, text: tidy(hand.text).slice(0, 2400) } : null;
+      check('accept_handoff_recorded_as_started_with_it', !!hand && hand.outcome === 'started' && hand.to === 'Claude Code' && hand.from === 'Grok Build', hand && [hand.outcome, hand.from, hand.to]);
+      check('accept_handoff_text_is_what_was_approved', !!hand && hand.text.includes('Add a function divide(a, b)') && hand.text.includes('Branch: main'), hand && hand.text.length);
+    });
+    if (!C) { did('Stopped: Claude Code was not started.'); await native('test.done'); return; }
+
+    // 9, 13: Claude Code works in its own interface. Its questions are its own: the run presses
+    // Return, as the person would, at the one about trusting the throwaway folder and at
+    // those about editing the two files, and at nothing else.
+    await part('claude_task', async () => {
+      command('session.focus', { id: A.id });
+      const seen = new Set();
+      let trusted = false, edits = 0, finished = false, lastCheck = 0;
+      const end = performance.now() + 420000;
+      while (performance.now() < end && C.exited === null) {
+        const text = flat(rows(C));
+        seen.add(`${C.presence.reporting ? 'reports' : 'silent'}:${C.presence.state}`);
+        if (C.presence.notice && !notices.includes('Claude Code')) {
+          notices.push('Claude Code');
+          out.accept_claude_notice = { presence: { ...C.presence }, live: document.getElementById('live').textContent, quiet: S.stage.state.quiet || '' };
+          await snap('accept-claude-needs-you');
+        }
+        if (!trusted && /trust/i.test(text) && /1\.\s*Yes/.test(text)) {
+          trusted = true;
+          did(`Pressed Return at Claude Code's question about trusting the throwaway folder: ${text.slice(0, 160)}`);
+          type(C, '\r');
+          await sleep(2500);
+          continue;
+        }
+        if (edits < 8 && /Do you want to (make this edit|create|overwrite|write)/i.test(text) && /1\.\s*Yes/.test(text) && /calc\.js|test\.js/.test(text)) {
+          edits += 1;
+          did(`Pressed Return at Claude Code's question: ${(/Do you want to[^?]*\?/.exec(text) || [''])[0].slice(0, 120)}`);
+          type(C, '\r');
+          await sleep(2500);
+          continue;
+        }
+        if (performance.now() - lastCheck > 6000) {
+          lastCheck = performance.now();
+          const f = await sh(A, 'grep -q divide calc.js && grep -q divide test.js');
+          if (f.code === 0) { finished = true; break; }
+        }
+        await sleep(400);
+      }
+      // Its screen comes to rest.
+      let still = rows(C);
+      for (let i = 0; finished && i < 20; i++) { await sleep(2000); const now = rows(C); if (now === still) break; still = now; }
+      out.accept_claude = { trusted, edits, finished, exited: C.exited, presence: [...seen], program: C.program || '', dropped: C.dropped || [], screen: flat(rows(C)).slice(-700) };
+      check('accept_claude_code_continued_the_task', finished, out.accept_claude.screen);
+      const files = await sh(A, 'grep -q divide calc.js && grep -q divide test.js && grep -q multiply calc.js && node test.js');
+      check('accept_both_agents_work_is_in_the_files_and_the_tests_pass', files.code === 0, files.text.slice(-400));
+      command('session.focus', { id: C.id });
+      await sleep(500);
+      await snap('accept-claude-task');
+      out.accept_smart_focus_notices_from = notices.slice();
+      check('accept_smart_focus_notice_from_a_real_agent', notices.length > 0, notices);
+    });
+
+    // 10: back to the first agent's session, by the agent's own record of it.
+    await part('return', async () => {
+      command('session.focus', { id: C.id });
+      command('continuity.open');
+      await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel nav'), 8000);
+      clickText('.context-panel nav button', 'Agent sessions'); await sleep(300);
+      const offers = () => [...document.querySelectorAll('.context-panel .small-btn')].map((b) => b.textContent.trim());
+      out.accept_sessions_offered = offers();
+      check('accept_open_sessions_are_offered_by_their_tabs', offers().includes('Go to its tab'), offers());
+      await snap('accept-sessions');
+      if (overlays.open) overlays.close();
+      await closeSession(U);
+      check('accept_grok_conversation_closed', !sessions.has(U.id));
+      command('session.focus', { id: C.id });
+      command('continuity.open');
+      await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel nav'), 8000);
+      clickText('.context-panel nav button', 'Agent sessions'); await sleep(300);
+      check('accept_closed_session_can_be_returned_to', offers().includes('Return to it'), offers());
+      clickText('.context-panel .small-btn', 'Return to it');
+      R = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused(), 15000);
+      check('accept_return_opens_a_conversation', !!R);
+      if (!R) return;
+      const up = await until(() => (phase(R) !== 'starting' ? phase(R) : null), 120000, 200);
+      check('accept_returned_conversation_ready', up === 'ready', [up, flat(R.view.status.textContent).slice(0, 300)]);
+      check('accept_earlier_conversation_loaded_from_groks_record', !!await until(() => said(R, 'user').includes('multiply(a, b)'), 15000), flat(said(R, 'user')).slice(0, 300));
+      if (up !== 'ready') return;
+      const had = R.view.col.querySelectorAll('.item.agent').length;
+      await ask(R, 'Which function did you add to calc.js earlier in this conversation? Reply with its name only.');
+      const t = await turn(R, 180000);
+      const fresh = [...R.view.col.querySelectorAll('.item.agent')].slice(had).map((e) => e.textContent).join('\n');
+      check('accept_returned_agent_remembers_its_work', t.went === true && /multiply/i.test(fresh), flat(fresh).slice(-200));
+      await snap('accept-returned');
+    });
+
+    // 14, 15, 16: failures on purpose, with the real program, and what is left standing.
+    await part('failures', async () => {
+      const others = () => sessions.has(A.id) && sessions.has(C.id) && (!R || (sessions.has(R.id) && phase(R) === 'ready'));
+      // The agent's own program ends as it starts.
+      command('session.focus', { id: A.id });
+      const F = await startAgent({ agent: 'grok', mode: 'unified', model: '', effort: '' }, { dir: repo });
+      check('accept_another_conversation_starts', !!F);
+      if (F) {
+        let ended = false;
+        for (let i = 0; i < 60 && !ended; i++) { ended = ((await native('test.agentKill', { id: F.id })) || {}).ok === true; if (!ended) await sleep(50); }
+        check('accept_agent_program_ended_as_it_started', ended);
+        check('accept_failed_start_is_said', !!await until(() => phase(F) === 'failed' && F.view.status.querySelector('.ask'), 20000), [phase(F), flat(F.view.status.textContent).slice(0, 300)]);
+        out.accept_failed_start_words = flat(F.view.status.textContent).slice(0, 300);
+        check('accept_failed_start_leaves_the_other_sessions', others(), ws().ids);
+        await snap('accept-failed-start');
+        clickText('.conv-status .pill.primary', 'Start again');
+        const up = await until(() => phase(F) === 'ready', 120000, 200);
+        check('accept_start_again_after_a_failed_start', !!up, [phase(F), flat(F.view.status.textContent).slice(0, 300)]);
+        await closeSession(F);
+      }
+      // No valid sign-in: Grok Build itself, started with an empty home folder of the run's
+      // own. The person's sign-in is not touched.
+      command('session.focus', { id: A.id });
+      await native('test.agentHome', { agent: 'grok', on: true });
+      const G = await startAgent({ agent: 'grok', mode: 'unified', model: '', effort: '' }, { dir: repo });
+      if (G) {
+        const where = await until(() => (phase(G) !== 'starting' ? phase(G) : null), 120000, 200);
+        check('accept_missing_sign_in_is_said', where === 'signIn' && /needs you to sign in/.test(G.view.status.textContent), [where, flat(G.view.status.textContent).slice(0, 300)]);
+        check('accept_tab_says_it_needs_you_to_sign_in', G.presence.state === 'needs', G.presence);
+        check('accept_nothing_can_be_sent_without_a_sign_in', G.view.input.disabled === true);
+        check('accept_missing_sign_in_leaves_the_other_sessions', others(), ws().ids);
+        await snap('accept-sign-in');
+        await native('test.agentHome', { agent: 'grok', on: false });
+        clickText('.conv-status .pill.primary', 'Try again');
+        const up = await until(() => phase(G) === 'ready', 120000, 200);
+        check('accept_try_again_works_once_signed_in', !!up, [phase(G), flat(G.view.status.textContent).slice(0, 300)]);
+        await closeSession(G);
+      }
+      await native('test.agentHome', { agent: 'grok', on: false });
+      check('accept_workspace_kept_through_the_failures', others() && S.screen === 'workspace' && ws().root.replace(/\/$/, '') === repo, ws().ids);
+      const g = await sh(A, 'test "$(git rev-list --count HEAD)" = 1 && test -z "$(git stash list)" && git status --porcelain');
+      check('accept_git_history_untouched_and_changes_kept', g.code === 0 && /M calc\.js/.test(g.text) && /M test\.js/.test(g.text), g.text.slice(-300));
+      check('accept_stage_still_there_at_the_end', S.stage.visible === true && /youtube\.com/.test(S.stage.state.url || ''), [S.stage.visible, S.stage.state.url, S.stage.state.playing]);
+      command('session.focus', { id: A.id });
+      await sleep(300);
+      await snap('accept-end');
+    });
+
+    out.window = { w: innerWidth, h: innerHeight, dpr: devicePixelRatio };
+    out.accept_finished = true;
+    await native('test.result', { key: 'interface', value: out });
+    await native('test.done');
+  }
+
   const opts = await native('test.options');
   await native('test.activate');
   if (opts.testRestore) return restoreCheck();
   if (opts.crashPhase) return crashCheck();
+  if (opts.acceptance) return acceptance();
 
   // ---------- Launchpad ----------
   await step('launchpad', async () => {
@@ -521,6 +908,24 @@ export async function run(ctx) {
     command('session.close');
     if (await until(() => overlays.kind === 'dialog', 600)) document.querySelector('.dialog .pill.primary').click();
     check('unified_closed', await until(() => !sessions.has(U.id), 5000));
+
+    // Its saved sign-in is refused as it starts. The conversation says so, sends nothing, and
+    // "Try again" starts it once the sign-in is good, with the model and level first chosen.
+    await native('test.fakeNext', { how: 'signIn' });
+    const G = await startAgent({ agent: 'fake', mode: 'unified', model: 'fake-huge', effort: 'high' }, { dir: opts.scratch });
+    check('unified_sign_in_needed_is_said', !!G && !!await until(() => phase(G) === 'signIn' && /needs you to sign in/.test(G.view.status.textContent), 15000), G && phase(G));
+    if (G) {
+      check('unified_nothing_can_be_sent_before_signing_in', G.view.input.disabled === true && G.presence.state === 'needs', G.presence);
+      await native('test.fakeNext', { how: '' });
+      clickText('.conv-status .pill.primary', 'Try again');
+      check('unified_try_again_starts_it_once_signed_in', !!await until(() => phase(G) === 'ready', 15000), phase(G));
+      const kept = (cat) => ((G.view.state.options || []).find((o) => o.category === cat) || {}).value;
+      check('unified_first_choice_kept_across_the_sign_in', !!await until(() => kept('model') === 'fake-huge' && kept('thought_level') === 'high', 5000), [kept('model'), kept('thought_level')]);
+      command('session.close');
+      if (await until(() => overlays.kind === 'dialog', 600)) document.querySelector('.dialog .pill.primary').click();
+      await until(() => !sessions.has(G.id), 5000);
+    }
+    await native('test.fakeNext', { how: '' });
   });
 
   // ---------- project context and a handoff, in a git repository of the run's own ----------

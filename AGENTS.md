@@ -71,7 +71,9 @@ cd app && scripts/selftest.sh crash --test-crash
 ```
 
 It prints what passed. Results land in `app/results/<name>/results.json` with snapshots beside it
-(git-ignored). TESTING.md says what each part means. CI runs all of this on macOS for every push
+(git-ignored). `scripts/acceptance.sh` is different: it works with the real agents signed in on
+the Mac and uses a little of the owner's plans with them (TESTING.md A-7). Run it only when the
+owner's Mac is meant to. TESTING.md says what each part means. CI runs all of this on macOS for every push
 (TESTING.md, A-6); without a Mac, `npm run check` drives the interface in Chromium with a stand-in
 host (A-5), which is useful but is not macOS verification.
 

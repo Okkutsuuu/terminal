@@ -756,3 +756,39 @@ Rejected: a small sign-in window made from the page's request (more remote surfa
 gain; to be looked at again if a site people use offers no other way to sign in), and a
 "sign in with your browser" that carries the session back into the Stage (there is no
 supported way to do that; it would mean taking the browser's cookies).
+
+## D-044 The acceptance run plays the person, with the real agents, and says what it pressed (accepted, 14 Dec 2026, v0.2)
+
+- **Why it exists.** v0.2 is not done because a stand-in agent passes. Its gate is a real task
+  moved between two real agents on a real Mac (RELEASE-READINESS.md). `scripts/acceptance.sh`
+  runs that gate with the app's own controls, so it can be repeated and its result read.
+- **What it may do that nothing else may.** The self-test answers the stand-in agent's
+  questions and never a real agent's. The acceptance run alone goes further, in a throwaway
+  git repository it made itself: it sends real messages to Grok Build and Claude Code (a
+  little of the owner's plans with them is used), it approves its own handoff, it presses the
+  agent's own "allow once" at a request in a conversation, and it presses Return at Claude
+  Code's question about trusting that folder and at its questions about editing the
+  repository's two files. It answers nothing whose files are outside the repository, and
+  nothing that is not about an edit: such a request is left unanswered and the turn is
+  stopped. Every answer it gave is listed in the results (`accept_log`).
+- **What does not change.** The app itself still answers no agent's question, starts no agent
+  with a permission mode of Okkutsu's choosing, and writes no agent's configuration. The run
+  uses the same buttons and keys a person has, and the code for it is only reached with
+  `--selftest --test-acceptance`.
+- **Money.** The run sends nothing if either agent is signed out, or would be billed as API
+  usage (a billing variable in the environment, or a sign-in by key).
+- **Failures on purpose, with the real program.** The agent's own process is ended as it
+  starts (a hook that exists only in the self-test), and Grok Build is started once with an
+  empty home folder of the run's own, where it has no sign-in. The owner's sign-in is not
+  touched, read or moved.
+- **The picture.** A real `⌘V` needs the owner's clipboard, which a test must not take. The
+  run takes a picture of its own window, puts the file's bytes on a pasteboard of its own and
+  pastes from that, through the same code as any paste. The code the agent is asked to read is
+  printed only on that screen, so a right answer means the picture was seen. A screenshot from
+  the real clipboard stays on the by-hand list (TESTING.md A-4).
+
+Rejected: starting Claude Code with a flag or a settings file that allows edits without
+asking (that would be Okkutsu choosing an agent's permissions, which it never does, and it
+would hide the very prompts the run should show working), and calling the gate passed from
+the stand-in agent's run.
+

@@ -61,7 +61,8 @@ final class SelfTest {
             self.results["fatal"] = "The interface did not boot."
             self.finish()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in
+        // The acceptance run waits on real agents doing real work, so it gets longer.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (app.options.testAcceptance != nil ? 1800 : 600)) { [weak self] in
             guard let self, !self.finished else { return }
             self.results["fatal"] = "Timed out."
             self.finish()
@@ -87,6 +88,7 @@ final class SelfTest {
                    "testRestore": app.options.testRestore?.path ?? NSNull(),
                    "crashPhase": crashed ? "check" : (app.options.testCrash ? "run" : ""),
                    "fakeAgent": app.catalog.spec("fake") != nil,
+                   "acceptance": app.options.testAcceptance?.path ?? NSNull(),
                    "scratch": scratch.path], nil)
         case "test.result":
             if let k = b["key"] as? String { results[k] = b["value"] ?? NSNull() }
@@ -200,7 +202,9 @@ final class SelfTest {
             // A paste, from a pasteboard of this run's own: the person's clipboard is never
             // touched. `what`: "picture" (a drawn PNG, as a screenshot is), "photo" (a large one
             // that nothing compresses), "text", "junk" (bytes that claim to be a PNG and are
-            // not), "file" (a picture file, as copied in Finder).
+            // not), "file" (a picture file, as copied in Finder), "shot" (a picture this run
+            // took of its own window with `test.snap`, by its name: the file's bytes as they
+            // are, the way a screenshot arrives).
             let pb = NSPasteboard.withUniqueName()
             pb.clearContents()
             switch b["what"] as? String ?? "" {
@@ -208,6 +212,9 @@ final class SelfTest {
             case "photo": if let png = Self.photo() { pb.setData(png, forType: .png) }
             case "junk": pb.setData(Data("this only claims to be a picture".utf8), forType: .png)
             case "file": if let url = pictureFile() { pb.writeObjects([url as NSURL]) }
+            case "shot":
+                let name = (b["name"] as? String ?? "").filter { $0.isLetter || $0.isNumber || $0 == "-" }
+                if let png = try? Data(contentsOf: dir.appendingPathComponent("\(name).png")) { pb.setData(png, forType: .png) }
             default: pb.setString(b["text"] as? String ?? "", forType: .string)
             }
             app.edit("paste", from: pb)
@@ -236,6 +243,25 @@ final class SelfTest {
             reply(nil, nil)
         case "test.images":
             reply(app.images.report(), nil)
+        case "test.stageWatch":
+            // The acceptance run: something real playing in the Stage beside the work, muted.
+            Task { reply(await self.watch(), nil) }
+        case "test.agentKill":
+            // Ends one conversation's own agent process, as a crash of the agent would.
+            reply(["ok": app.unified.testKill(b["id"] as? Int ?? -1)], nil)
+        case "test.agentHome":
+            // The acceptance run: the next starts of one agent's conversations get an empty
+            // home folder of this run's own, where the agent has no sign-in. With `on` false
+            // it gets the person's own home again. The person's sign-in is never touched.
+            guard let agent = b["agent"] as? String, app.options.testAcceptance != nil else { reply(["ok": false], nil); return }
+            if b["on"] as? Bool == true {
+                let home = dir.appendingPathComponent("empty-home")
+                try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+                app.unified.testHome[agent] = home.path
+            } else {
+                app.unified.testHome[agent] = nil
+            }
+            reply(["ok": true], nil)
         case "test.done":
             finish()
             reply(nil, nil)
@@ -376,6 +402,29 @@ final class SelfTest {
         }
         r["more"] = more
         return r
+    }
+
+    /// A YouTube page that plays without signing in, loaded muted and started: what the
+    /// acceptance run has in the Stage while the agents work.
+    private func watch() async -> [String: Any] {
+        let s = app.ensureStage()
+        s.testPlatform = nil
+        func limit(_ op: @escaping @MainActor () async -> Any?) async -> Any { await Self.within(8, op) ?? NSNull() }
+        s.load(URL(string: "https://www.youtube.com/watch?v=aqz-KE-bpKQ")!, holdPlayback: true)
+        let began = Date()
+        var found = false
+        while Date().timeIntervalSince(began) < 30 {
+            let ready = await limit { await s.isolated("return location.hostname.endsWith('youtube.com') && !!document.querySelector('video')") }
+            if ready as? Bool == true { found = true; break }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        guard found else { return ["video_found": false, "seconds_to_video": Int(Date().timeIntervalSince(began))] }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        _ = await limit { await s.mute(true); return true }
+        _ = await limit { await s.play(); return true }
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        return ["video_found": true, "seconds_to_video": Int(Date().timeIntervalSince(began)),
+                "platform": s.state["platform"] ?? "", "state": await limit { await s.playbackState() }]
     }
 
     private func site(_ id: String, _ address: String, host: String) async -> [String: Any] {
