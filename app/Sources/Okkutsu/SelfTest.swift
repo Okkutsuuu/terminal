@@ -71,12 +71,15 @@ final class SelfTest {
             reply(["ok": loadNeutralClip()], nil)
         case "test.crash":
             // Ends the interface's own process, as a crash would. WebKit has no public call for
-            // that, so this one is looked up by name, and only in a run started with --test-crash.
-            let end = NSSelectorFromString("_killWebContentProcess")
-            guard app.options.testCrash, !crashed, app.web.responds(to: end) else { reply(["ok": false], nil); return }
+            // that, so its process id is looked up by name, and only in a run started with
+            // --test-crash. (WebKit's own _killWebContentProcess is accepted on macOS 27.2 but
+            // leaves the process running.)
+            let pid = app.web.responds(to: NSSelectorFromString("_webProcessIdentifier"))
+                ? (app.web.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0) : 0
+            guard app.options.testCrash, !crashed, pid > 0 else { reply(["ok": false], nil); return }
             crashed = true
             reply(["ok": true], nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in _ = self?.app.web.perform(end) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { _ = kill(pid, SIGKILL) }
         case "test.flow":
             // How often a session's reading was held back, what is waiting, and this process's size.
             let f = app.sessions.entries[b["id"] as? Int ?? -1]?.pty.flow

@@ -83,7 +83,7 @@ export async function run(ctx) {
       await sleep(900);   // the layout is handed to the host 400 ms after the last change
       await native('test.result', { key: 'interface_before_crash', value: out });
       const r = await native('test.crash');
-      if (!r || !r.ok) { check('crash_could_be_caused', false, 'this WebKit has no call to end the process'); await native('test.result', { key: 'interface', value: out }); await native('test.done'); }
+      if (!r || !r.ok) { check('crash_could_be_caused', false, 'this WebKit does not say which process draws the interface'); await native('test.result', { key: 'interface', value: out }); await native('test.done'); }
       return;
     }
     const all = [...sessions.values()];
@@ -91,7 +91,8 @@ export async function run(ctx) {
     check('crash_back_in_one_workspace', S.screen === 'workspace' && ws() && ws().ids.length === 2, ws() && ws().ids);
     const A = await until(() => all.find((s) => pidOf(s, 'okk-a')), 6000);
     const B = await until(() => all.find((s) => pidOf(s, 'okk-b')), 6000);
-    check('crash_screens_drawn_again', !!A && !!B, all.map((s) => tail(s, 6).trim().slice(-80)));
+    // Found by what each shell printed before the crash, so its screen has been drawn again.
+    check('crash_screens_drawn_again', !!A && !!B, [A && pidOf(A, 'okk-a'), B && pidOf(B, 'okk-b')]);
     if (A && B) {
       check('crash_hidden_session_kept_its_grid', A.view.term.cols === B.view.term.cols && A.view.term.cols >= 80, [A.view.term.cols, B.view.term.cols]);
       check('crash_focus_kept', focused() === B, focused() && focused().id);

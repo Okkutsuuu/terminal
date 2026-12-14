@@ -235,11 +235,15 @@ a browser harness on Linux. The workflow can read the repository and nothing els
 secrets. Only `actions/checkout`, `actions/setup-node` and `actions/upload-artifact` are used, at
 their major-version tags. Pinning them to commit hashes is stricter and is listed as a hardening
 step in RELEASE-READINESS.md. A hosted runner is a virtual Mac with a small screen and no GPU:
-its results count for correctness on macOS, not for performance.
+its results count for correctness on macOS, not for performance. With `--selftest --size` the
+window keeps its size on a smaller screen, so the runner checks the same layout as a real Mac.
 
-## D-026 The crash test asks WebKit by name to end the interface's process (accepted, 13 Dec 2026, v0.1.1)
+## D-026 The crash test ends the interface's process by its process id (accepted, 13 Dec 2026, v0.1.1)
 
 There is no public way to end a web view's content process, and D-022 has to be tested on a real
-Mac. With `--selftest --test-crash` only, the self-test calls WebKit's `_killWebContentProcess`
-by name if it exists. It is unreachable in normal use (the message is refused without both
-flags), and if a future WebKit drops the method the test reports that it could not run.
+Mac. With `--selftest --test-crash` only, the self-test reads the web view's
+`_webProcessIdentifier` by name and sends that process `SIGKILL`, which is what a crash looks
+like from outside. (WebKit's `_killWebContentProcess` was tried first: it worked on macOS 26 and
+left the process running on macOS 27.2.) It is unreachable in normal use (the message is refused
+without both flags), and if a future WebKit drops the property the test reports that it could not
+run.

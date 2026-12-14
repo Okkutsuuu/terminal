@@ -30,7 +30,7 @@ PTYs or the interface) held under review and under the self-test's probes.
 
 | # | Severity | Finding | Status | In v0.1.1 |
 |---|---|---|---|---|
-| A-01 | Medium | A session's terminal descriptor could stay open after the session ended | Verified by test: 2 of 40 left open on macOS 26 | Fixed |
+| A-01 | Medium | A session's terminal descriptor could stay open after the session ended | Verified by test: 4 of 40 left open on macOS 27.2, 2 of 40 on macOS 26 | Fixed |
 | A-02 | High | When WebKit's process for the interface died, every session was hung up | Verified in code; the new behaviour verified on macOS 26 | Fixed (D-022) |
 | A-03 | High | No flow control: fast output grew memory without limit | Verified in code; the new behaviour verified on macOS 26 | Fixed (D-023) |
 | A-04 | High | The idle Launchpad kept WebKit's GPU process at about 80 % of a core | Verified by measurement on the development Mac | Fixed (D-024) |
@@ -38,7 +38,7 @@ PTYs or the interface) held under review and under the self-test's probes.
 | A-06 | Medium | Writes to a PTY were blocking; a program that stopped reading could stall closing | Suspected | Fixed |
 | A-07 | Medium | An exit could be reported before the last output was read | Verified in code; covered by a test now | Fixed |
 | A-08 | Medium | A descriptor or process id could be used after it was closed or reaped | Suspected (a race) | Fixed |
-| A-09 | Medium | The Stage did not refuse microphone and camera requests itself | Verified in code; refusal verified on macOS 26 | Fixed |
+| A-09 | Medium | The Stage did not refuse microphone and camera requests itself | Verified in code; refusal verified on both Macs | Fixed |
 | A-10 | Low | A Stage page that crashed its process was reloaded without limit | Verified in code | Fixed |
 | A-11 | Low | A shell that ignored hang-up left a tab that could not be closed | Verified by test | Fixed |
 | A-12 | Low | Output arriving before a terminal view existed was buffered without limit | Verified in code | Fixed (by A-03) |
@@ -59,8 +59,9 @@ PTYs or the interface) held under review and under the self-test's probes.
 `PTYSession` closed its descriptor in the read source's cancel handler through a weak reference
 to itself. When the process exit was handled first, the owner released the session, and the
 handler then found nothing to close. `PTYLeakTests` starts 40 short sessions and counts open
-descriptors before and after. Against the v0.1 code on macOS 26 it fails with 2 left open (11
-against 9); the rate depends on timing. Against v0.1.1 it passes. A long-running window that
+descriptors before and after. Against the v0.1 code it fails: 4 left open on the development Mac
+(18 against 14, the same in three runs) and 2 on macOS 26 in CI; the rate depends on timing.
+Against v0.1.1 it passes on both. A long-running window that
 opens and closes many tabs would slowly approach the process's descriptor limit, after which new
 terminals fail to start.
 
@@ -74,15 +75,17 @@ ends a content process on its own crash and under memory pressure, so an agent i
 long task could be killed by something unrelated to it. Fixed as D-022. The self-test's crash run
 ends the interface's process on purpose and checks that both shells are the same processes
 afterwards, the layout and focus are back, the screens are drawn again and the programs were told
-to redraw: 11 of 11 on macOS 26.
+to redraw: 11 of 11 on macOS 27.2 and on macOS 26.
 
 ### A-03 No flow control (High, verified)
 
 The host read each PTY as fast as it could and queued everything for the web view. With `yes`
 running, the queue, WebKit's message queue and xterm.js's write buffer all grow until something
-is killed. Fixed as D-023. The self-test floods a shell for three seconds and checks that reading
-was held back, that the backlog stayed under the limit, that Control-C got the prompt back (0.13 s
-on the CI Mac) and that the host's memory stayed flat (2 MB of growth).
+is killed. Fixed as D-023. The self-test floods a shell for three seconds and checks that the
+backlog stayed under the limit, that Control-C got the prompt back (0.13 s on both Macs) and that
+the host's memory stayed flat (1 MB of growth); a unit test checks that reading pauses when the
+terminal does not keep up and resumes when it does. Throughput is unchanged (18.5 to 19.6 MB/s
+against 18.5 before).
 
 ### A-04 Idle Launchpad load (High, verified by measurement)
 
@@ -92,8 +95,10 @@ on the CI Mac) and that the host's memory stayed flat (2 MB of growth).
 | v0.1 with the ring animation turned off | 0 %, 22 MB | 0 %, 54 MB | — | 105 MB |
 | v0.1 with the animation on and the mask removed | 13.2 %, 334 MB | 7.7 % | — | — |
 
-The animation was the whole load and the mask most of it. Fixed as D-024. The v0.1.1 measurement
-on the same Mac is in RELEASE-READINESS.md.
+The animation was the whole load and the mask most of it. Fixed as D-024. v0.1.1 on the same
+Mac: GPU process 3.3 % and 219 MB, web content 3.8 %, host 4.5 %; 11.6 % of a core in all against
+86 %, and nothing at all when another app is in front. The host's share rose from 0.5 %
+(RELEASE-READINESS.md says why and where that goes next).
 
 ### A-05 Paste could end itself (Medium, verified)
 
@@ -159,8 +164,8 @@ status display-only (SECURITY.md).
 
 | | State |
 |---|---|
-| macOS 27.2, Apple M5 Max, 48 GB (development Mac) | v0.1 fully checked; v0.1.1 results in RELEASE-READINESS.md |
-| macOS 26, GitHub-hosted Apple silicon runner (virtual, small screen, no GPU) | v0.1.1: build, 53 Swift tests, 33 interface tests, self-test 46 of 46, crash run 11 of 11 |
+| macOS 27.2, Apple M5 Max, 48 GB (development Mac) | v0.1 and v0.1.1 fully checked (RELEASE-READINESS.md) |
+| macOS 26, GitHub-hosted Apple silicon runner (virtual, no GPU) | v0.1.1: build, 53 Swift tests, 33 interface tests, self-test 71 of 71, crash run 11 of 11 |
 | macOS 14 and 15 | Not verified. The package's minimum is macOS 14; nothing newer is known to be required |
 | Target Mac: M3, 16 GB | Not verified |
 | Intel Macs | Not supported (PRODUCT.md) |

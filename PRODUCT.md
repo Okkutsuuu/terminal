@@ -1,10 +1,11 @@
 # Okkutsu Terminal: product
 
-Status: v0.1 Foundation, in Phase Zero (technical feasibility). Last updated 13 December 2026.
+Status: v0.1 Foundation built and stabilized (v0.1.1); v0.2 Unification in progress
+([ROADMAP.md](ROADMAP.md)). Last updated 14 December 2026.
 
 Okkutsu Terminal is a standalone macOS terminal for people who work with coding agents. The
 terminal is the product: real pseudo-terminals, a native shell, and the agents people already use
-(Claude Code, Codex, OpenCode) running unmodified. Around it, Okkutsu adds a Stage for media while
+(Claude Code, Codex, Grok Build, OpenCode) running unmodified. Around it, Okkutsu adds a Stage for media while
 an agent works, and Smart Focus, which tells the person when an agent is waiting for them.
 
 The approved visual direction is **Zero Gravity** ([DESIGN.md](DESIGN.md)). It is not to be

@@ -10,8 +10,8 @@ renders of the interface are useful for layout, not for terminal, media or windo
 
 | Machine | What ran | When |
 |---|---|---|
-| Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: see RELEASE-READINESS.md | 13 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, 1024-point screen, no GPU) | v0.1.1: A-1 with the disk image, A-2 (46 of 46), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since | 13 Dec 2026 |
+| Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since | 14 Dec 2026 |
 | CI: Linux, Chromium | A-5 (28 of 28) and the interface unit tests. Not macOS verification | 13 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
@@ -45,8 +45,8 @@ shell, typing and output, presence from OSC 7501 written by the test into its ow
 docked Stage with a synthetic clip (never a website), the 80-column rule, splits, Smart Focus
 quieting and releasing the clip, close confirmation, palette, find, every Settings section, dark
 appearance, float and dock, the now-playing chip, and closing the last workspace. Since v0.1.1
-it also floods a shell with `yes` for three seconds (reading is held back, Control-C still gets
-the prompt back, host memory stays flat), pastes text that contains an end-of-paste marker into
+it also floods a shell with `yes` for three seconds (the backlog stays bounded, Control-C still
+gets the prompt back, host memory stays flat), pastes text that contains an end-of-paste marker into
 `cat -v` (one paste arrives), and asks for the microphone from a Stage page (refused). It types
 only into shells it opened and never runs an agent. Optional: `--test-sites` loads one YouTube video,
 muted, and records pause, mute and suspension (needs a normal network); `--test-agents` starts
@@ -87,7 +87,7 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `interface.keystroke_echo_ms` | Key sent to its echo parsed by xterm.js, through the PTY | p95 < 5 |
 | `interface.throughput` | 9.4 MB of output through the PTY and the terminal engine | record MB/s |
 | `interface.flood` | Three seconds of `yes`: host memory before, during and after; seconds from Control-C to a prompt | flat; under a second |
-| `interface.not_checked` | What this run could not check and why (a window under 1180 points has no orbit) | read it |
+| `interface.not_checked` | What this run could not check and why (a window under 1180 points has no orbit) | empty at 1440 by 900 |
 | `interface_before_crash`, `interface` | With `--test-crash`: the checks before and after the interface's process ended | all ok |
 | `interface.stage_page_*` | From the Stage page's own world: no bridge, no controls, no app files | ok |
 | `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action | as described |
@@ -102,11 +102,17 @@ play resumed, WebKit suspension stopped it and release restarted it; with the mu
 mute held through a 3 s pause and the next play. Later runs on a slow network (15 s to load apple.com) never got YouTube's player
 started; no conclusion drawn from those.
 
-**Results, v0.1.1, CI Mac (macOS 26), 13 Dec 2026.** 46 of 46, and 11 of 11 in the crash run, no
-interface errors, no rejected messages. The runner has a 1024 by 674 point window, one device
-pixel per point and no GPU, so it has no Launchpad orbit to check, and
-its timings (boot 2.5 to 4.9 s, 1.4 MB/s) say nothing about a real Mac. Keystroke echo there:
-median 2 ms, p95 7 ms. Flood: reading paused, Control-C to prompt 0.13 s, host memory +2 MB.
+**Results, v0.1.1, development Mac, 13 Dec 2026.** 72 of 72 (the run still had one check that
+has since been turned into a recorded number), crash run 11 of 11, restore 2 of 2 and 5 of 5, no
+interface errors, no rejected messages. Boot 227 ms, keystroke echo median 1 ms and p95 2 to 4 ms,
+throughput 18.5 and 19.6 MB/s. The measurements are in RELEASE-READINESS.md.
+
+**Results, v0.1.1, CI Mac (macOS 26), 14 Dec 2026.** 71 of 71, and 11 of 11 in the crash run, no
+interface errors, no rejected messages, at the same 1440 by 900 window and 172 by 36 grid as the
+development Mac (the self-test keeps its window size on the runner's smaller screen). The runner
+is virtual, draws one device pixel per point and has no GPU, so its timings (boot 2.7 to 5.2 s,
+2.5 MB/s) say nothing about a real Mac. Keystroke echo there: median 1 ms, p95 5 ms. Flood:
+Control-C to prompt 0.13 s, host memory +1 MB.
 
 ### A-3 Unit tests
 
