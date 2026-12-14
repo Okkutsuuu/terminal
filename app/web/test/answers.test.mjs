@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choicesOn, towardsYes, requestAnswer } from '../js/selftest-answers.js';
+import { choicesOn, towardsYes, requestAnswer, codeRead } from '../js/selftest-answers.js';
 
 test('a numbered question with yes first: Return at once', () => {
   const c = choicesOn(' Do you want to make this edit to calc.js?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No, and tell Claude what to do differently (esc)\n');
@@ -61,4 +61,24 @@ test('a request that names no file by its path is allowed only when its words na
   assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit calc.js', folder: repo, named: ours }), 'allow');
   assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit notes.txt', folder: repo, named: ours }), 'decline');
   assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit calc.js', folder: repo }), 'decline');
+});
+
+test('a code read off a picture: letter for letter, or with one character taken for another', () => {
+  assert.deepEqual(codeRead('OKKRPAE9', 'OKKRPAE9'), { read: 'exact', seen: 'OKKRPAE9' });
+  assert.deepEqual(codeRead('OKKRPAE9', 'The code is okkrpae9.'), { read: 'exact', seen: 'OKKRPAE9' });
+  // What Grok Build 2.0.21 answered on the development Mac: one K read as an X.
+  assert.deepEqual(codeRead('OKKRPAE9', "I'll add multiply to calc.js. FINISHED\nOKXRPAE9"), { read: 'near', seen: 'OKXRPAE9' });
+  assert.deepEqual(codeRead('OKKRPAE9', 'The code is `OKKRPAF9`'), { read: 'near', seen: 'OKKRPAF9' });
+});
+
+test('a code read off a picture: two characters wrong, one missing, or only the part the question gave is not a reading', () => {
+  assert.equal(codeRead('OKKRPAE9', 'OKXRPAF9').read, 'no');
+  assert.equal(codeRead('OKKRPAE9', 'OKKRPAE').read, 'no');
+  assert.equal(codeRead('OKKRPAE9', 'OKK RPAE9').read, 'no');
+  assert.equal(codeRead('OKKRPAE9', 'A code that starts with OKK is printed in it. I cannot see any picture.').read, 'no');
+  assert.equal(codeRead('OKKRPAE9', '').read, 'no');
+  assert.equal(codeRead('OKKRPAE9', null).read, 'no');
+  // A short code is never read "nearly": one character of three is no evidence.
+  assert.equal(codeRead('OKK', 'OKX').read, 'no');
+  assert.equal(codeRead('', 'anything').read, 'no');
 });

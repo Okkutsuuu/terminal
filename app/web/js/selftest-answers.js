@@ -41,3 +41,26 @@ export function requestAnswer({ about = '', paths = [], text = '', folder = '', 
   if (paths.length) return paths.every(inside) ? 'allow' : 'decline';
   return !!named && named.test(text) ? 'allow' : 'decline';
 }
+
+/// Whether an agent's reply holds the code that was printed in a picture it was sent (the
+/// acceptance run's part "picture"). 'exact' when the code is in it letter for letter; 'near'
+/// when a run of letters and digits in it is the code with one character read as another (an
+/// agent reading small terminal letters off a screenshot gets one wrong now and then, and the
+/// code's random characters cannot be guessed that closely); 'no' otherwise. `seen` is what
+/// was taken for the code. Never 'near' for a code shorter than eight characters.
+export function codeRead(code, reply) {
+  const want = String(code || '').toUpperCase();
+  const text = String(reply || '').toUpperCase();
+  if (!want) return { read: 'no', seen: '' };
+  if (text.includes(want)) return { read: 'exact', seen: want };
+  if (want.length >= 8) {
+    for (const word of text.match(/[A-Z0-9]+/g) || []) {
+      for (let i = 0; i + want.length <= word.length; i++) {
+        let off = 0;
+        for (let k = 0; k < want.length && off < 2; k++) if (word[i + k] !== want[k]) off++;
+        if (off === 1) return { read: 'near', seen: word.slice(i, i + want.length) };
+      }
+    }
+  }
+  return { read: 'no', seen: '' };
+}

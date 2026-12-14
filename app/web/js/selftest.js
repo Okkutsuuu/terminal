@@ -3,7 +3,7 @@
 // into the shells it opened itself. It answers the questions of the tests' own stand-in agent
 // and never a real agent's. The one exception is the acceptance run (`acceptance` below),
 // which says what it answers and why.
-import { choicesOn, towardsYes, requestAnswer } from './selftest-answers.js';
+import { choicesOn, towardsYes, requestAnswer, codeRead } from './selftest-answers.js';
 import { orbit } from './launchpad.js';
 import { leavingNow, still } from './motion.js';
 
@@ -646,7 +646,9 @@ export async function run(ctx) {
       await until(() => focused() === A, 3000);
       await sh(A, `printf '\\n\\n      %s\\n\\n      %s\\n\\n' ${code} ${code}`);
       await sleep(700);
-      await snap('accept-shot');
+      // As a screenshot is: every pixel the display has for the window. (A picture with one
+      // pixel to a point, as the run's other pictures are, has letters eleven pixels tall.)
+      out.accept_shot = await native('test.snap', { name: 'accept-shot', real: true });
       command('session.focus', { id: U.id });
       await until(() => focused() === U && phase(U) === 'ready', 8000);
       check('accept_attach_button_where_grok_takes_images', U.view.state.images === true, U.view.state.images);
@@ -660,7 +662,12 @@ export async function run(ctx) {
       const t = await turn(U, 240000);
       const note = [...U.view.col.querySelectorAll('.item.user .sent-note')].pop();
       check('accept_received_is_said_once_grok_took_the_picture', !!note && /received the image/.test(note.textContent), note && note.textContent);
-      check('accept_grok_read_the_code_in_the_screenshot', t.went === true && said(U).includes(code), [code, flat(said(U)).slice(-200)]);
+      // Read letter for letter, or with one of its eight characters taken for another: five of
+      // them are random and in no text the agent was given, so either shows the picture itself
+      // was read. Which of the two it was is written down (D-044).
+      const reading = codeRead(code, said(U));
+      out.accept_grok_reading = { code, ...reading };
+      check('accept_grok_read_the_code_in_the_screenshot', t.went === true && reading.read !== 'no', [code, reading, flat(said(U)).slice(-200)]);
       const rep = await native('test.images');
       check('accept_nothing_is_held_after_sending', rep.held === 0 && rep.files.length === 0, rep);
     });
@@ -768,22 +775,29 @@ export async function run(ctx) {
 
     // 10: back to the first agent's session, by the agent's own record of it.
     await part('return', async () => {
-      command('session.focus', { id: C.id });
-      command('continuity.open');
-      await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel nav'), 8000);
-      clickText('.context-panel nav button', 'Agent sessions'); await sleep(300);
       const offers = () => [...document.querySelectorAll('.context-panel .small-btn')].map((b) => b.textContent.trim());
-      out.accept_sessions_offered = offers();
-      check('accept_open_sessions_are_offered_by_their_tabs', offers().includes('Go to its tab'), offers());
+      const panelSays = () => flat((document.querySelector('.context-panel .body') || {}).textContent || '').slice(0, 300);
+      // The panel says "Reading the project" until git has answered, which takes as long as it
+      // takes: the list is waited for. (The run of 14 December on the development Mac looked
+      // after a fixed 300 ms, found the list not drawn yet, and never pressed "Return to it".)
+      const sessionsList = async (want) => {
+        command('session.focus', { id: C.id });
+        command('continuity.open');
+        await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel nav'), 8000);
+        clickText('.context-panel nav button', 'Agent sessions');
+        await until(() => offers().includes(want), 20000, 100);
+        return [offers(), panelSays()];
+      };
+      let list = await sessionsList('Go to its tab');
+      out.accept_sessions_offered = list[0];
+      check('accept_open_sessions_are_offered_by_their_tabs', list[0].includes('Go to its tab'), list);
       await snap('accept-sessions');
       if (overlays.open) overlays.close();
       await closeSession(U);
       check('accept_grok_conversation_closed', !sessions.has(U.id));
-      command('session.focus', { id: C.id });
-      command('continuity.open');
-      await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel nav'), 8000);
-      clickText('.context-panel nav button', 'Agent sessions'); await sleep(300);
-      check('accept_closed_session_can_be_returned_to', offers().includes('Return to it'), offers());
+      list = await sessionsList('Return to it');
+      check('accept_closed_session_can_be_returned_to', list[0].includes('Return to it'), list);
+      await snap('accept-sessions-closed');
       clickText('.context-panel .small-btn', 'Return to it');
       R = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused(), 15000);
       check('accept_return_opens_a_conversation', !!R);
@@ -1695,6 +1709,26 @@ export async function run(ctx) {
     }
     const heavyWidth = Number((/\[(\d+)\]$/.exec(seen) || [0, 0])[1]);
     check('vision_heavy_picture_comes_out_smaller_as_jpeg', !!heavy && /· JPEG\. Made smaller from 3072 × 2048\./.test(seen) && heavyWidth > 0 && heavyWidth < 3072, seen || U.view.noteEl.textContent);
+
+    // A picture of this window as a screenshot is, with every pixel the display has for it
+    // (the acceptance run sends one to a real agent): it is that large, and it is taken in.
+    await until(() => phase(U) === 'ready', 8000);
+    const shot = (await native('test.snap', { name: 'vision-shot', real: true })) || {};
+    const px = Array.isArray(shot.pixels) ? shot.pixels : [0, 0];
+    check('vision_window_shot_has_the_displays_own_pixels', !!shot.file && shot.scale === devicePixelRatio && px[0] === Math.round(innerWidth * shot.scale) && px[1] === Math.round(innerHeight * shot.scale), [shot, devicePixelRatio, innerWidth, innerHeight]);
+    await native('test.paste', { what: 'shot', name: 'vision-shot' });
+    const shotThumb = await until(() => thumbs(U)[0], 30000);
+    let shotSeen = '';
+    if (shotThumb) {
+      U.view.tray.querySelector('.thumb .pic').click();
+      const panel = await until(() => overlays.kind === 'dialog' && document.querySelector('.look'), 5000);
+      shotSeen = panel ? panel.textContent : '';
+      clickText('.look .pill', 'Done');
+      await until(() => !overlays.open, 2000);
+      U.view.tray.querySelector('.thumb .x').click();
+      await until(() => thumbs(U).length === 0, 3000);
+    }
+    check('vision_window_shot_is_taken_in_at_its_size', !!shotThumb && px[0] > 0 && shotSeen.includes(`${px[0]} × ${px[1]}`), shotSeen || U.view.noteEl.textContent);
 
     // No more than eight wait at a time: the ninth is left out, and said to be.
     await until(() => phase(U) === 'ready', 8000);

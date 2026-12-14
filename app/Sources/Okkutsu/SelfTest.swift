@@ -99,7 +99,8 @@ final class SelfTest {
             reply(nil, nil)
         case "test.snap":
             let name = (b["name"] as? String ?? "snap").filter { $0.isLetter || $0.isNumber || $0 == "-" }
-            Task { reply(await self.snapshot(name), nil) }
+            let real = b["real"] as? Bool == true
+            Task { reply(await self.snapshot(name, real: real), nil) }
         case "test.activate":
             // Kept above other windows for the run, so what it draws is what it checks.
             app.window.level = .floating
@@ -384,8 +385,12 @@ final class SelfTest {
 
     // MARK: Snapshots
 
-    /// The interface with the docked Stage drawn where it sits, as the person sees the window.
-    private func snapshot(_ name: String) async -> [String: Any] {
+    /// The interface with the docked Stage drawn where it sits, as the person sees the window,
+    /// written into the results folder. `real`: with every pixel the display has for the
+    /// window, as a screenshot has; the others have one to a point (half of that on most Macs),
+    /// which is enough to look at. The picture an agent is asked to read is a real one: letters
+    /// eleven pixels tall are not what a person's screenshot holds.
+    private func snapshot(_ name: String, real: Bool = false) async -> [String: Any] {
         let web = app.web!
         // WebKit holds animation frames, and so the terminal's drawing, while the window is
         // covered: a picture taken then can be stale. Recorded so such a run is not taken as clean.
@@ -407,9 +412,26 @@ final class SelfTest {
             }
             return true
         }
+        let url = dir.appendingPathComponent("\(name).png")
+        if real {
+            let scale = max(1, app.window.backingScaleFactor)
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded()), pixelsHigh: Int((size.height * scale).rounded()),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: rep) else { return ["error": "encode failed"] }
+            // The bitmap is as large as the window in points, with `scale` pixels to a point.
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            image.draw(in: NSRect(origin: .zero, size: size))
+            context.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+            guard let png = rep.representation(using: .png, properties: [:]) else { return ["error": "encode failed"] }
+            do { try png.write(to: url) } catch { return ["error": "write failed"] }
+            return ["file": url.lastPathComponent, "pixels": [rep.pixelsWide, rep.pixelsHigh], "scale": Double(scale)]
+        }
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return ["error": "encode failed"] }
-        let url = dir.appendingPathComponent("\(name).png")
         do { try png.write(to: url) } catch { return ["error": "write failed"] }
         return ["file": url.lastPathComponent]
     }
