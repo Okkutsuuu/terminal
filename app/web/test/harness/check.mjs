@@ -1072,14 +1072,16 @@ try {
   await page.waitForFunction(() => document.querySelector('.stage .empty'), null, { timeout: 8000 });
   const pills = await page.locator('.stage .empty .pill').allTextContents();
   check('every listed platform can be opened from an empty Stage', pills.join('|') === 'YouTube|YouTube Shorts|Instagram|Instagram Reels|TikTok|Twitch|X|Reddit|Spotify|Open a link', pills);
-  const showing = (extra) => page.evaluate((extra) => window.okk.stage({ url: 'https://www.tiktok.com/', loaded: true, platform: 'tiktok', title: 'A clip', artist: '', playing: true,
-    muted: false, suspended: false, loading: false, shape: 'vertical', signinBlocked: false, windowRefused: false, outside: false, canPause: false, canMute: false, quiet: '', pausedFor: '', ...extra }), extra);
+  // The state as the host sends it. `view` counts the Stage's web views.
+  let view = 1;
+  const showing = (extra) => page.evaluate((extra) => window.okk.stage({ url: 'https://www.tiktok.com/', loaded: true, platform: 'tiktok', place: 'TikTok', title: 'A clip', artist: '', playing: true,
+    muted: false, suspended: false, loading: false, shape: 'vertical', signinBlocked: false, windowRefused: false, outside: false, canOpenOutside: true, canPause: false, canMute: false, quiet: '', pausedFor: '', ...extra }), { view, ...extra });
   await showing({});
   const untested = await page.evaluate(() => ({ buttons: document.querySelectorAll('.stage .controls .big').length, note: (document.querySelector('.stage .controls .note') || {}).textContent || '',
     rect: window.__host.stageLayout && window.__host.stageLayout.rect }));
   check('a platform whose pause and mute are not tested shows neither, and says Smart Focus only notifies',
     untested.buttons === 0 && /not tested on TikTok yet/.test(untested.note) && /Smart Focus can only notify/.test(untested.note), untested);
-  await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', shape: 'landscape', canPause: true, canMute: true });
+  await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', place: 'YouTube', shape: 'landscape', canPause: true, canMute: true });
   check('a tested platform shows pause and mute', await page.locator('.stage .controls .big').count() === 2);
   await showing({});
   const plain = await page.evaluate(() => window.__host.stageLayout.rect);
@@ -1101,6 +1103,62 @@ try {
     /Also open in your browser/.test(outside) && /outside Okkutsu/.test(outside) && /Smart Focus cannot quiet it/.test(outside) && /does not sign the Stage in/.test(outside), outside);
   await showing({});
   check('with nothing to say, the media has its whole room back', (await page.locator('.stage .tell').count()) === 0 && (await page.evaluate(() => window.__host.stageLayout.rect[3])) === plain[3]);
+  await showing({ windowRefused: true, canOpenOutside: false });
+  check('where no browser could open the page, "Open in your browser" is not offered',
+    (await page.locator('.stage .tell .small-btn').count()) === 0 && !/your browser/.test(await page.locator('.stage .tell').textContent()), await page.locator('.stage .tell').textContent());
+
+  // The site's name is the host's word for it, never the page's, and never blank.
+  await showing({ artist: 'Some Artist' });
+  check('the site is named before the page\'s own word for who made it', (await page.locator('.stage .caption .by').textContent()) === 'TikTok · Some Artist');
+  await showing({ url: 'https://a.very.long.name.that.goes.on.example.com/', platform: '', place: '…e.that.goes.on.example.com' });
+  const head = await page.evaluate(() => {
+    const col = document.querySelector('.stage').getBoundingClientRect(), name = document.querySelector('.stage .head .name');
+    const out = { name: name.textContent, inside: [...document.querySelectorAll('.stage .head .ibtn')].every((b) => b.getBoundingClientRect().right <= col.right + 0.5) };
+    // With too little room, what is cut is the front of the name.
+    name.style.width = '60px';
+    const n = name.getBoundingClientRect(), t = name.firstChild.getBoundingClientRect();
+    name.style.width = '';
+    return { ...out, cutAtFront: t.left < n.left - 1 && Math.abs(t.right - n.right) < 1.5 };
+  });
+  check('a site without a listed name is shown by its address, and the head keeps its buttons', head.name === '…e.that.goes.on.example.com' && head.inside, head);
+  check('where room is short the address is cut at the front, so its end stays in sight', head.cutAtFront, head);
+  await showing({ url: 'about:blank', platform: '', place: '' });
+  check('the label is never blank', (await page.locator('.stage .head .name').textContent()) === 'Stage');
+  await showing({});
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'workspaces' && /tiktok/.test(m.json)), null, { timeout: 4000 }).catch(() => null);
+  const kept = await page.evaluate(() => { const m = window.__host.log.filter((x) => x.type === 'workspaces').pop(); return m ? JSON.parse(m.json).stage : null; });
+  check('the Stage\'s address is kept together with the profile it was open in', kept && kept.url === 'https://www.tiktok.com/' && kept.profile === 'main', kept);
+
+  // A floating Stage has no room for the notes: the main window says each once.
+  await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('stage.float'); });
+  await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode === 'floating', null, { timeout: 4000 });
+  const said = [];
+  let again = 0;
+  for (const extra of [{ windowRefused: true }, { outside: true }, { signinBlocked: true }]) {
+    await showing(extra);
+    said.push(await page.waitForSelector('.dialog', { timeout: 3000 }).then((d) => d.textContent(), () => ''));
+    await page.click('.dialog .pill.primary').catch(() => null);
+    await page.waitForFunction(() => !document.querySelector('.dialog'));
+    await showing(extra);
+    again += await page.locator('.dialog').count();
+    await showing({});
+  }
+  check('a floating Stage says a refused window, the browser and a refused sign-in in the main window',
+    /opens none/.test(said[0]) && /outside Okkutsu/.test(said[1]) && /does not allow signing in/.test(said[2]), said);
+  check('each is said once, not again while it still applies', again === 0, again);
+  await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('stage.float'); });
+  await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode === 'docked', null, { timeout: 4000 });
+
+  // A still picture stands in for the Stage under a panel. It is of one web view only.
+  await page.evaluate(() => { window.__host.coverPicture = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='; });
+  await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('settings', { section: 'stage' }); });
+  const covered = await page.waitForSelector('.stage .media img.cover', { timeout: 3000 }).then(() => true, () => false);
+  view = 2;
+  await showing({});
+  check('a still picture of the Stage is dropped when the Stage gets another web view', covered && (await page.locator('.stage .media img.cover').count()) === 0, covered);
+  await page.evaluate(() => { window.__host.coverPicture = null; });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.panel.settings'));
 
   // Profiles.
   check('with one profile there is nothing to choose in the Stage', (await page.locator('.stage .head .who').count()) === 0);
@@ -1141,13 +1199,34 @@ try {
   await settingsAt('stage');
   await page.click(`[data-focus="profile.remove=${work.id}"]`);
   await page.waitForSelector('.dialog .pill.primary');
-  check('removing a profile asks first, and says what goes', /sign-ins and storage it holds are removed/.test(await page.locator('.dialog').textContent()));
+  check('removing a profile asks first, and says what goes', /sign-ins and storage it holds are cleared/.test(await page.locator('.dialog').textContent()));
+  await page.evaluate(() => { window.__host.storeStays = true; });
   await page.click('.dialog .pill.primary');
   await page.waitForFunction(() => window.__host.profiles.length === 2 && document.querySelector('.panel.settings [data-focus="profile.new"]'));
   check('after removing, Settings comes back to the profiles, one fewer', (await page.locator('.panel.settings .lr .t > div', { hasText: /^Work$/ }).count()) === 0);
+  check('an emptied store that is still on the Mac is said, not called removed', /emptied store is still on this Mac/.test(await page.locator('.panel.settings').textContent()));
   check('the main profile cannot be removed', (await page.locator('[data-focus="profile.remove=main"]').count()) === 0 && (await page.locator('[data-focus="profile.clear=main"]').count()) === 1);
   await page.keyboard.press('Escape');
   await page.close();
+
+  // The kept address is opened again only in the profile it was open in.
+  const other = '00000001-0000-4000-8000-000000000000';
+  const loads = async (profile, current) => {
+    const p = await open({
+      launch: 'restore', profiles: [{ id: 'main', name: 'Main' }, { id: other, name: 'Work' }], profile: current,
+      workspaces: JSON.stringify({ current: 0, workspaces: [{ root: '/Users/you/api', name: 'api', focused: 5, tree: { t: 'leaf', id: 5 }, sessions: [{ id: 5, agent: null }] }],
+        stage: { visible: true, url: 'https://www.youtube.com/watch?v=kept', ...(profile ? { profile } : {}) } }),
+      live: [{ id: 5, shell: 'zsh', cols: 100, rows: 30, presence: idle }], replay: { 5: '% ' },
+    });
+    await p.waitForFunction(() => window.__host.log.some((m) => m.type === 'attach'), null, { timeout: 8000 });
+    const got = await p.evaluate(() => window.__host.log.filter((m) => m.type === 'stage.load').map((m) => [m.url, m.hold]));
+    await p.close();
+    return got;
+  };
+  const same = await loads(other, other), cross = await loads(other, 'main'), old = await loads(null, 'main'), oldCross = await loads(null, other);
+  check('a kept Stage address opens again, paused, in the profile it was open in', same.length === 1 && same[0][0] === 'https://www.youtube.com/watch?v=kept' && same[0][1] === true, same);
+  check('it is not opened under another profile', cross.length === 0 && oldCross.length === 0, { cross, oldCross });
+  check('an address kept before profiles existed belongs to the main profile', old.length === 1, old);
   }
 
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));

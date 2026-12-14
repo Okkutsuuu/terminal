@@ -107,15 +107,17 @@ not known yet. Nothing here was tried signed in: that needs the owner's own acco
 
 | Site | Opens as | Known | To record on the Mac |
 |---|---|---|---|
-| YouTube | The site itself | Watch pages play signed out; pause, mute and suspension hold (Mac, v0.1). Google refuses sign-in in embedded web views and names the browser as the way (Google's own post, 2021) | Shorts: which video the page reports, and whether pause holds when the page moves to the next one |
+| YouTube | The site itself | Watch pages play signed out; pause, mute and suspension hold (Mac, v0.1 and again v0.2). Shorts, first look (Mac, v0.2, window covered): a video is there signed out and stops on pause, but WebKit's own playback state does not follow ("playing" after the pause), so Okkutsu could not say truthfully whether it is paused. Google refuses sign-in in embedded web views and names the browser as the way (Google's own post, 2021) | Shorts again with the window in sight: which video the page reports, and whether pause holds when the page moves to the next one |
 | Instagram, Reels | The site itself | Reels page loads signed out; videos did not start (Mac, Phase 0) | Signed in: playback, and whether its own sign-in form works in a web view |
-| TikTok | The site itself | Not known | Signed out: does a clip play, do pause and mute hold |
-| Twitch | The site itself | Not known | Signed out: does the front page's stream play, do pause and mute hold |
+| TikTok | The site itself | First look (Mac, v0.2, window covered): no video when the page had loaded signed out; a first pause did not hold | Again with the window in sight, and signed in |
+| Twitch | The site itself | First look (Mac, v0.2, window covered): a video element of no size and nothing playing, signed out | Again with the window in sight: does the front page's stream play at all in a web view |
 | X | The site itself | Not known. Most of it needs an account | Signed in only |
 | Reddit | The site itself | Not known | Signed out: videos in the feed |
 | Spotify | The site itself (`open.spotify.com`) | Its web player needs the browser's protected-media path. WebKit has an open report that a web view on Mac Catalyst is not given FairPlay through it (bugs.webkit.org 284841); for an AppKit app it is not known | Does a track play at all in the Stage. If not, the record says so and the Stage is not changed to make it |
 | Any site: a window opened by script | Not opened (D-043) | The Stage says so. Whether WebKit counts a script run from the host as a click, which the self-test relies on, is checked in CI | |
-| Any site: two accounts | A profile each (D-042) | `WKWebsiteDataStore(forIdentifier:)` is WebKit's published way (macOS 14). Separation and removal are checked in CI with a local page | With a real site: two accounts signed in at once |
+| Any site: two accounts | A profile each (D-042) | `WKWebsiteDataStore(forIdentifier:)` is WebKit's published way (macOS 14). Separation and removal are checked in CI and on the Mac with a local page | With a real site: two accounts signed in at once |
+| Any site: its name in the Stage | From the page that has arrived (D-045) | WebKit's `url` for a web view already names a page whose load has only started. Read from WebKit's own behaviour and its source, not yet shown on a Mac with a page that does it | A page that starts a load which never arrives: the Stage keeps the first page's name |
+| Any site: screen sharing | Never granted by Okkutsu | Whether a page in an embedded web view is offered `getDisplayMedia` at all: not known | The self-test's recorded fact, `stage_page_screen_share` |
 
 ## Found while building the v0.1 app (13 Dec 2026)
 

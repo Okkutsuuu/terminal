@@ -129,7 +129,10 @@ input, select { font: inherit; color: inherit; }
 .stage { position: absolute; display: flex; flex-direction: column; gap: 12px; }
 .stage .head { display: flex; align-items: center; gap: 4px; height: 32px; }
 .platform { height: 32px; padding: 0 8px 0 12px; border-radius: 10px; background: var(--tonal); display: flex; align-items: center; gap: 6px; font-size: calc(13.5px * var(--ts)); font-weight: 500; }
-.platform .ico { color: var(--icon); }
+.platform .ico { color: var(--icon); flex: none; }
+/* The site's name never pushes the head apart. Where room is short it is cut at the front: the end of an address says whose site it is. */
+.stage .head .platform { min-width: 0; flex: 0 1 auto; }
+.platform .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .platform.who { padding: 0 10px; min-width: 0; flex: 0 1 auto; }
 .platform.who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
 .stage .tell { flex: none; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; padding: 10px 8px 10px 12px; border-radius: 12px; background: var(--sunken); font-size: calc(13px * var(--ts)); line-height: calc(18px * var(--ts)); color: var(--text2); white-space: normal; }

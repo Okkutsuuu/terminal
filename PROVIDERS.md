@@ -156,7 +156,8 @@ Environment variables are looked at by name only.
 ## Codex
 
 - **Binary** `codex`, 0.177.x. Sign-in is Codex's own: `codex login` (browser) in a terminal.
-  `codex login status` reports the state without printing tokens.
+  `codex login status` reports the state without printing tokens; signed in with a ChatGPT
+  plan it says "Logged in using ChatGPT" [mac, 0.177.1, 14 Dec 2026].
 - **Terms** (https://learn.chatgpt.com/docs/app-server.md, read 13 Dec 2026): "Codex app-server
   is the interface Codex uses to power rich clients", and under Auth endpoints: "App-server
   authentication has never been permitted for commercial or hosted services"; local or
@@ -179,6 +180,9 @@ Environment variables are looked at by name only.
   the path is put in the terminal.
 - **Status** OSC 7501 (verified in Phase 0), OSC 9 notifications.
 - **Notes** `--full-auto` no longer exists; Okkutsu never passes approval-bypass flags.
+  Codex's own interface starts `codex app-server` processes that stay behind when its terminal
+  closes [mac: two were left after one start and close]. They are Codex's own machinery.
+  Okkutsu ends only the session it started and leaves them alone.
 
 ## Grok Build
 
@@ -189,7 +193,14 @@ Environment variables are looked at by name only.
   and is **not** xAI's: Okkutsu checks that `grok --help` starts with "Grok Build" before treating
   the binary as Grok Build.
 - **Sign-in** `grok login` (browser, at auth.x.ai) or `grok login --device-auth`, in a terminal.
-  Tokens live in `~/.grok/auth.json`; Okkutsu never reads it.
+  Tokens live in `~/.grok/auth.json`; Okkutsu never reads it. Started with an empty home
+  folder, 2.0.21 has no sign-in at all: `initialize` lists one sign-in method (id `grok.com`,
+  shown as "Cursor") and no saved one, and `session/new` answers -32000 "Authentication
+  required" [mac, 14 Dec 2026]. The acceptance run uses that to see a signed-out Grok Build
+  without touching the owner's sign-in (D-044).
+- **What it prints about the account** `grok models` names the signed-in account in its first
+  line [mac]. Okkutsu reads only the lines that list a model and keeps nothing else of that
+  output; results and reports must not quote that line.
 - **Billing trap** with no session token, `XAI_API_KEY` in the environment is used silently
   (API billing) [doc: bundled user guide, 02-authentication]. Third-party models chosen inside
   Grok Build are billed from prepaid credit [doc https://docs.grok.com/x-subscription/overview].
@@ -289,8 +300,12 @@ Kept here so nobody mistakes them for facts.
 
 1. A full Unified Mode turn with Grok Build inside the app: streaming, a permission request,
    cancel, an image, and loading the conversation again after a restart.
-2. The agent checks (`AgentProbe`) against the three installed agents, inside the app.
-3. `codex login status` wording when signed in.
+2. The agent checks (`AgentProbe`) against the three installed agents, inside the app. Their
+   commands were run by hand on the Mac on 14 Dec 2026 and answer as the checks expect
+   (Claude Code: signed in, claude.ai plan; Codex: "Logged in using ChatGPT"; Grok Build: 56
+   models, default `grok-4.7`; none of the billing variables set). Inside the app they are
+   part of the acceptance run.
+3. Done: `codex login status` wording when signed in (above).
 4. Native image attach by pasted path, per agent, inside Okkutsu: does Claude Code, Codex and
    Grok Build each show its own image mark for a pasted path, with and without spaces in it.
    Also: a real screenshot (`⌃⇧⌘4`) pasted with `⌘V`, a file dragged from Finder, and what

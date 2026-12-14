@@ -69,6 +69,40 @@ final class StagePlatformTests: XCTestCase {
         XCTAssertNil(Platforms.match(list, url: nil))
     }
 
+    func testOnlyHTTPSOnTheUsualPortIsThePlatform() throws {
+        let list = try platforms()
+        XCTAssertEqual(id(list, "https://www.youtube.com:443/watch?v=abc"), "youtube")
+        XCTAssertEqual(id(list, "HTTPS://WWW.YOUTUBE.COM/watch?v=abc"), "youtube")
+        // The same name over plain http, or on another port, is not known to be the platform.
+        XCTAssertNil(id(list, "http://www.youtube.com/watch?v=abc"))
+        XCTAssertNil(id(list, "https://www.youtube.com:81/watch?v=abc"))
+        XCTAssertNil(id(list, "https://www.youtube.com:444/"))
+        XCTAssertNil(id(list, "ftp://www.youtube.com/"))
+        XCTAssertNil(id(list, "https://www.youtube.com@evil.example/watch"))
+    }
+
+    func testASiteWithoutAListedNameIsShownByItsAddress() {
+        let host = { (s: String) in Platforms.host(of: URL(string: s)) }
+        XCTAssertEqual(host("https://www.example.org/a/b?c=d#e"), "example.org")
+        XCTAssertEqual(host("https://example.org:81/"), "example.org:81")
+        XCTAssertEqual(host("http://example.org/"), "http://example.org")
+        XCTAssertEqual(host("https://www.youtube.com@evil.example/watch"), "evil.example")
+        // A long one is cut at the front: its end says whose site it is.
+        XCTAssertEqual(host("https://a.very.long.name.that.goes.on.and.on.example.org/"), "…at.goes.on.and.on.example.org")
+        // Nothing that is not a web page has a name to show.
+        XCTAssertEqual(host("about:blank"), "")
+        XCTAssertEqual(host("blob:https://example.org/1234"), "")
+        XCTAssertEqual(host("file:///etc/hosts"), "")
+        XCTAssertEqual(Platforms.host(of: nil), "")
+    }
+
+    func testAPagesWordsAreKeptToOneLine() {
+        XCTAssertEqual(Platforms.line("A\nB\u{202E}C\u{200B}\tD"), "ABCD")
+        XCTAssertEqual(Platforms.line(String(repeating: "x", count: 5000)).count, 300)
+        XCTAssertEqual(Platforms.line("A clip – 100%"), "A clip – 100%")
+        XCTAssertEqual(Platforms.line(""), "")
+    }
+
     func testAnotherProfileStartsAtTheFrontPageNeverTheSameAddress() throws {
         let list = try platforms()
         let front = { (s: String) in Platforms.frontPage(of: URL(string: s)!, in: list)?.absoluteString }
@@ -114,6 +148,57 @@ final class StageProfileTests: XCTestCase {
         XCTAssertNil(AppStateStore.profileName("\u{200B}\u{FEFF}"))
         XCTAssertNil(AppStateStore.profileName("\n\t"))
         XCTAssertEqual(AppStateStore.profileName("<b>Work</b>"), "<b>Work</b>", "kept as typed: the interface shows it as text")
+    }
+
+    func testANameCannotLookEmptyOrLikeAnother() {
+        // Fillers that show as nothing, marks that only turn the text around, and marks piled
+        // on one letter.
+        XCTAssertNil(AppStateStore.profileName("\u{3164}\u{115F}"))
+        XCTAssertEqual(AppStateStore.profileName("Wo\u{200D}rk\u{200E}"), "Work")
+        XCTAssertNil(AppStateStore.profileName("a" + String(repeating: "\u{0301}", count: 80)))
+    }
+
+    func testOnlyAStoreAProfileMayHaveIsAStoreID() {
+        XCTAssertEqual(AppStateStore.storeID("0b6e2f6c-58b1-4c1d-9b5e-3c1b7a9d2e10"), "0B6E2F6C-58B1-4C1D-9B5E-3C1B7A9D2E10")
+        XCTAssertNil(AppStateStore.storeID("main"))
+        XCTAssertNil(AppStateStore.storeID("../../Library"))
+        XCTAssertNil(AppStateStore.storeID(AppStateStore.mainStore.uuidString), "the main profile's store has no second name")
+        XCTAssertNil(AppStateStore.storeID(AppStateStore.mainStore.uuidString.lowercased()))
+        // The values WebKit takes for no store at all: given one, it stops the app.
+        XCTAssertNil(AppStateStore.storeID("00000000-0000-0000-0000-000000000000"))
+        XCTAssertNil(AppStateStore.storeID("00000000-0000-0000-0000-000000000001"))
+        XCTAssertNil(AppStateStore.storeID("01000000-0000-0000-0000-000000000000"))
+        XCTAssertNotNil(AppStateStore.storeID("00000000-0000-0000-0000-000000000002"))
+    }
+
+    func testAProfileNamingTheMainStoreOrNoStoreIsDropped() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let main = AppStateStore.mainStore.uuidString, none = "00000000-0000-0000-0000-000000000000"
+        let json = """
+        {"recents":[],"resumables":[],
+         "profiles":[{"id":"\(main)","name":"Shadow"},{"id":"\(none)","name":"Zero"},{"id":"\(main.lowercased())","name":"Shadow again"}],
+         "profile":"\(main)",
+         "staleStores":["\(main)","\(none)","\(main.lowercased())"]}
+        """
+        try Data(json.utf8).write(to: url)
+        let s = AppStateStore(url: url)
+        XCTAssertEqual(s.stageProfiles, [.init(id: "main", name: "Main")])
+        XCTAssertEqual(s.stageProfile, "main")
+        XCTAssertTrue(s.staleStores.isEmpty, "the main store is never on the list of stores to remove")
+    }
+
+    func testAFileThatCannotBeReadIsKeptAsideNotWrittenOver() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("state.json")
+        try Data("{ this is not what was saved".utf8).write(to: url)
+        let s = AppStateStore(url: url)
+        XCTAssertEqual(s.stageProfiles.count, 1)
+        XCTAssertNotNil(s.addStageProfile("Work"))
+        XCTAssertEqual(try String(contentsOf: url.appendingPathExtension("unreadable"), encoding: .utf8), "{ this is not what was saved")
+        XCTAssertEqual(AppStateStore(url: url).stageProfiles.map(\.name), ["Main", "Work"])
     }
 
     func testAtMostSixProfiles() {

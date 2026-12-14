@@ -708,8 +708,10 @@ answer since macOS 14 is a persistent data store per identifier
 - **What a profile is.** A name the person gave and a UUID. The UUID names the store; the name
   and the UUID are kept in `state.json`. "Main" is always there, cannot be removed, and uses the
   store the Stage always had, so nobody loses a sign-in by updating. Six at most.
-- **Names.** One line, 1 to 32 characters, nothing that is read but not seen, no two alike
-  (ignoring case). They are the person's text and are shown as text.
+- **Names.** One line, 1 to 32 characters, nothing that is read but not seen, shows as
+  nothing or only turns the text around, and no two the same when case is ignored. They are
+  the person's text and are shown as text. (Two names can still look alike, with look-alike
+  letters of different alphabets. The names are the person's own, so that fools nobody else.)
 - **Switching.** A web view keeps the store it was made with, so another profile is another web
   view. The old one is closed first (it stops loading and playing, its message handler and
   script are taken out, Smart Focus lets go of it). The new one opens the front page of the
@@ -717,12 +719,17 @@ answer since macOS 14 is a persistent data store per identifier
   a page private to the other account. It starts paused unless something was playing.
 - **Removing.** The profile leaves the list, the Stage goes back to Main if it was in use, the
   store's data is removed, and then the store itself. WebKit refuses to remove a store that
-  something still uses; such a store is empty by then, stays on a list in `state.json`, and is
-  tried once more at each launch. Only stores on that list are ever removed, never one a
-  profile still uses and never Main's: a damaged `state.json` cannot make Okkutsu delete
-  sign-ins.
-- **Signing out.** "Sign out" on a profile removes that store's cookies and storage. "Clear
-  Stage website data" in Privacy does it for every profile and keeps the profiles.
+  something still uses; such a store is emptied once more, stays on a list in `state.json`,
+  and is tried again at each launch. Settings says when the emptied store is still on the
+  Mac, instead of calling it removed. Only stores on that list are removed, never one a
+  profile on the list uses and never Main's, and that is checked again before each removal:
+  a damaged `state.json` cannot make Okkutsu delete the sign-ins of Main or of a profile on
+  the list (D-045 has what else a stored file is not trusted with).
+- **Signing out.** "Sign out" on a profile removes that store's cookies and storage. When the
+  profile is the one in use, the Stage's web view is closed first and the next one opens the
+  site's front page, paused (D-045). "Clear Stage website data" in Privacy does it for every
+  profile and keeps the profiles; it also empties and removes what is left on the Mac of
+  profiles that were removed.
 - **What a profile is not.** It is not a way round a site's rules about accounts, it shares
   nothing with the person's browser in either direction, and the terminal side cannot see it.
   A self-test run keeps Main in memory and makes its extra profile under one identifier of the
@@ -744,13 +751,17 @@ automatically (the person cannot tell which account a page will open in).
   window and got none, and gives the two ways that work: the site's own email or phone form
   in the Stage, or the person's browser.
 - **The browser.** "Open in your browser" hands the address to the default browser and pauses
-  the Stage's copy so the two do not play over each other. From then on the Stage says that
+  the Stage's copy so the two do not play over each other (also later, when Smart Focus lets
+  go of a copy it was holding). It is offered only where the page is a web address, and the
+  Stage says the page is open there only once macOS took it. From then on the Stage says that
   the page is also open in the browser and that what plays there is outside Okkutsu: it cannot
   be paused or muted from here, Smart Focus cannot quiet it, and signing in there does not
   sign the Stage in. Okkutsu has no control in the browser and shows none (the "Playing in
   Chrome" idea of the design needs a browser extension; it is not built, so it is not shown).
 - **Where the notes go.** A note about the page takes its room from the media, in the Stage's
-  own column, so the site's page can never be drawn over it or pass for it.
+  own column, so the site's page can never be drawn over it or pass for it. A floating Stage
+  has no column: its bar says the note in two or three words beside the site's name, and the
+  main window says it in full, once, when it starts to apply.
 
 Rejected: a small sign-in window made from the page's request (more remote surface for little
 gain; to be looked at again if a site people use offers no other way to sign in), and a
@@ -792,3 +803,60 @@ asking (that would be Okkutsu choosing an agent's permissions, which it never do
 would hide the very prompts the run should show working), and calling the gate passed from
 the stand-in agent's run.
 
+
+## D-045 The Stage names the page that has arrived, and lets a page go for good (accepted, 14 Dec 2026, v0.2)
+
+The Stage's part of v0.2 had an independent security review before its acceptance run. It
+found no way from a page to the terminal side and no mixing of profiles' stores. It did find
+places where the Stage could say something untrue about a page, or leave a page more room
+than it should have. This is what was decided about each.
+
+- **The site's name.** WebKit's `url` names a page as soon as any load starts, also one the
+  page itself started and that never arrives. A page could so show another site's name over
+  its own content. The Stage now keeps the address of the page that has arrived, and names
+  that one while a load the page started is on its way. A load the person asked for (a
+  platform, a pasted link, a restored page) is named at once. A link that asked for a window
+  and is opened in the Stage instead counts as the page's.
+- **Whose name.** A platform's name and its tested controls go only to its own hosts over
+  https on the usual port. Every other page is named by its host (with its port, and with
+  `http://` when it is not https), cut at the front when long: the end of an address says
+  whose site it is. The label is the host's word and never the page's. The artist a page
+  names for its media comes after the site's name, not in its place, and the floating
+  window's bar leads with the site and the profile.
+- **What a page may be.** The page itself is a web address or the empty page. Only frames
+  inside it may be `about:`, `blob:` or `data:`. So there is always a site to name.
+- **Letting go.** A web view that is let go (another profile, a sign-out) keeps a delegate
+  that refuses every load but the empty page, every window and every capture. With no
+  delegate WebKit decides for itself, and it hands an address it cannot load to macOS to open
+  in another app. The still picture taken for an open panel is made by the page's own
+  process; it is waited for 0.3 s and no longer, and the interface drops a picture when the
+  Stage gets another web view.
+- **Signing out.** The Stage's web view is closed before a profile in use is emptied, and the
+  next one opens the site's front page, paused. The page that was open is not loaded again:
+  left open it could write back what was being removed, and the pages behind it would still
+  show the account.
+- **What a stored file is trusted with.** A profile's id is "main" or a UUID that is neither
+  Main's store nor one of the two values WebKit takes for no store (given one, WebKit stops
+  the app). A `state.json` that cannot be read is moved aside, not written over, so the
+  profiles in it are not lost for good. "Clear Stage website data" also empties and removes
+  stores WebKit holds for Okkutsu that no profile uses: that is the only time a store that is
+  not on Okkutsu's own list is removed, and the person asked for it.
+- **What a page reports.** Only the known fields, each of the kind expected, texts as one
+  line of at most 300 characters with nothing unseen in them, passed on at most ten times a
+  second.
+- **Held loads.** A restored page is told to stay paused when its own load arrives, not after
+  a fixed wait. A play within a second of the person's own click or key in the page is theirs
+  and is not undone.
+- **The Stage's address.** It is kept with the profile it was open in and opened again only
+  there.
+
+Known limits, kept: a page whose web view was let go can stay alive in its own process for a
+moment, with nowhere to go; a page that keeps its process busy leaves the Stage's place empty
+under an open panel instead of a picture; at its smallest width the floating window's bar can
+cut a long address at its end (the whole text is in its tooltip); whether WebKit offers a
+page in the Stage screen sharing at all is not known yet and is recorded by the self-test.
+
+Rejected: reloading the open page after a sign-out (the old behaviour); removing every store
+no profile uses at launch (after a lost list that would delete sign-ins nobody asked to
+delete); a second label line or a native note strip in the floating window (more interface
+than the notes need, and none of it could be looked at before this version's Mac run).

@@ -5,8 +5,11 @@ public enum Platforms {
     /// The platform a page belongs to, by host. A platform that names paths (YouTube Shorts,
     /// Instagram Reels) is the page's platform only on those paths; the rest of the site
     /// belongs to the platform that names none.
+    /// Only a page that came over https on the usual port: anything else at the same name is
+    /// not known to be the platform's own, and gets neither its name nor its controls.
     public static func match(_ platforms: [[String: Any]], url: URL?) -> [String: Any]? {
-        guard let url, let host = url.host?.lowercased() else { return nil }
+        guard let url, url.scheme?.lowercased() == "https", url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else { return nil }
         let path = url.path.lowercased()
         var whole: [String: Any]?
         for p in platforms {
@@ -30,5 +33,24 @@ public enum Platforms {
         c.port = url.port
         c.path = "/"
         return c.url
+    }
+
+    /// A site's own address as the Stage shows it where no platform's name applies: the host,
+    /// with the port if it names one. A long one is cut at the front, since its end says
+    /// whose site it is; one that is not https says so. Empty for anything that is no web page.
+    public static func host(of url: URL?) -> String {
+        guard let url, let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              var host = url.host?.lowercased(), !host.isEmpty else { return "" }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        if let port = url.port { host += ":\(port)" }
+        if host.count > 30 { host = "…" + host.suffix(29) }
+        return scheme == "https" ? host : "http://" + host
+    }
+
+    /// A page's words as one line of text: nothing that breaks the line, nothing that is read
+    /// but not seen or turns the text around, and no longer than a title.
+    public static func line(_ text: String) -> String {
+        let kept = text.unicodeScalars.prefix(1200).filter { !Pictures.control($0.value) && !Pictures.unseen($0.value) }
+        return String(String(String.UnicodeScalarView(kept)).prefix(300))
     }
 }

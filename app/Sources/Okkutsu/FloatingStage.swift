@@ -60,7 +60,9 @@ final class FloatingStagePanel: NSPanel, NSWindowDelegate {
         layoutParts()
     }
 
-    func update(title: String, playing: Bool, canPause: Bool) { bar.update(title: title, playing: playing, canPause: canPause) }
+    func update(place: String, said: String, title: String, playing: Bool, canPause: Bool) {
+        bar.update(place: place, said: said, title: title, playing: playing, canPause: canPause)
+    }
 
     func applyAppearance(dark: Bool) {
         appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -132,7 +134,7 @@ final class FloatingStagePanel: NSPanel, NSWindowDelegate {
     static func text(_ f: NSRect) -> String { [f.minX, f.minY, f.width, f.height].map { String(Int($0.rounded())) }.joined(separator: ",") }
 }
 
-/// The floating Stage's bar: pause or play, the title, dock and hide. It also moves the window.
+/// The floating Stage's bar: pause or play, the site and the title, dock and hide. It also moves the window.
 final class FloatingBar: NSView {
     var onPlayPause: (() -> Void)?
     var onDock: (() -> Void)?
@@ -151,7 +153,7 @@ final class FloatingBar: NSView {
         label.font = NSFont(name: "Geist-Medium", size: 13) ?? .systemFont(ofSize: 13, weight: .medium)
         label.lineBreakMode = .byTruncatingTail
         label.textColor = textColor
-        label.setAccessibilityLabel("Now playing")
+        label.setAccessibilityLabel("Showing in the Stage")
         addSubview(label)
         for b in buttons { addSubview(b) }
         play.target = self; play.action = #selector(tapPlay)
@@ -162,8 +164,13 @@ final class FloatingBar: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(title: String, playing: Bool, canPause: Bool) {
-        label.stringValue = title
+    /// `place` is the site (and the profile), `said` a short word about the page where there
+    /// is one, `title` the page's own. In that order, so what is cut when room is short is
+    /// the page's words and never the site's name.
+    func update(place: String, said: String, title: String, playing: Bool, canPause: Bool) {
+        let text = [place, said, title].filter { !$0.isEmpty }.joined(separator: " · ")
+        label.stringValue = text
+        label.toolTip = text
         play.glyph = playing ? .pause : .play
         play.setAccessibilityLabel(playing ? "Pause" : "Play")
         play.isHidden = !canPause

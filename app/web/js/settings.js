@@ -158,6 +158,8 @@ function stage() {
   const after = (reopen) => (r) => {
     stageProfiles(r);
     if (r && r.error) S.stage.profileSaid = r.error;
+    // Said as it is: what the profile held is gone, its emptied store is not yet.
+    else if (r && r.storeRemoved === false) S.stage.profileSaid = `The profile is removed, and the sign-ins and storage it held are cleared. Its emptied store is still on this Mac: ${APP()} takes it away the next time it starts.`;
     if (redraw) redraw(); else if (reopen) openSettings('stage');
   };
   const profRows = h('div.list-rows');
@@ -170,11 +172,12 @@ function stage() {
       run: (v) => { if (!v.trim()) return 'Type a name.'; native('stage.profile.rename', { id: p.id, name: v }).then(after(true)); return null; },
     }), { 'data-focus': `profile.rename=${p.id}` }));
     acts.append(small('Sign out', () => confirmDialog({
-      title: `Sign "${p.name}" out of every site?`, text: 'The sign-ins and storage this profile holds for every site are removed. Other profiles and your browser are not touched. This cannot be undone.', ok: 'Sign out',
+      title: `Sign "${p.name}" out of every site?`, text: inUse ? 'The page in the Stage is closed, and the sign-ins and storage this profile holds for every site are removed. The Stage then opens the site\'s front page, signed out. Other profiles and your browser are not touched. This cannot be undone.'
+        : 'The sign-ins and storage this profile holds for every site are removed. Other profiles and your browser are not touched. This cannot be undone.', ok: 'Sign out',
       run: () => native('stage.profile.clear', { id: p.id }).then(after(true)),
     }), { 'data-focus': `profile.clear=${p.id}`, 'aria-label': `Sign ${p.name} out of every site` }));
     if (p.id !== 'main') acts.append(small('Remove', () => confirmDialog({
-      title: `Remove the profile "${p.name}"?`, text: 'The profile and the sign-ins and storage it holds are removed from this Mac. This cannot be undone.', ok: 'Remove',
+      title: `Remove the profile "${p.name}"?`, text: `The profile is removed, and the sign-ins and storage it holds are cleared from this Mac.${inUse ? ' The Stage goes back to the main profile.' : ''} This cannot be undone.`, ok: 'Remove',
       run: () => native('stage.profile.remove', { id: p.id }).then(after(true)),
     }), { 'data-focus': `profile.remove=${p.id}`, 'aria-label': `Remove the profile ${p.name}` }));
     profRows.append(h('div.lr', {}, h('div.t', {}, h('div', {}, p.name), h('span', {}, inUse ? 'In use by the Stage.' : 'Its sign-ins are kept for when you use it.')), acts));
@@ -208,7 +211,7 @@ function stage() {
     group('Playback', null, switchRow('stage.pauseWhenHidden', 'Pause when the Stage is hidden', 'Off: it keeps playing, with a chip in the top bar to pause it.')),
     group('Your browser', `A page opened in your browser plays there, outside ${APP()}: it cannot be paused or muted from here, and Smart Focus cannot quiet it. Sign-ins are never copied between the Stage and your browser, in either direction.`,
       h('div', { style: { marginTop: '10px', display: 'flex', gap: '8px' } },
-        S.stage.state.url ? small('Open the Stage page in your browser', () => native('stage.cmd', { cmd: 'browser' })) : null)),
+        S.stage.state.canOpenOutside ? small('Open the Stage page in your browser', () => native('stage.cmd', { cmd: 'browser' })) : null)),
   ];
 }
 
@@ -324,7 +327,7 @@ function privacy() {
     group(`What ${app} keeps on this Mac`, null, kv([
       ['Settings', 'Your choices on this panel.'],
       ['Recent projects', 'The folders you opened as workspaces, and when.'],
-      ['Workspaces', 'Which folders and sessions were open, and how they were split, so they can be restored.'],
+      ['Workspaces', 'Which folders and sessions were open, and how they were split, so they can be restored. With them, the address of the page the Stage was showing and the profile it was open in.'],
       ['Resumable sessions', 'Which agent ran in which folder, the last title it gave its terminal, and when it stopped.'],
       ['Model choices', 'The models you marked as favourites, and the agent, mode, model and reasoning level you last started sessions with.'],
       ['Project context', 'For each project: your notes and tasks, which agent sessions worked there, and every handoff you approved. From a Unified conversation, also your last few messages and its last reply, with anything that looks like a secret taken out. Only while it is switched on below.'],
@@ -347,8 +350,8 @@ function privacy() {
         h('div.lr', {}, h('div.t', {}, h('div', {}, 'Recent projects, resumable sessions and recent model choices'), h('span', {}, 'Clears the Launchpad lists and what the Switch remembers of your last choices. Favourites and open workspaces stay.')),
           small('Forget', () => confirmDialog({ title: 'Forget recent projects?', text: 'The Launchpad and the palette will no longer list recent projects or sessions to resume, and the Switch will forget your last choices. This cannot be undone.', ok: 'Forget',
             run: async () => { const r = await native('history.forget'); if (r && r.switch) S.switch = r.switch; await refreshHistory(); } }))),
-        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs every Stage profile out of every site and clears their storage. The profiles themselves stay.')),
-          small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'Every Stage profile will be signed out of every site, and their storage removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
+        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs every Stage profile out of every site and clears their storage. The profiles themselves stay. What is left on this Mac of profiles you removed goes too.')),
+          small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'The page in the Stage is closed. Every Stage profile is signed out of every site and its storage removed, and so is anything still on this Mac of profiles you removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
   ];
 }
 

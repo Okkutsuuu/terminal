@@ -392,11 +392,12 @@ final class ContinuityHost {
         p.text = ""
         prepared[token] = p
         let draft = p.draft, before = p.before, folder = p.folder
-        queue.async {
+        queue.async { [weak self] in
             let text = draft.composed()
             let holding = draft.holding()
             let secrets = Redactor.count(text)
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { reply(nil, "This handoff is no longer open."); return }
                 self.read(folder) { [weak self] r in
                     guard let self, var p = self.prepared[token], !p.taken else { reply(nil, "This handoff is no longer open."); return }
                     // A folder that could be read before and cannot be now is not "unchanged".

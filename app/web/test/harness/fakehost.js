@@ -26,7 +26,7 @@
   const bytes = (s) => new TextEncoder().encode(s).length;
   const PROFILE_RULE = 'Use a name of 1 to 32 characters that no other profile has.';
   const profilesInfo = (error) => ({ profiles: H.profiles.map((p) => ({ ...p })), current: H.profile, max: 6, ...(error ? { error } : {}) });
-  const profileName = (t) => { const c = String(t || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u2060\ufeff\u00ad\u202a-\u202e\u2066-\u2069]/g, '').trim(); return c && [...c].length <= 32 ? c : null; };
+  const profileName = (t) => { const c = String(t || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2060\ufeff\u00ad\u202a-\u202e\u2066-\u2069\u061c\u115f\u1160\u180e\u2800\u3164\uffa0]/g, '').trim(); return c && [...c].length <= 32 ? c : null; };
 
   /// Output from a session, as the host sends it: text, with its size in bytes.
   H.output = (id, text) => {
@@ -391,7 +391,7 @@
         }
         return H.doneNever ? new Promise(() => {}) : { changed, check, compared: true, saved: true };
       }
-      case 'stage.cover': return { snapshot: null };
+      case 'stage.cover': return { snapshot: (m.on && H.coverPicture) || null };
       // Stage profiles, with the same rules as the app's own store (AppState.swift).
       case 'stage.profiles': return profilesInfo();
       case 'stage.profile.add': {
@@ -413,7 +413,8 @@
       case 'stage.profile.clear': H.cleared = (H.cleared || []).concat(m.id); return profilesInfo();
       case 'stage.profile.remove':
         if (m.id !== 'main') { H.profiles = H.profiles.filter((p) => p.id !== m.id); if (H.profile === m.id) H.profile = 'main'; }
-        return profilesInfo();
+        // `storeStays`: WebKit would not let the emptied store go this time.
+        return { ...profilesInfo(), storeRemoved: !H.storeStays };
       case 'stage.cmd': H.stageCmds = (H.stageCmds || []).concat(m.cmd); return null;
       case 'stage.layout': H.stageLayout = m; return null;
       case 'notifications.authorize': return { granted: false };

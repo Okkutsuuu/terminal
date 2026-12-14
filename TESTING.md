@@ -52,15 +52,24 @@ only into shells it opened and never runs an agent. Optional: `--test-sites` loa
 muted, and records pause, mute and suspension (needs a normal network); since v0.2 it then does
 the same for YouTube Shorts and for TikTok's and Twitch's own pages, and for each records first
 whether a video was there at all without signing in. It never signs in and never clicks on a
-page. Its records are what a platform's "tested" flags are set from, by hand (D-041).
+page. Its records are what a platform's "tested" flags are set from, by hand (D-041). Last it
+asks for one page that is not https (`http://example.com/`) and records whether it loaded and
+how the Stage named it (`sites.more.plain_http`): a fact for SECURITY.md, not a check.
 `--test-agents` starts the detected agents and records their status reports.
 
 Since v0.2 the run also goes through the Stage's profiles (D-042) with a plain local page: a
 mark stored in one profile is not there in another, each profile still has its own mark after
 changing back and forth, removing the profile in use goes back to Main and takes its store out
 of WebKit's list, and Main is untouched. And a window a page asks for is not opened, with the
-Stage saying so (D-043). Main is kept in memory for the run and the extra profile is made under
-an identifier of the tests' own, so the person's own Stage sign-ins are never touched.
+Stage saying so (D-043): in its column when docked, in the main window when it floats. Since
+the Stage's review (D-045) it sends the page to an address that never answers (a port of the
+run's own on this Mac that takes the connection and says nothing) and checks that the Stage
+goes on naming the page that is showing. It also signs the profile in use out while a page inside the site
+is open, and checks that the Stage gets another web view, that the site's front page is what
+opens and the address that was open never is again, and that the profile's storage is gone.
+Main is kept in memory for the run and the extra profile is made under an identifier of the
+tests' own, so the person's own Stage sign-ins are never touched; the results name no store
+but that one.
 
 **The interface's process ending (D-022).** A second run ends WebKit's process for the interface
 on purpose, then checks that both shells are still the same processes, the layout, grid and focus
@@ -100,8 +109,9 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `interface.not_checked` | What this run could not check and why (a window under 1180 points has no orbit) | empty at 1440 by 900 |
 | `interface_before_crash`, `interface` | With `--test-crash`: the checks before and after the interface's process ended | all ok |
 | `interface.stage_page_*` | From the Stage page's own world: no bridge, no controls, no app files | ok |
+| `interface.stage_page_screen_share` | A fact, not a check: whether a page in the Stage is offered `getDisplayMedia` at all (`"function"` or `"undefined"`). Looked at, never called | record it |
 | `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action, for YouTube; under `more`, the same for YouTube Shorts, TikTok and Twitch, each with `video_found` | as described |
-| `interface.profile_*`, `refused_window_*` | Since v0.2: the Stage's profiles keep separate storage and a removed one's store is gone; a window a page asks for is not opened and is said | ok |
+| `interface.profile_*`, `refused_window_*`, `floating_stage_says_*`, `load_that_has_not_arrived_*`, `signed_out_*`, `signing_out_*` | Since v0.2: the Stage's profiles keep separate storage and a removed one's store is gone; a window a page asks for is not opened and is said; signing out closes the page and opens the front page | ok |
 
 **Results, development Mac, 13 Dec 2026.** Every check passed in the last six runs (58, 58, 61,
 61, 64 and 64 checks, as checks were added), with no interface errors and no rejected messages.
@@ -132,7 +142,42 @@ not paused once in that run; why not on the runner was not looked into). The new
 covers: agent checks and the Switch, a Unified conversation, project
 context and a handoff, pictures, and the Stage's profiles (two profiles with storage of their
 own, a removed profile's store gone from WebKit's list while the app runs, a page's own window
-refused and said, Main untouched). None of v0.2 has run on the development Mac yet.
+refused and said, Main untouched). Commit `15dc95f` added four checks of a conversation whose
+agent needs a sign-in: 212 of 212, crash run 17 of 17, 195 Swift tests.
+
+**Results, v0.2, development Mac (M5 Max, macOS 27.2), 14 Dec 2026, commit `b1e3fd5`.** The
+first run of v0.2 on a real Mac. Build: pass. Interface tests 67 of 67. Self-test 208 of 208
+in each of four runs (plain, plain again, `--test-sites`, `--test-agents`), crash run 17 of
+17, no interface errors, no rejected messages. Keystroke echo median 1 ms, p95 2 to 4 ms;
+throughput 16.7 to 21.3 MB/s; interface boot 218 to 309 ms; Control-C to prompt after the
+flood 0.13 s. Two things went wrong, neither in the app:
+
+- Swift tests: 192 of 195. All three failures are `testAsksARealProgramThroughAShell`: a
+  login `/bin/sh` on macOS runs `path_helper`, which puts the system's folders (Homebrew's
+  among them) ahead of the test's own folder, so the real Codex on that Mac was found instead
+  of the test's stand-in named `codex`. The probe was right and the test was wrong; its
+  stand-in now has a name no real program has.
+- On three runs the summary ended as failed with "snapshots taken while the window was
+  covered": another app on that Mac came to the front two seconds after Okkutsu each time.
+  The checks all passed; those runs' pictures show a covered window and prove nothing about
+  drawing.
+
+**Sites, development Mac, 14 Dec 2026 (`--test-sites`, signed out, muted, no clicks).** The
+window was covered during this run (above), so it is a first look and no more.
+
+| Site | A video without signing in | Pause | WebKit's state | Mute | Suspend and release |
+|---|---|---|---|---|---|
+| YouTube, watch page | yes | holds | follows | holds | work |
+| YouTube Shorts | yes | the video stops | does not follow: "playing" after the pause, "paused" where "suspended" was expected | not concluded | not concluded |
+| TikTok | none when the page had loaded | the first did not hold | — | not concluded | worked later in the run |
+| Twitch | a video element of no size; nothing played | — | — | — | — |
+
+Nothing here earns a "tested" mark beyond YouTube's watch page, and none was set.
+
+**Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
+the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
+you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
+`agent-host-2.0.21-…`, which is what the tab then shows). The run answered none of them.
 
 ### A-3 Unit tests
 

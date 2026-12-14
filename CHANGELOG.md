@@ -47,13 +47,28 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
 - A site's button that wants a window of its own (many "Continue with…" sign-ins) used to do
   nothing. The Stage now says what happened and offers the site's own form or your browser.
 - "Open in your browser" pauses the Stage's copy and says that what plays in the browser is
-  outside Okkutsu.
+  outside Okkutsu. It is offered only where there is a web page to open.
+- The Stage names a site by the page that has actually arrived, and by its address, never by
+  words the page chose. A site that is not on the list is shown by its address, and one that
+  did not come over https says so. The floating Stage's bar shows the site and the profile
+  before the title.
+- Signing a profile out closes the page that was open and brings up the site's front page,
+  signed out, instead of loading the same page again.
+- A floating Stage now says in the main window what the docked one says beside the page: that
+  a page asked for a window and got none, that a sign-in was refused, that the page is also
+  open in your browser.
 - With the keyboard in the Stage, Paste and the rest of the Edit menu go to the site's page,
   not to a terminal. A file dragged over the Stage is not handed to the site.
 - Agents are told apart by asking the program what it is, not by its name alone.
 
 **Fixed before release**
 
+- From the Stage's security review, before anyone used it (D-045): a page could make the
+  Stage show another site's name while still showing its own content; a page that was still
+  running after a change of profile had nothing refusing its loads; signing out left the open
+  page open; a removed profile could be called removed while its emptied store was still on
+  the Mac; the address the Stage was showing could be opened again under another profile; and
+  a damaged settings file could stop the app or be written over. All repaired.
 - In a conversation that said an agent "needs you to sign in", the "Try again" button did
   nothing. It now starts the agent again, with the model and level first chosen. Found while
   writing the acceptance run; the self-test checks it with the stand-in agent.
@@ -62,8 +77,10 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
 
 - 195 Swift tests, 67 interface tests and 178 browser checks, all in CI on every push. A
   stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) speaks the agent protocol in tests.
-- Continuity and Vision each had an independent security review; what they found is repaired
-  and recorded in DECISIONS.md and SECURITY.md.
+- Continuity, Vision and the Stage each had an independent security review; what they found
+  is repaired and recorded in DECISIONS.md and SECURITY.md.
+- A test that looked for a stand-in named `codex` failed on any Mac that has the real Codex
+  (a login shell puts the system's folders first). Its stand-in has a name of its own now.
 - `scripts/acceptance.sh` runs the v0.2 gate with the real agents signed in on a Mac, in a
   throwaway repository (TESTING.md A-7, D-044).
 - New documents: PROVIDERS.md, CONTINUITY.md, CURRENT_STATE.md.

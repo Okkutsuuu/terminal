@@ -73,6 +73,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private(set) var stageHost: StageHost?
     /// The last place the interface gave the Stage, put back when another profile takes over.
     private var lastStageLayout: [String: Any]?
+    /// A panel or menu is open over the workspace: the docked Stage stays out of sight, also
+    /// one that is made while it is open.
+    private var stageCovered = false
+    /// Counts the Stage's web views. The interface is told, so a still picture of one is never
+    /// shown in the place of the next.
+    private var stageViews = 0
     private lazy var testStageStore = WKWebsiteDataStore.nonPersistent()
     let floatPanel = FloatingStagePanel()
     private var agents: [String: String] = [:]
@@ -668,9 +674,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             stageCommand(b["cmd"] as? String ?? "")
             reply(nil, nil)
         case "stage.cover":
+            let on = b["on"] as? Bool ?? false
+            stageCovered = on
             Task { @MainActor in
-                let shot = await self.stageHost?.cover(b["on"] as? Bool ?? false)
-                reply(["snapshot": shot.map { $0 as Any } ?? NSNull()], nil)
+                let host = self.stageHost
+                let shot = await host?.cover(on)
+                // A picture of a web view that was let go meanwhile is not shown for the next one.
+                reply(["snapshot": (host === self.stageHost ? shot : nil).map { $0 as Any } ?? NSNull()], nil)
             }
         case "bar":
             if let rects = b["rects"] as? [[Double]] {
@@ -689,7 +699,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             smartFocus.requestAuthorization { granted in reply(["granted": granted], nil) }
         case "stage.clearData":
             // Signs the Stage out of every site, in every profile: all cookies and storage.
-            clearStageData(of: appState.stageProfiles.map(\.id)) { reply(nil, nil) }
+            // Stores of removed profiles that are still on this Mac go too.
+            clearStageData(of: appState.stageProfiles.map(\.id)) { [weak self] in
+                guard let self else { reply(nil, nil); return }
+                self.removeLeftStores { reply(nil, nil) }
+            }
         case "agents.refresh":
             detectAgents()
             reply(nil, nil)
@@ -874,7 +888,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "session.needsYou": return interfaceState["needsYou"] as? Bool ?? false
         case "stage.playPause": return stageController?.state["canPause"] as? Bool == true
         case "stage.mute": return stageController?.state["canMute"] as? Bool == true
-        case "stage.openInBrowser": return stageController?.currentURL != nil
+        case "stage.openInBrowser": return stageController?.outsideURL != nil
         default: return true
         }
     }
@@ -953,10 +967,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     func ensureStage() -> StageController {
         if let s = stageController { return s }
-        let s = StageController(config: config, store: stageStore(appState.stageProfile))
+        let s = StageController(config: config, store: stageStore(appState.stageProfile) ?? mainStageStore)
         s.onChange = { [weak self] in self?.pushStage() }
         stageController = s
+        stageViews += 1
         let host = StageHost(controller: s, window: window, panel: floatPanel)
+        host.covered = stageCovered
         stageHost = host
         floatPanel.onPlayPause = { [weak self] in self?.stageCommand(self?.stageController?.isPlaying == true ? "pause" : "play") }
         floatPanel.onDock = { [weak self] in self?.command("stage.float") }
@@ -1011,7 +1027,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "unmute":
             if smartFocus.quiet == .muted { smartFocus.personResumed() } else { Task { await s.mute(false) } }
         case "browser":
-            if let u = s.openOutside(), !options.selfTest { NSWorkspace.shared.open(u) }
+            // Said to be open in the browser only once the browser has been given the page.
+            // A self-test run opens nothing; there the page only counts as opened.
+            if let u = s.outsideURL, options.selfTest || NSWorkspace.shared.open(u) { s.wentOutside(u) }
         case "dismiss":
             s.dismissNotes()
         case "signedOut":
@@ -1022,11 +1040,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     // MARK: Stage profiles
 
-    /// The website data store a profile keeps its sign-ins in (D-042). In a self-test run the
-    /// main profile is a store in memory, so a test never touches the person's own sign-ins.
-    func stageStore(_ profile: String) -> WKWebsiteDataStore {
-        if profile != AppStateStore.mainProfile, let id = UUID(uuidString: profile) { return WKWebsiteDataStore(forIdentifier: id) }
-        return options.selfTest ? testStageStore : WKWebsiteDataStore(forIdentifier: StageController.storeID)
+    /// The main profile's store. In a self-test run it is a store in memory, so a test never
+    /// touches the person's own sign-ins.
+    private var mainStageStore: WKWebsiteDataStore {
+        options.selfTest ? testStageStore : WKWebsiteDataStore(forIdentifier: AppStateStore.mainStore)
+    }
+
+    /// The website data store a profile keeps its sign-ins in (D-042). Nil for anything that
+    /// is not a profile's id: WebKit is only ever given a name a profile's store may have.
+    func stageStore(_ profile: String) -> WKWebsiteDataStore? {
+        if profile == AppStateStore.mainProfile { return mainStageStore }
+        guard let text = AppStateStore.storeID(profile), let id = UUID(uuidString: text) else { return nil }
+        return WKWebsiteDataStore(forIdentifier: id)
     }
 
     func stageProfilesInfo(error: String? = nil) -> [String: Any] {
@@ -1074,34 +1099,47 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
     }
 
-    /// A web view keeps the data store it was made with, so another profile means another web
-    /// view. The old one is let go first: nothing of it keeps playing, and its store has no
-    /// user left. The new one opens the front page of the site that was showing, never the
-    /// same address, and starts paused unless something was playing.
-    private func rebuildStage() {
-        guard let old = stageController else { return }
-        let was = old.currentURL
-        let playing = old.isPlaying
-        let covered = stageHost?.covered ?? false
+    /// Lets the Stage's web view go, with the page in it and every page behind it: nothing of
+    /// it keeps playing, and its store has no user left. Answers with the front page of the
+    /// site it was showing and whether it was playing, for the web view that comes next.
+    private func closeStage() -> (front: URL?, playing: Bool)? {
+        guard let old = stageController else { return nil }
+        let was = (front: old.currentURL.flatMap { Platforms.frontPage(of: $0, in: config.platforms) }, playing: old.isPlaying)
         smartFocus.stageReplaced()
         stageHost?.set(mode: .hidden, rect: nil, above: web)
         old.close()
         stageController = nil
         stageHost = nil
+        return was
+    }
+
+    /// A new web view for the profile in use, where the last one was. It opens the front page
+    /// of the site that was showing, never the same address, unless something was opened in
+    /// it meanwhile.
+    private func reopenStage(front: URL?, hold: Bool) {
         let s = ensureStage()
-        stageHost?.covered = covered
-        let layout = lastStageLayout
-        if let layout { stageLayout(layout) }
-        if let was, let front = Platforms.frontPage(of: was, in: config.platforms) { s.load(front, holdPlayback: !playing) }
+        if let layout = lastStageLayout { stageLayout(layout) }
+        if let front, s.currentURL == nil { s.load(front, holdPlayback: hold) }
         pushStage()
     }
 
-    /// Signs profiles out of every site: all cookies and storage in their stores.
+    /// A web view keeps the data store it was made with, so another profile means another web
+    /// view. The old one is let go first. The new one starts paused unless something was playing.
+    private func rebuildStage() {
+        guard let was = closeStage() else { return }
+        reopenStage(front: was.front, hold: !was.playing)
+    }
+
+    /// Signs profiles out of every site: all cookies and storage in their stores. The Stage's
+    /// own web view goes first when its profile is one of them: a page left open could write
+    /// back what is being removed, and the pages behind it would still show the account. The
+    /// next web view opens the site's front page, paused.
     private func clearStageData(of ids: [String], done: @escaping () -> Void) {
         let current = appState.stageProfile
+        let was = ids.contains(current) ? closeStage() : nil
         let group = DispatchGroup()
         for id in ids {
-            let store = id == current ? (stageController?.webView.configuration.websiteDataStore ?? stageStore(id)) : stageStore(id)
+            guard let store = stageStore(id) else { continue }
             group.enter()
             store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
                 _ = store  // kept until its data is gone
@@ -1109,18 +1147,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             }
         }
         group.notify(queue: .main) { [weak self] in
-            if ids.contains(current), let s = self?.stageController, s.currentURL != nil { s.webView.reload() }
+            if let self, let was { self.reopenStage(front: self.appState.stageProfile == current ? was.front : nil, hold: true) }
             done()
         }
     }
 
+    /// A store that may be taken away: one a profile could have had, and that no profile on
+    /// the list has now. Never the main store.
+    private func removable(_ id: String) -> UUID? {
+        guard let text = AppStateStore.storeID(id), !appState.stageProfiles.contains(where: { $0.id == text }) else { return nil }
+        return UUID(uuidString: text)
+    }
+
     /// Takes a removed profile's store away: its data first, which always works, then the
     /// store itself, which WebKit refuses while anything still uses it. A store that stays
-    /// behind is empty, stays on the list, and is tried again at the next launch. Never the
-    /// main store, and never the store of a profile still on the list.
+    /// behind is empty, stays on the list, and is tried again at the next launch. `done` says
+    /// whether the store itself is gone.
     private func removeStageStore(_ id: String, tries: Int = 4, done: @escaping (Bool) -> Void) {
-        guard let uuid = UUID(uuidString: id), uuid != StageController.storeID,
-              !appState.stageProfiles.contains(where: { UUID(uuidString: $0.id) == uuid }) else { done(false); return }
+        guard let uuid = removable(id) else { done(false); return }
         let store = WKWebsiteDataStore(forIdentifier: uuid)
         store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
             _ = store  // kept until its data is gone, then let go so the store has no user
@@ -1130,12 +1174,45 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func dropStageStore(_ uuid: UUID, tries: Int, done: @escaping (Bool) -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            WKWebsiteDataStore.remove(forIdentifier: uuid) { error in
-                guard let self else { return }
+            // Asked again each time: the same store may belong to a profile again by now.
+            guard let self, self.removable(uuid.uuidString) != nil else { done(false); return }
+            WKWebsiteDataStore.remove(forIdentifier: uuid) { [weak self] error in
+                guard let self else { done(false); return }
                 if error == nil { self.appState.storeRemoved(uuid.uuidString); done(true) }
                 else if tries > 1 { self.dropStageStore(uuid, tries: tries - 1, done: done) }
-                else { done(false) }
+                else { self.emptyAgain(uuid, done: done) }
             }
+        }
+    }
+
+    /// The store could not be taken away this time. Whatever was still using it may have
+    /// written to it since it was emptied, so it is emptied once more before it is left.
+    private func emptyAgain(_ uuid: UUID, done: @escaping (Bool) -> Void) {
+        guard removable(uuid.uuidString) != nil else { done(false); return }
+        let store = WKWebsiteDataStore(forIdentifier: uuid)
+        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+            _ = store
+            DispatchQueue.main.async { done(false) }
+        }
+    }
+
+    /// Part of signing the Stage out of everything: stores of removed profiles that are still
+    /// on this Mac are emptied and taken away, those on the list to try again and any other
+    /// that WebKit holds for Okkutsu and no profile has (a store whose profile was lost with
+    /// the list). Not in a self-test run, which has a list of its own and must leave the
+    /// person's stores alone.
+    private func removeLeftStores(done: @escaping () -> Void) {
+        guard !options.selfTest else { done(); return }
+        WKWebsiteDataStore.fetchAllDataStoreIdentifiers { [weak self] found in
+            guard let self else { done(); return }
+            var ids = self.appState.staleStores
+            for id in found.map(\.uuidString) where !ids.contains(id) { ids.append(id) }
+            let group = DispatchGroup()
+            for id in ids where self.removable(id) != nil {
+                group.enter()
+                self.removeStageStore(id, tries: 2) { _ in group.leave() }
+            }
+            group.notify(queue: .main, execute: done)
         }
     }
 
@@ -1144,7 +1221,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         var st = s.state
         st["quiet"] = smartFocus.quiet?.rawValue ?? ""
         st["pausedFor"] = smartFocus.pausedForText ?? ""
-        floatPanel.update(title: st["title"] as? String ?? "", playing: s.isPlaying, canPause: st["canPause"] as? Bool ?? false)
+        st["view"] = stageViews
+        // The floating window names the site first, and the profile where there is a choice:
+        // the title is the page's own words and comes after them.
+        var place = st["place"] as? String ?? ""
+        let profiles = appState.stageProfiles
+        if profiles.count > 1, let p = profiles.first(where: { $0.id == appState.stageProfile }) {
+            place += place.isEmpty ? p.name : " (\(p.name))"
+        }
+        var said = ""
+        if st["signinBlocked"] as? Bool == true { said = "sign-in refused here" }
+        else if st["windowRefused"] as? Bool == true { said = "no window opened" }
+        else if st["outside"] as? Bool == true { said = "also in your browser" }
+        floatPanel.update(place: place, said: said, title: st["title"] as? String ?? "", playing: s.isPlaying, canPause: st["canPause"] as? Bool ?? false)
         stageHost?.setQuieted(smartFocus.quiet != nil)
         js("okk.stage(s)", ["s": st])
     }

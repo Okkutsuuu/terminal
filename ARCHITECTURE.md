@@ -130,7 +130,10 @@ button rectangles so the rest of the bar drags the window.
 
 **Overlays.** Menus, dialogs, the palette and Settings open one at a time over a veil. A native
 view cannot sit under HTML, so while an overlay is open the host hides the docked Stage and the
-interface shows a still picture of it (`stage.cover`). Sound keeps playing (D-016).
+interface shows a still picture of it (`stage.cover`). Sound keeps playing (D-016). The picture
+is made by the page's own process, so it is waited for 0.3 s and no longer; and it is a
+picture of one web view, dropped when the Stage gets another (the host counts its web views
+and sends the count with the Stage's state).
 
 **Agent state (D-007).** The scanner answers `OSC 7501;?` and turns `OSC 7501` reports into
 presence: `working`, `blocked` (permission / question / auth) → needs you, `error`, `done` →
@@ -171,11 +174,21 @@ memory and goes as an image block with the next message; "received" is shown onl
 agent's own sign that it took the turn. For a terminal it becomes a private file and its path
 is pasted; raw picture bytes never go into a PTY.
 
-**The Stage's sites and profiles (D-041 to D-043).** A platform is a front page and the hosts
-that belong to it; its "tested" flags decide whether Okkutsu's pause and mute, and Smart Focus
-quieting, are offered there. A profile is a website data store; changing it replaces the Stage's
-web view. A page never gets a second window, and a page handed to the browser is from then on
-the browser's.
+**The Stage's sites and profiles (D-041 to D-043, D-045).** A platform is a front page and the
+hosts that belong to it, over https; its "tested" flags decide whether Okkutsu's pause and
+mute, and Smart Focus quieting, are offered there. A profile is a website data store; changing
+it, or signing it out while it is in use, replaces the Stage's web view (`closeStage`,
+`reopenStage` in `App.swift`), and the web view that is let go keeps a delegate that refuses
+everything. A page never gets a second window, and a page handed to the browser is from then
+on the browser's.
+
+**What the Stage says about a page.** `StageController.currentURL` is the address of the page
+that has arrived: WebKit's own `url` already names a page while a load is only on its way, so
+the controller follows the navigation delegate (start, commit, failure) and keeps the last
+arrived address meanwhile. `place` is the site's name made from it (`Platforms.host`, or the
+platform's name); the interface and the floating bar show that and never compute a name of
+their own. What the page reports through the isolated world is cut to known fields
+(`Platforms.line` for its words) and passed on at most ten times a second.
 
 **Startup.** `general.startup`: restore (the last workspaces come back as shells in their saved
 folders, and the Stage page loads held, so it never starts making sound), Launchpad, or a fresh

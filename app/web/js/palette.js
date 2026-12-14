@@ -48,7 +48,7 @@ function available(c, inWs) {
   if (c.group === 'Sessions') return inWs;
   if (c.id === 'stage.playPause') return !!st.url && (st.canPause || !!st.quiet);
   if (c.id === 'stage.mute') return !!st.url && st.canMute;
-  if (c.id === 'stage.openInBrowser') return !!st.url;
+  if (c.id === 'stage.openInBrowser') return !!st.canOpenOutside;
   if (c.id === 'stage.float') return S.stage.visible || inWs;
   if (c.id === 'workspace.close') return inWs;
   if (c.id === 'workspace.launchpad') return inWs;

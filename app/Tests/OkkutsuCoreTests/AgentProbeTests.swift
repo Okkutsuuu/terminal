@@ -136,6 +136,9 @@ final class AgentProbeTests: XCTestCase {
     }
 
     /// The whole thing, with a stand-in program on the PATH: the script runs in a real shell.
+    /// The stand-in has a name no real program has. A login shell puts the system's own
+    /// folders first on the PATH (macOS: path_helper), so on a Mac that has Codex a stand-in
+    /// named "codex" would never be the one found.
     func testAsksARealProgramThroughAShell() throws {
         let dir = NSTemporaryDirectory() + "okk-probe-" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -148,13 +151,15 @@ final class AgentProbeTests: XCTestCase {
           debug) sleep 30 ;;
         esac
         """
-        FileManager.default.createFile(atPath: dir + "/codex", contents: Data(program.utf8), attributes: [.posixPermissions: 0o755])
+        var standIn = try spec("codex")
+        standIn.binary = "okk-probe-stand-in"
+        FileManager.default.createFile(atPath: dir + "/" + standIn.binary, contents: Data(program.utf8), attributes: [.posixPermissions: 0o755])
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = dir + ":" + (env["PATH"] ?? "/usr/bin:/bin")
         env["OPENAI_API_KEY"] = "not-a-real-key"
         let started = Date()
-        let st = AgentProbe.run(spec: try spec("codex"), shell: "/bin/sh", environment: env)
-        XCTAssertEqual(st.path, dir + "/codex")
+        let st = AgentProbe.run(spec: standIn, shell: "/bin/sh", environment: env)
+        XCTAssertEqual(st.path, dir + "/" + standIn.binary)
         XCTAssertEqual(st.version, "9.8.7")
         XCTAssertEqual(st.signedIn, true)
         XCTAssertEqual(st.billing, .subscription)

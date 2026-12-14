@@ -672,6 +672,8 @@ export async function run(ctx) {
     check('stage_page_sees_no_controls', iso && iso.controls === 'undefined', iso && iso.controls);
     check('stage_page_cannot_fetch_app', iso && /^blocked/.test(iso.fetchApp), iso && iso.fetchApp);
     check('stage_page_gets_no_microphone', iso && /^denied/.test(iso.capture), iso && iso.capture);
+    // A fact for the record, not a check: whether a page in the Stage is offered screen sharing.
+    out.stage_page_screen_share = (iso && iso.screenShare) || 'not asked';
     await snap('stage-docked');
   });
 
@@ -1255,12 +1257,27 @@ export async function run(ctx) {
       for (let i = 0; i < 50; i++) { if ((await mark()).host === 'neutral.okkutsu.invalid') return true; await sleep(200); }
       return false;
     };
+    const docked = () => !!S.stage.live && S.stage.live.mode === 'docked';
+    const tellText = () => (document.querySelector('.stage .tell') || {}).textContent || '';
+    const dialogText = () => (overlays.kind === 'dialog' && (document.querySelector('.dialog') || {}).textContent) || '';
+    const closeDialog = () => { const b = overlays.kind === 'dialog' && document.querySelector('.dialog .pill.primary'); if (b) b.click(); };
     if (!S.stage.visible) command('stage.toggle');
     await until(() => S.stage.live && S.stage.live.mode !== 'hidden', 3000);
     const first = took(await native('stage.profiles'));
     check('profiles_start_with_main_in_use', first.profiles && first.profiles.length === 1 && first.profiles[0].id === 'main' && first.current === 'main', first);
     check('profile_page_loaded', await page());
     check('profile_main_keeps_a_mark', (await mark('main-mark')).mark === 'main-mark');
+
+    // A page sends the Stage somewhere that never answers. The Stage goes on naming the page
+    // that is showing, not the one that has not arrived (D-045).
+    const showing = { url: S.stage.state.url, place: S.stage.state.place };
+    const hang = (await native('test.stageHang')) || {};
+    const onItsWay = await until(() => S.stage.state.loading, 4000);
+    await sleep(1500);
+    check('load_that_has_not_arrived_does_not_rename_the_stage',
+      !!hang.port && !!onItsWay && S.stage.state.loading && S.stage.state.url === showing.url && S.stage.state.place === showing.place && !!showing.place,
+      { hang, was: showing, now: { url: S.stage.state.url, place: S.stage.state.place, loading: S.stage.state.loading } });
+    check('profile_page_loaded_again', await page());
 
     let r = took(await native('stage.profile.add', { name: '  Second ' }));
     const second = (r.profiles || [])[1] || {};
@@ -1288,24 +1305,58 @@ export async function run(ctx) {
     const asked = await native('test.stageWindow');
     check('page_window_is_not_opened', asked && asked.opened === false, asked);
     check('refused_window_is_said', await until(() => S.stage.state.windowRefused, 3000), S.stage.state);
-    if (S.stage.live && S.stage.live.mode === 'docked') {
-      check('refused_window_note_shown', await until(() => /opens none/.test((document.querySelector('.stage .tell') || {}).textContent || ''), 2000));
+    if (docked()) {
+      check('refused_window_note_shown', await until(() => /opens none/.test(tellText()), 2000));
       await snap('stage-note');
+    } else {
+      // A floating Stage has no room for the note: the main window says it once.
+      check('floating_stage_says_the_refused_window', await until(() => /opens none/.test(dialogText()), 2000), dialogText());
+      await snap('stage-note-floating');
+      closeDialog();
     }
     // "Open in your browser": a self-test run opens nothing, but the page counts as opened there.
     await native('stage.cmd', { cmd: 'browser' });
-    check('page_opened_in_browser_is_said_to_be_outside', await until(() => S.stage.state.outside, 3000), S.stage.state);
+    check('page_opened_in_browser_is_said_to_be_outside', await until(() => S.stage.state.outside && !S.stage.state.windowRefused, 3000), S.stage.state);
+    if (docked()) {
+      check('browser_note_takes_the_place_of_the_window_note', await until(() => /outside/.test(tellText()) && !/opens none/.test(tellText()), 2000), tellText());
+    } else {
+      check('floating_stage_says_the_page_is_in_the_browser', await until(() => /outside/.test(dialogText()), 2000), dialogText());
+      closeDialog();
+    }
     await native('stage.cmd', { cmd: 'dismiss' });
     check('stage_notes_can_be_closed', await until(() => !S.stage.state.outside && !S.stage.state.windowRefused, 3000), S.stage.state);
 
+    // Signing the profile in use out: its storage is gone, the Stage has another web view,
+    // and that one shows the site's front page and never the address that was open.
+    await native('test.stagePage', { path: '/private/page' });
+    for (let i = 0; i < 25 && (await mark()).path !== '/private/page'; i++) await sleep(200);
+    const inside = 'https://neutral.okkutsu.invalid/private/page';
+    check('stage_shows_a_page_inside_the_site', await until(() => S.stage.state.url === inside, 3000), S.stage.state.url);
+    // Every address the host names from here on is kept: the front page does not exist, so
+    // the Stage shows it only for a moment.
+    const named = [], tell = window.okk.stage;
+    window.okk.stage = (st) => { named.push(st.url); return tell(st); };
+    const view = S.stage.state.view;
+    took(await native('stage.profile.clear', { id: second.id }));
+    check('signing_out_gives_the_stage_another_web_view', await until(() => S.stage.state.view > view, 3000), [view, S.stage.state.view]);
+    check('signed_out_stage_opens_the_front_page', await until(() => named.includes('https://neutral.okkutsu.invalid/'), 3000), named.slice(-6));
+    await sleep(300);
+    window.okk.stage = tell;
+    const left = named.findIndex((u) => u !== inside);
+    check('signed_out_stage_never_reopens_the_address', left >= 0 && !named.slice(left).includes(inside), named.slice(-6));
+    await page();
+    const wiped = await mark();
+    check('signed_out_profile_has_no_storage_left', wiped.mark === null, wiped);
+    check('signing_out_keeps_the_profile_in_use', took(await native('stage.profiles')).current === second.id);
+
     // Removing the profile in use: back to the main one, and its store leaves the Mac.
     const before = await native('test.stageStores');
-    check('profile_store_is_one_of_webkits', before && before.stores.includes(second.id), before);
+    check('profile_store_is_one_of_webkits', before && before.own === true, before);
     r = took(await native('stage.profile.remove', { id: second.id }));
     check('removing_the_profile_in_use_goes_back_to_main', (r.profiles || []).length === 1 && r.current === 'main', r);
     check('removed_profile_store_is_removed', r.storeRemoved === true, r);
     const after = await native('test.stageStores');
-    check('removed_profile_store_is_gone', after && !after.stores.includes(second.id) && after.stale.length === 0, after);
+    check('removed_profile_store_is_gone', after && after.own === false && after.stale.length === 0, after);
     await page();
     check('main_profile_untouched_by_the_removal', (await mark()).mark === 'main-mark', await mark());
     check('main_profile_cannot_be_removed', (took(await native('stage.profile.remove', { id: 'main' })).profiles || []).length === 1);

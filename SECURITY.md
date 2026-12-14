@@ -68,10 +68,22 @@ between them is the most important boundary in the product.
 
 - Remote content never loads in the interface web view. Links found in terminal output open in
   the person's browser, not in the interface.
-- The Stage has no path to the PTY, the file system, settings or agent events. The only things
-  that cross from the Stage to the host are: page title, URL, whether media is playing, muted
-  state, and video dimensions. The only things the host does to the Stage are: load a URL,
-  pause/suspend media through WebKit's API, set muted, show, hide, float, dock.
+- The Stage has no path to the PTY, the file system, settings or agent events. What crosses
+  from a page to the host is one small report, read by Okkutsu's script in a world the page
+  cannot see and checked again by the host: the page's title and address, the title and artist
+  the page gives its media, whether media is playing, whether it is muted, and the size and
+  place of the video. The host keeps only those fields, only as text, yes-or-no or number,
+  each text as one line of at most 300 characters with nothing unseen in it, and passes them
+  on at most ten times a second. The only things the host does to the Stage are: load a URL,
+  pause/suspend media through WebKit's API, set muted, show, hide, float, dock, and take a
+  still picture of it to draw under an open panel.
+- The Stage names the site from the address of the page that has arrived, not from an address
+  a load is still on its way to, and never from the page's own words. A platform's name and
+  its tested controls go only to its own hosts over https on the usual port; any other page
+  is named by its own address, cut at the front if long, and marked when it is not https
+  (D-045).
+- The page itself is always a web address. Only a frame inside a page may be made of the
+  page's own data (`about:`, `blob:`, `data:`).
 - The host's interface message handler accepts messages only from the main frame of
   `okkutsu://app`. Anything else is rejected and counted.
 - Okkutsu never shows password fields for other services, never imports or reads browser cookies,
@@ -85,8 +97,17 @@ between them is the most important boundary in the product.
   else, takes nothing back, and says that what plays there is outside its control.
 - A Stage profile is a website data store of its own (D-042). Changing profile makes a new web
   view and lets the old one go; the new one starts at a front page, never at the address the
-  other account was on. Removing a profile removes its store. Okkutsu removes only stores it
-  listed for removal itself: never Main's, never one a profile still uses.
+  other account was on. Signing the profile in use out does the same, and closes the old web
+  view before the data is removed. A web view that was let go keeps a delegate that refuses
+  every load, window and capture, so a page still running in it can go nowhere (D-045).
+- Removing a profile empties its store and then removes it. Where WebKit will not let the
+  store go yet, the emptied store stays until a later launch, and Settings says so. Okkutsu
+  removes only stores it listed for removal itself, never Main's and never one a profile on
+  the list uses; ids are checked again before each removal. One exception, which the person
+  asks for: "Clear Stage website data" also empties and removes every store WebKit holds for
+  Okkutsu that no profile uses.
+- The address the Stage was showing is kept with the profile it was open in, and opened again
+  only in that profile.
 - Pause and mute from Okkutsu, and Smart Focus quieting, exist only on a platform where they
   were tested on a Mac (D-041). Elsewhere Smart Focus notifies and touches nothing.
 - Okkutsu never approves an agent action, never sends keystrokes to an agent on its own, and shows
@@ -247,12 +268,19 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 | A program floods output to exhaust memory | Reading is paced by what the terminal has drawn (D-023) |
 | Output crafted to crash the renderer, replayed on every recovery | Replay is skipped after two crashes in 30 seconds; the app asks after four in a minute (D-022) |
 | A different program installed under an agent's name (`claude`, `codex`, `grok`) is shown as that agent | Detection is by name on the login `PATH` in v0.1.1; v0.2 asks each program for its version before offering it |
-| The Stage can open `http://` pages and addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Looked at again in v0.2 and kept: refusing them would break sites that pass through `http://` on the way to `https://`, and would protect nothing of Okkutsu's |
+| The Stage does not refuse `http://` pages or addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Looked at again in v0.2 and kept: refusing them would break sites that pass through `http://` on the way to `https://`, and would protect nothing of Okkutsu's. Such a page never gets a platform's name or controls, and its label says `http://`. Whether macOS lets a plain `http://` page load in the Stage at all is its own transport rule for the app (Okkutsu sets no exception); `--test-sites` records it, and it has not been read from a Mac yet |
 | A "Continue with…" button in the Stage opens a sign-in window the person cannot tell from a real one | No window is opened at all (D-043). The person signs in on the page they can see, or in their browser |
 | Changing Stage profile carries something of one account into the other | Another profile is another web view with another store; it opens a front page, not the address that was showing (which could hold a sign-in in progress). The interface's still picture of the old page is dropped |
-| A damaged or edited `state.json` makes Okkutsu remove website data | Profile ids are accepted only as "main" or a UUID; the list of stores to remove never includes Main's store or the store of a profile on the list. The worst a bad file does is lose the names of profiles, not delete their data |
+| A damaged `state.json` makes Okkutsu remove website data, or stops the app | A profile's id is accepted only as "main" or a UUID that is neither Main's store nor a value WebKit refuses (given one of those, WebKit stops the app). The list of stores to remove never includes Main's store or the store of a profile on the list. A file that cannot be read at all is moved aside (`state.json.unreadable`), not written over. The worst a damaged file does is lose the names of profiles: their stores stay on the Mac until the person clears Stage website data. Someone who can edit the file on purpose can already delete the data itself |
 | A profile's name carries markup, or characters that hide what it says | Names are 1 to 32 characters on one line with unseen and control characters dropped, and are shown as text |
-| A site's player starts again after Okkutsu pauses it, so Smart Focus seems to have quieted media that still plays | Okkutsu's pause, mute and Smart Focus quieting are offered only where they were tested on a Mac; a test fails if a platform is marked tested without its record |
+| A site's player starts again after Okkutsu pauses it, so Smart Focus seems to have quieted media that still plays | Okkutsu's pause, mute and Smart Focus quieting are offered only where they were tested on a Mac. A unit test names the platforms that may be marked, so turning a flag on means changing that test and adding the record |
+| A page starts a load to another site that never arrives, so the Stage would show that site's name over the page's own content | The name follows the page that has arrived. While a load the page started is on its way, the page still showing keeps its name (D-045) |
+| A page at a platform's host, but over `http://` or on another port, gets the platform's name and controls | It gets neither: it is named by its address, with `http://` or the port in it |
+| A page keeps running after its web view was let go (another profile, a sign-out) and opens another app through an address WebKit cannot load | The web view keeps a delegate that refuses every load but the empty page, every window and every capture. Without one, WebKit hands such an address to macOS |
+| A page sends reports as fast as it can, or very long ones, to keep the interface busy | Reports are cut to known fields and one line each, and passed on at most ten times a second |
+| A page that is left open while its profile is signed out writes its sign-in back | The Stage's web view is closed before the data is removed; the next one opens the site's front page |
+| A page keeps its process busy so the still picture under a panel never arrives, and the page stays drawn over the panel | The picture is waited for 0.3 s; without it the Stage's place is empty while the panel is open |
+| A page asks to share the screen | Okkutsu grants no capture: camera and microphone are refused, and it implements nothing that could grant the screen. Whether WebKit offers a page in an embedded view `getDisplayMedia` at all is recorded by the self-test as a fact (it is looked at, not called). Not yet read from a Mac run |
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
 | In Native Mode a handoff is the agent's command-line argument (and, until the agent starts, in the session's environment), visible to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
 | A login shell Okkutsu does not know how to write a command line for | Only zsh, bash, sh, dash, ksh and fish get a first message; with any other, a Native Mode handoff is not offered (D-037) |

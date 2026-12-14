@@ -6,39 +6,64 @@ measured it says so.
 
 ## v0.2 Unification (in progress, 14 December 2026)
 
-**State: built, and correct on macOS 26 in CI with a stand-in agent. Not yet run on a real Mac
-with real agents, so it is not called 0.2.0 and not called done.** The version in the tree stays
-0.1.1 until the acceptance run below.
+**State: built, and correct on macOS 26 in CI with a stand-in agent. It builds and passes its
+self-test on the development Mac. Not yet run there with real agents, so it is not called
+0.2.0 and not called done.** The version in the tree stays 0.1.1 until the acceptance run below.
 
 ### Verified
 
-| Check | CI Mac (macOS 26, virtual, no GPU), commit `198a1b5` | Development Mac |
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `15dc95f` | Development Mac (M5 Max, macOS 27.2), commit `b1e3fd5` |
 |---|---|---|
-| Build, app | Pass | not run yet |
-| Swift tests | 195 of 195 | not run yet |
-| Interface unit tests | 67 of 67 | not run yet |
-| Self-test (TESTING.md A-2), with the stand-in agent | 208 of 208 | not run yet |
-| Interface process ended on purpose | 17 of 17 | not run yet |
+| Build, app | Pass | Pass (4.5 MB app, one compiler warning, since removed) |
+| Swift tests | 195 of 195 | 192 of 195. The three that failed are one test, and the fault was the test's: its stand-in "codex" loses to a real Codex on a login shell's PATH. The test now uses a name no real program has |
+| Interface unit tests | 67 of 67 | 67 of 67 |
+| Self-test (TESTING.md A-2), with the stand-in agent | 212 of 212 | 208 of 208, four runs (the four checks added since were not in that commit) |
+| Interface process ended on purpose | 17 of 17 | 17 of 17 |
 | Interface in Chromium with a stand-in host (A-5) | 178 of 178 (Linux; not macOS verification) | — |
+
+On three of the Mac's runs the summary still ended as failed, for one reason: another app on
+that Mac came to the front two seconds after Okkutsu and stayed there, so the run's pictures
+were taken of a covered window. Every check passed; the pictures of those runs are not
+evidence of how the window looks.
+
+Measured on the development Mac in that round (self-test, 1440 by 900 window): keystroke echo
+median 1 ms and p95 2 to 4 ms; terminal throughput 16.7 to 21.3 MB/s; interface boot 218 to
+309 ms; Control-C during a flood back at the prompt in 0.13 s. These are in line with v0.1.1
+(below): v0.2 did not make the terminal slower.
+
+The repairs after the Stage's security review (below) came after both columns. Their CI
+result, and the next Mac round, are recorded here when they are in.
 
 What the stand-in agent proves and what it does not: `app/Tests/fixtures/fake-acp-agent.mjs`
 speaks the Agent Client Protocol as published, so the connection, the Switch, a Unified
 conversation, a handoff and an image block are exercised end to end inside the app. It says
 nothing about how Grok Build, Claude Code or Codex really answer. That is the acceptance run.
 
-Security reviews of their own, each by a reviewer who had not written the code, with every
-finding repaired and re-run in CI: Continuity (commit `2309a09`) and Vision (commit `e6c8cbd`).
-The Stage's profiles have not had one yet.
+Security reviews of their own, each by a reviewer who had not written the code: Continuity
+(repaired in commit `2309a09`), Vision (repaired in commit `e6c8cbd`), and the Stage's sites,
+profiles and windows. The Stage's review found no way from a page to the terminal side and no
+mixing of profiles. It found that a page could make the Stage show another site's name, that
+a page could outlive a change of profile with nothing refusing its loads, that signing out
+left the open page open, and smaller things; all are repaired (D-045, SECURITY.md) and wait
+for their first run in CI and on the Mac.
 
 ### Not verified yet (all of it needs the development Mac)
 
-- Every agent check against the real programs: version, sign-in, billing, models, effort.
+- The agent checks against the real programs were read once on the Mac (Claude Code 2.1.346
+  signed in with a claude.ai plan, Codex 0.177.1 signed in with ChatGPT, Grok Build 2.0.21
+  signed in, no billing variable set; all three report their state to the tab). Models and
+  effort chosen in the Switch with the real programs are part of the acceptance run.
 - A real Unified conversation with Grok Build; a real picture in it.
 - A real handoff between Grok Build and Claude Code, and returning to the first session.
 - How the real agents read `@path` in a first message, and a pasted picture's path.
 - A real screenshot by `⌘V`, a drag from Finder, "Copy Image" from a browser.
-- The Stage's sites other than YouTube; signing in anywhere; Spotify playing; two accounts in
-  two profiles. Signing in needs the owner's own accounts (TESTING.md P-4).
+- The Stage's sites other than YouTube. A first signed-out look on the Mac (TESTING.md A-2,
+  "Sites") found nothing that earns a "tested" mark: YouTube's watch page behaves as recorded;
+  on YouTube Shorts the video pauses but WebKit's own state does not follow; TikTok and Twitch
+  showed no video that Okkutsu could hold. Signing in anywhere, Spotify playing, and two
+  accounts in two profiles need the owner's own accounts (TESTING.md P-4).
+- Whether a page in the Stage is offered screen sharing at all (SECURITY.md; the self-test
+  now records it).
 - Every measurement. CI's numbers (keystroke echo p95 5 ms, interface boot 3.8 s on a virtual
   Mac without a GPU) show only that nothing broke; they are not the app's speed.
 

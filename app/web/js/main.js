@@ -1025,6 +1025,20 @@ function notice(text) {
   });
 }
 
+/// A floating Stage has no room for the notes the docked one shows beside the page. Its bar
+/// says each in a word or two; the main window says it in full, once, when it starts to apply.
+function floatingNote(before, st) {
+  if (!S.stage.live || S.stage.live.mode !== 'floating' || overlays.open || before.view !== st.view) return;
+  const app = S.branding.appName || 'Okkutsu';
+  if (st.signinBlocked && !before.signinBlocked) {
+    notice(`${st.place || 'This site'} does not allow signing in inside the Stage. Google refuses sign-in inside apps like this one, and ${app} does not work around it. Dock the Stage to keep watching signed out, or to open the site in your browser.`);
+  } else if (st.windowRefused && !before.windowRefused) {
+    notice('The page in the Stage asked for a window of its own. The Stage opens none. To sign in, use the site\'s email or phone form in the Stage, or choose "Open the Stage page in your browser" in the Stage menu.');
+  } else if (st.outside && !before.outside) {
+    notice(`The page is now also open in your browser. What plays there is outside ${app}: it cannot be paused or muted from here, and Smart Focus cannot quiet it. Signing in there does not sign the Stage in.`);
+  }
+}
+
 export const shortPath = (p) => (p && S.home && p.startsWith(S.home) ? '~' + p.slice(S.home.length) : p);
 
 // ---------- find in the terminal ----------
@@ -1207,7 +1221,8 @@ export function save() {
         // The host adds each session's folder, and a conversation's own id, when it stores this.
         sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent, kind: s && s.kind === 'unified' ? 'unified' : undefined }; }),
       })),
-      stage: { visible: S.stage.visible, url: S.stage.state.url || '' },
+      // The address is kept with the profile it was open in: it is only opened again there.
+      stage: { visible: S.stage.visible, url: S.stage.state.url || '', profile: S.stage.profiles.current },
     };
     native('workspaces', { json: JSON.stringify(data) });
   }, 400);
@@ -1267,7 +1282,10 @@ async function restore(json, live = []) {
   if (data.stage && data.stage.url) {
     S.stage.loadedOnce = true;
     // The Stage lives in the host: after an interface restart it is still showing its page.
-    if (!live.length || !S.stage.state.loaded) native('stage.load', { url: data.stage.url, hold: true });
+    // An address is opened again only in the profile it was open in: under another account
+    // it could show that account something of the first one's.
+    const same = (data.stage.profile || 'main') === S.stage.profiles.current;
+    if (same && (!live.length || !S.stage.state.loaded)) native('stage.load', { url: data.stage.url, hold: true });
     S.stage.visible = !!data.stage.visible;
   }
   renderNow();
@@ -1338,9 +1356,13 @@ window.okk = {
   stage(st) {
     const before = S.stage.state;
     S.stage.state = st;
+    // Another web view (another profile, or one signed out): a still picture of the last one
+    // is not shown in its place.
+    if (before.view !== st.view) S.stage.covered = null;
     if (before.shape !== st.shape || before.loaded !== st.loaded || before.signinBlocked !== st.signinBlocked) layout();
     if (S.screen === 'workspace') { renderBar(); renderStage(areaEl, S.stage.live ? S.stage.live.mode : 'hidden', S.stage.live && S.stage.live.dock); }
     if (before.url !== st.url) save();
+    floatingNote(before, st);
     uiState();
   },
   /// `all` is every agent Okkutsu knows, found here or not, with what each says about itself.

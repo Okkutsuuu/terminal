@@ -14,11 +14,9 @@ const APP = () => S.branding.appName || 'Okkutsu';
 const profiles = () => (S.stage.profiles && S.stage.profiles.profiles) || [];
 const profileNow = () => profiles().find((p) => p.id === S.stage.profiles.current);
 
-function placeName(st) {
-  const p = platformOf(st.platform);
-  if (p) return p.name;
-  try { return new URL(st.url).hostname.replace(/^www\./, ''); } catch (e) { return 'Stage'; }
-}
+/// The site that is showing, as the host names it: a listed platform's name or the site's own
+/// address. Never the page's words, and never blank.
+const placeName = (st) => st.place || 'Stage';
 
 export function renderStage(area, mode, dock) {
   const st = S.stage.state;
@@ -36,7 +34,7 @@ export function renderStage(area, mode, dock) {
 
   // Platform switcher, float, hide.
   const plat = h('button.platform', { 'aria-label': `Showing ${placeName(st)}. Choose what to watch`, 'aria-haspopup': 'menu', onclick: (e) => platformMenu(e.currentTarget) },
-    st.url ? placeName(st) : 'Choose', frag(ico('chevron', 14)));
+    h('span.name', {}, h('bdi', { dir: 'ltr' }, st.url ? placeName(st) : 'Choose')), frag(ico('chevron', 14)));
   const float = h('button.ibtn', { 'aria-label': 'Float the Stage above other windows', title: 'Float', onclick: () => command('stage.float') }, frag(ico('float')));
   const hide = h('button.ibtn', { 'aria-label': 'Hide the Stage', title: 'Hide', onclick: () => command('stage.toggle') }, frag(ico('hide')));
   // With more than one profile, the one in use is always in sight.
@@ -76,7 +74,8 @@ export function renderStage(area, mode, dock) {
     const where = st.playing ? 'Playing in Stage' : (st.loading ? 'Loading' : 'Paused in Stage');
     col.append(h('div.caption', {},
       h('div.title', { title: st.title || '' }, st.title || placeName(st)),
-      h('div.src', {}, h('span.by', {}, st.artist || placeName(st)), h('span', { style: { flex: '1' } }), frag(ico('window', 14)), h('span', {}, where))));
+      // The site first: what follows it is the page's own word for who made what plays.
+      h('div.src', {}, h('span.by', {}, st.artist ? `${placeName(st)} · ${st.artist}` : placeName(st)), h('span', { style: { flex: '1' } }), frag(ico('window', 14)), h('span', {}, where))));
     col.append(controls(st));
   }
 
@@ -125,8 +124,8 @@ function note(st) {
   const shut = h('button.ibtn', { 'aria-label': 'Close this note', onclick: () => native('stage.cmd', { cmd: 'dismiss' }) }, frag(ico('close', 14)));
   if (st.windowRefused) {
     return h('div.tell', { role: 'status' },
-      h('span', {}, 'This page asked for a window of its own. The Stage opens none. To sign in, use the site\'s email or phone form here, or open the page in your browser.'),
-      shut, h('button.small-btn', { onclick: () => native('stage.cmd', { cmd: 'browser' }) }, 'Open in your browser'));
+      h('span', {}, `This page asked for a window of its own. The Stage opens none. To sign in, use the site's email or phone form here${st.canOpenOutside ? ', or open the page in your browser' : ''}.`),
+      shut, st.canOpenOutside ? h('button.small-btn', { onclick: () => native('stage.cmd', { cmd: 'browser' }) }, 'Open in your browser') : null);
   }
   if (st.outside) {
     return h('div.tell', { role: 'status' },
@@ -150,11 +149,11 @@ function emptyState() {
 function signinState(st) {
   const name = placeName(st);
   const box = h('div.empty', {}, h('div.lead', {}, `${name} does not allow signing in here`),
-    h('div.sub', {}, `Google refuses sign-in inside apps like this one, and ${APP()} does not work around it. You can keep watching signed out, or open the site in your browser.`));
+    h('div.sub', {}, `Google refuses sign-in inside apps like this one, and ${APP()} does not work around it. You can keep watching signed out${st.canOpenOutside ? ', or open the site in your browser' : ''}.`));
   if (st.outside) box.append(h('div.sub', { role: 'status' }, `Opened in your browser. Signing in there does not sign the Stage in: the Stage keeps its own sign-ins, apart from your browser.`));
   box.append(h('div.row', {},
     h('button.pill.primary', { onclick: () => native('stage.cmd', { cmd: 'signedOut' }) }, 'Keep watching signed out'),
-    h('button.pill', { onclick: () => native('stage.cmd', { cmd: 'browser' }) }, frag(ico('external')), 'Open in your browser')));
+    st.canOpenOutside ? h('button.pill', { onclick: () => native('stage.cmd', { cmd: 'browser' }) }, frag(ico('external')), 'Open in your browser') : null));
   return box;
 }
 
@@ -165,7 +164,7 @@ function platformMenu(el) {
   const items = [{ head: 'Watch in the Stage' }];
   for (const p of enabledPlatforms()) items.push({ label: p.name, lead: st.platform === p.id ? ico('check') : '', run: () => loadPlatform(p.id) });
   items.push({ sep: true }, { label: 'Open a link', lead: ico('external'), run: openLink });
-  if (st.url) items.push({ label: 'Open in your browser', detail: `outside ${APP()}`, lead: ico('window'), run: () => native('stage.cmd', { cmd: 'browser' }) });
+  if (st.canOpenOutside) items.push({ label: 'Open in your browser', detail: `outside ${APP()}`, lead: ico('window'), run: () => native('stage.cmd', { cmd: 'browser' }) });
   items.push({ sep: true }, ...profileItems());
   const r = el.getBoundingClientRect();
   overlays.show('menu', (close) => menu(items, close), { at: { x: r.left, y: r.bottom + 6, above: r.top }, menu: true });

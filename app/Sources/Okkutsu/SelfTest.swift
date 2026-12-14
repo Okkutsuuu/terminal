@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import WebKit
 import OkkutsuCore
 
@@ -49,6 +50,8 @@ final class SelfTest {
     private var booted = false
     private var finished = false
     private var crashed = false
+    /// A port of this run's own that takes connections and never answers (`test.stageHang`).
+    private var silent: (fd: Int32, port: Int)?
 
     init(app: AppController) {
         self.app = app
@@ -133,8 +136,12 @@ final class SelfTest {
                                       new Promise((_, no) => setTimeout(() => no({ name: 'no answer in 4 s' }), 4000))]);
                   cap = 'granted';
                 } catch (e) { cap = 'denied: ' + (e && e.name); }
+                // Whether a page here is offered screen sharing at all. Only looked at, never called:
+                // calling it would put macOS's own question on the screen.
+                const md = navigator.mediaDevices;
                 return { okkutsu: mh && mh.okkutsu ? 'visible' : 'absent', stage: mh && mh.stage ? 'visible' : 'absent',
-                         controls: typeof window.__okk, fetchApp: f, capture: cap };
+                         controls: typeof window.__okk, fetchApp: f, capture: cap,
+                         screenShare: md ? typeof md.getDisplayMedia : 'no mediaDevices' };
                 """
                 let r = try? await w.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
                 reply(r ?? NSNull(), nil)
@@ -151,9 +158,12 @@ final class SelfTest {
         case "test.stagePage":
             // A plain page of the run's own in the Stage, on the neutral host: somewhere to keep
             // a mark in a profile's website data without any website.
+            // `path` makes it a page inside the site, to see that only the front page comes back.
             let s = app.ensureStage()
+            let asked = (b["path"] as? String ?? "/").filter { $0.isLetter || $0 == "/" }
+            let path = asked.hasPrefix("/") ? asked : "/"
             s.webView.loadHTMLString("<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>",
-                                     baseURL: URL(string: "https://\(Self.neutralHost)/"))
+                                     baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
             reply(nil, nil)
         case "test.stageMark":
             // Reads, and with `set` first writes, a mark in the page's own storage. It lives in
@@ -163,7 +173,7 @@ final class SelfTest {
                 let js = """
                 try {
                   if (typeof mark === 'string') localStorage.setItem('okk-mark', mark);
-                  return { host: location.hostname, mark: localStorage.getItem('okk-mark') };
+                  return { host: location.hostname, path: location.pathname, mark: localStorage.getItem('okk-mark') };
                 } catch (e) { return { error: String(e) }; }
                 """
                 let r = try? await s.webView.callAsyncJavaScript(js, arguments: ["mark": b["set"] as? String ?? NSNull()], in: nil, contentWorld: .page)
@@ -177,12 +187,23 @@ final class SelfTest {
                 let r = await s.pageWorld("const w = window.open('https://\(Self.neutralHost)/sign-in', '_blank', 'width=480,height=640'); return { opened: !!w };")
                 reply(r ?? NSNull(), nil)
             }
+        case "test.stageHang":
+            // As a page does that sends the Stage somewhere that never answers: here, a port on
+            // this Mac that takes the connection and then says nothing. The check is that the
+            // Stage goes on naming the page that is showing (D-045).
+            if silent == nil { silent = Self.silentPort() }
+            guard let port = silent?.port, let s = app.stageController else { reply(["error": "no port, or no Stage"], nil); return }
+            Task {
+                _ = await s.pageWorld("setTimeout(() => { location.href = 'https://127.0.0.1:\(port)/never'; }, 0); return true")
+                reply(["port": port], nil)
+            }
         case "test.stageStores":
-            // The website data stores WebKit holds for this app by name, and the removed
-            // profiles' stores still to be taken away.
+            // Whether WebKit holds the run's own profile store, and this run's removed
+            // profiles' stores still to be taken away. The names of the person's own stores
+            // stay out of the results.
             let stale = app.appState.staleStores
             WKWebsiteDataStore.fetchAllDataStoreIdentifiers { ids in
-                reply(["stores": ids.map(\.uuidString), "stale": stale], nil)
+                reply(["own": ids.contains(Self.profileStore), "count": ids.count, "stale": stale], nil)
             }
         case "test.git":
             reply(Self.makeRepository(dir.appendingPathComponent("repo")), nil)
@@ -400,8 +421,41 @@ final class SelfTest {
                                 ("twitch", "https://www.twitch.tv/", "twitch.tv")] {
             more[id] = await site(id, url, host: host)
         }
+        more["plain_http"] = await plainHTTP()
         r["more"] = more
         return r
+    }
+
+    /// A fact for the record: whether a page that is not https loads in the Stage at all.
+    /// macOS's own transport rules for the app decide that; Okkutsu sets no exception to them.
+    private func plainHTTP() async -> [String: Any] {
+        let s = app.ensureStage()
+        s.testPlatform = nil
+        s.load(URL(string: "http://example.com/")!)
+        var page = ""
+        for _ in 0..<8 {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            page = (await Self.within(4) { await s.isolated("return location.href") } as? String) ?? ""
+            if page.contains("example.com") { break }
+        }
+        return ["asked": "http://example.com/", "page": page, "loaded_as_http": page.hasPrefix("http://example.com"), "named": s.place]
+    }
+
+    /// A port on this Mac, reachable from this Mac only, that takes a connection and never
+    /// answers it.
+    nonisolated static func silentPort() -> (fd: Int32, port: Int)? {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &addr) { p in p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) } }
+        guard bound == 0, listen(fd, 8) == 0 else { Darwin.close(fd); return nil }
+        let named = withUnsafeMutablePointer(to: &addr) { p in p.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
+        guard named == 0 else { Darwin.close(fd); return nil }
+        return (fd, Int(UInt16(bigEndian: addr.sin_port)))
     }
 
     /// A YouTube page that plays without signing in, loaded muted and started: what the

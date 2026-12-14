@@ -20,8 +20,8 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 
 **v0.2 Unification** (ROADMAP.md). Read PROVIDERS.md and D-027 to D-031 before touching agents,
 CONTINUITY.md and D-032 to D-037 before touching project context, git reading or handoffs,
-D-038 to D-040 and SECURITY.md ("Pictures") before touching pictures, D-041 to D-043 before
-touching the Stage's sites, profiles or windows.
+D-038 to D-040 and SECURITY.md ("Pictures") before touching pictures, D-041 to D-043 and D-045
+before touching the Stage's sites, profiles, windows or what it says about a page.
 
 | Part | State |
 |---|---|
@@ -31,16 +31,17 @@ touching the Stage's sites, profiles or windows.
 | The Switch (`web/js/switch.js`, `switchmodel.js`) and the conversation view (`web/js/unified.js`, `markdown.js`) | Written and wired in. Unit tests and the browser harness pass; the self-test drives both with the stand-in agent and passes in CI on macOS |
 | Continuity (project context, reading git, handoff with consent, the switching transaction; CONTINUITY.md) | Built and passing in CI, then reviewed for security on its own and repaired (D-033, D-034, D-035 amended; D-037); the repairs pass in CI on macOS. Not yet run with real agents on the development Mac |
 | Vision (pictures: paste, drop, choose, previews, looking, removing; image blocks in a conversation, a private file and its path in a terminal; D-038 to D-040) | Built, reviewed for security on its own (no critical finding; one high, three medium and eight low, all repaired) and passing in CI on macOS: 181 XCTest cases, self-test 184 of 184. The picture helper gives back only pixels and the host writes every file. Not yet tried with a real screenshot, Finder or real agents on the development Mac |
-| Stage (nine sites with honest "tested" flags, profiles for more than one account, no windows, a page in the browser said to be outside; D-041 to D-043) | Built and passing in CI on macOS (commit 198a1b5): 195 XCTest cases, self-test 208 of 208, crash run 17 of 17; the browser harness passes 178 checks. The self-test proves on macOS that two profiles keep separate storage, that a removed profile's store is gone from WebKit's list while the app runs, that a page's own window is refused and said, and that Main is untouched. Only YouTube's watch page is marked tested. Every other site, and signing in anywhere, is still to try on the development Mac (TESTING.md, P-4). No security review of its own yet |
-| Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Written (`app/scripts/acceptance.sh`, TESTING.md A-7, D-044), not yet run. The first round on the development Mac (build, tests, self-test, sites, the agents' own answers) was sent on 14 Dec; results go into RELEASE-READINESS.md |
+| Stage (nine sites with honest "tested" flags, profiles for more than one account, no windows, a page in the browser said to be outside; D-041 to D-043) | Built and passing in CI on macOS (commit 198a1b5): 195 XCTest cases, self-test 208 of 208, crash run 17 of 17; the browser harness passes 178 checks. The self-test proves on macOS that two profiles keep separate storage, that a removed profile's store is gone from WebKit's list while the app runs, that a page's own window is refused and said, and that Main is untouched. Only YouTube's watch page is marked tested; a first signed-out look at Shorts, TikTok and Twitch on the development Mac earned no further mark (TESTING.md A-2, "Sites"), and signing in anywhere is still to try (P-4). It then had a security review of its own: no way from a page to the terminal side, no mixing of profiles; what it did find (a page able to make the Stage show another site's name, a page outliving a change of profile, sign-out leaving the page open, and smaller things) is repaired (D-045), with unit tests, browser checks and self-test checks added. The repairs pass the browser harness (191 checks); their first CI and Mac runs are next |
+| First round on the development Mac (commit `b1e3fd5`) | Done, 14 Dec: build passes, interface tests 67 of 67, self-test 208 of 208 four times, crash run 17 of 17, measurements in line with v0.1.1. Swift tests 192 of 195: one test was wrong on a Mac that has the real Codex, fixed since. Another app on that Mac kept covering the test window, so that round's pictures are not evidence. All three agents are signed in there with plans, none by key (RELEASE-READINESS.md, TESTING.md) |
+| Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Written (`app/scripts/acceptance.sh`, TESTING.md A-7, D-044) and compiled in CI (commit `15dc95f`: self-test 212 of 212). Not yet run: it goes with the second Mac round, after the Stage repairs pass CI |
 
 ## How to resume
 
 1. Read AGENTS.md, then this file, then PROGRESS.md.
-   Known gaps to close before v0.2 is called done: nothing of v0.2 has run on the development
-   Mac; how the real agents treat `@path` in a first message, and a pasted image path, is
-   unchecked (SECURITY.md, PROVIDERS.md); the Stage's sites other than YouTube have no recorded
-   run (`scripts/selftest.sh sites --test-sites`); the acceptance run is not started.
+   Known gaps to close before v0.2 is called done: the acceptance run with the real agents
+   has not run; the Stage repairs (D-045) have not run on a Mac; how the real agents treat
+   `@path` in a first message, and a pasted image path, is unchecked (SECURITY.md,
+   PROVIDERS.md); no site but YouTube's watch page has earned a "tested" mark.
 2. `cd app && scripts/build.sh && npm test && swift test && scripts/selftest.sh` on a Mac; or push
    and read the CI run. Without a Mac, `npm test` and `npm run check` cover the interface only.
 3. Three places can verify things, and they are not equal: the development Mac (real screen, GPU,

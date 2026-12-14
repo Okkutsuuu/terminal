@@ -62,6 +62,19 @@ public final class AppStateStore {
     public static let mainProfile = "main"
     public static let maxProfiles = 6
     public static let maxProfileName = 32
+    /// The website data store the main profile has always used. No other profile may name it.
+    public static let mainStore = UUID(uuidString: "6F6B6B75-7473-7500-5354-414745000001")!
+
+    /// A stored id as the name of a profile's own website data store: a UUID, written one
+    /// way. Nil for anything else, for the main profile's store, and for the values WebKit
+    /// takes for no store at all (given one of those it stops the app).
+    public static func storeID(_ text: String) -> String? {
+        guard let id = UUID(uuidString: text), id != mainStore else { return nil }
+        let bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
+        let zeros = bytes.filter { $0 == 0 }.count
+        if zeros == 16 || (zeros == 15 && (bytes[0] == 1 || bytes[15] == 1)) { return nil }
+        return id.uuidString
+    }
 
     public let url: URL?
     private var doc = Document()
@@ -70,7 +83,16 @@ public final class AppStateStore {
         self.url = url
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        if let url, let data = try? Data(contentsOf: url), let d = try? dec.decode(Document.self, from: data) { doc = d }
+        guard let url, let data = try? Data(contentsOf: url) else { return }
+        if let d = try? dec.decode(Document.self, from: data) {
+            doc = d
+        } else if !data.isEmpty {
+            // A file that cannot be read is not written over by the next save: it is kept
+            // beside the new one, so what it held (the profiles, for one) is not lost for good.
+            let aside = url.appendingPathExtension("unreadable")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.moveItem(at: url, to: aside)
+        }
     }
 
     public var recents: [Project] { doc.recents }
@@ -130,7 +152,8 @@ public final class AppStateStore {
     // MARK: Stage profiles
 
     /// Every profile, the main one included. What a stored file says is not taken on trust: an
-    /// id is "main" or a UUID, a name is one that could have been typed here.
+    /// id is "main" or a store's id that a profile may have (`storeID`), a name is one that
+    /// could have been typed here.
     public var stageProfiles: [StageProfile] {
         var seen = Set<String>()
         var main = StageProfile(id: Self.mainProfile, name: "Main")
@@ -138,7 +161,7 @@ public final class AppStateStore {
         for p in doc.profiles ?? [] {
             let name = Self.profileName(p.name) ?? "Profile"
             if p.id == Self.mainProfile { main.name = name; continue }
-            guard let id = UUID(uuidString: p.id)?.uuidString, seen.insert(id).inserted else { continue }
+            guard let id = Self.storeID(p.id), seen.insert(id).inserted else { continue }
             others.append(StageProfile(id: id, name: name))
         }
         return [main] + others.prefix(Self.maxProfiles - 1)
@@ -153,9 +176,20 @@ public final class AppStateStore {
     /// A profile's name as it is kept: one line, nothing that is read but not seen, no space
     /// at either end, 1 to 32 characters. Nil for anything else.
     public static func profileName(_ text: String) -> String? {
-        let kept = text.unicodeScalars.filter { !Pictures.control($0.value) && !Pictures.unseen($0.value) }
+        let kept = text.unicodeScalars.filter { !Pictures.control($0.value) && !Pictures.unseen($0.value) && !blank($0.value) }
         let clean = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces)
-        return clean.isEmpty || clean.count > maxProfileName ? nil : clean
+        // Counted as the person sees it, and as it is stored: marks piled on a letter do not
+        // make a long name short.
+        return clean.isEmpty || clean.count > maxProfileName || clean.unicodeScalars.count > maxProfileName * 2 ? nil : clean
+    }
+
+    /// More that shows as nothing, or only turns the text around: with these two names could
+    /// look the same, or a name could look empty.
+    private static func blank(_ v: UInt32) -> Bool {
+        switch v {
+        case 0x200C...0x200F, 0x061C, 0x115F, 0x1160, 0x180E, 0x2800, 0x3164, 0xFFA0: return true
+        default: return false
+        }
     }
 
     private func nameTaken(_ name: String, except id: String? = nil) -> Bool {
@@ -213,7 +247,7 @@ public final class AppStateStore {
     public var staleStores: [String] {
         let live = Set(stageProfiles.map(\.id))
         var seen = Set<String>()
-        return (doc.staleStores ?? []).compactMap { UUID(uuidString: $0)?.uuidString }.filter { !live.contains($0) && seen.insert($0).inserted }
+        return (doc.staleStores ?? []).compactMap { Self.storeID($0) }.filter { !live.contains($0) && seen.insert($0).inserted }
     }
 
     public func storeRemoved(_ id: String) {
