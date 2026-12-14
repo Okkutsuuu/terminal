@@ -4,6 +4,133 @@ One section per version: what was verified and where, the measurements, the know
 what only the owner can do. Numbers are measured, never estimated; where something was not
 measured it says so.
 
+## What is handed over, and where it is
+
+| | Where |
+|---|---|
+| Source | Branch `claude/project-thread-zzyu4e`, pull request #3 (draft), stacked on #2 and #1. Nothing is merged; `main` is untouched |
+| The app and its disk image | `cd app && scripts/build.sh --dmg` writes `build/Okkutsu.app` and `build/Okkutsu-0.3.0-rc.1.dmg`. CI builds both on every push and keeps them with the run for 14 days |
+| How to build and test | AGENTS.md ("Build and verify the app"), TESTING.md A-1 to A-8, TOOLING.md |
+| Documents | The table in AGENTS.md. Start with CURRENT_STATE.md |
+| Decisions | DECISIONS.md, D-001 to D-052 |
+| Agents and providers: what works in which mode, and what was checked when | PROVIDERS.md |
+| Stage sites: what is listed, what is marked tested and on what record | `app/config/platforms.json`, FEASIBILITY.md ("Results"), TESTING.md ("Sites") |
+| Security findings | AUDIT-V0.1.md for v0.1; SECURITY.md for the reviews of Continuity, Vision, the Stage, Motion and Orchestration, and the known risks |
+| Measurements | This file, under each version |
+| Automated test results | This file ("Verified" under each version) and TESTING.md |
+| Checks by hand | TESTING.md A-4 and P-4: mostly still to do, because they need the owner's hands and accounts. The acceptance run with the real agents is recorded under v0.2 below |
+| What is not supported, and known issues | "Known limits" under each version here, the capability tables in PROVIDERS.md, "Known risks" in SECURITY.md, "Known limits" in ORCHESTRATION.md |
+| Going back, and stored formats | "Rollback" under each version here |
+| Pictures of the real app | Every self-test run keeps its own, taken of the real window: `app/results/<name>/` on the Mac that ran it, and in the `selftest-results` artifact of each CI run. They are not in the repository, because a run's files hold paths of the machine that made them |
+| Real work done by the real agents | The acceptance run under v0.2 below (56 of 60 so far). None yet for v0.3 |
+| What changed, for people | CHANGELOG.md |
+| What to do next | ROADMAP.md ("After v0.3"), and "Needs the owner" under each version here |
+
+## v0.3 Orchestration (in progress, 14 December 2026)
+
+**State: built, reviewed twice by reviewers who had not written it, repaired, and correct on
+macOS 26 in CI, where two whole runs are worked through the real app with a stand-in agent and
+the real git. Not yet built or run on the development Mac, and not yet run with real agents
+anywhere. Not called 0.3.0 until both.** It also waits for the two gates before it (below).
+The build is labeled `0.3.0-rc.1`, a candidate, in the app and on its disk image (D-052).
+
+### Verified
+
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `348ee93` | CI Mac, commit `badc210` |
+|---|---|---|
+| Build, app and disk image | Pass | Pass, with the disk image named `Okkutsu-0.3.0-rc.1.dmg` |
+| Swift tests | 228 of 230. The two that failed were new tests that were wrong about git, not the code (below) | 231 of 231 |
+| Interface unit tests | 108 of 108 | 108 of 108 |
+| Self-test (TESTING.md A-2), with the stand-in agent | 285 of 285 | 298 of 298, both runs of the orchestration step among them |
+| Interface process ended on purpose | 17 of 17 | 17 of 17 |
+| Interface in Chromium with a stand-in host (A-5) | 308 of 308 (Linux; not macOS verification) | 311 of 311 (Linux; not macOS verification) |
+
+The development Mac has not built this yet: its column comes with the next round there.
+
+The two tests that failed on `348ee93` each expected something git does not do. One expected
+`git status` to run a filter program because a file's size had changed (git does that only
+when it must read the file again). The other named a stand-in for Git LFS's `clean` program
+alone, on a machine where Git LFS is installed for everyone, and git prefers the `process`
+program wherever one is named. Both now test what git does; the code they cover was not
+changed. A third count on that run was the same test's clean-up failing after it.
+
+Between the two columns, commit `433c18d` added the self-test's second run and one Swift
+test, and both failed once for reasons of their own (230 of 231 Swift tests, self-test 286 of
+287, crash run 17 of 17). The Swift test compared git's status after its own helper had
+trimmed a leading space away; the work was staged as expected. The self-test's stand-in
+agent, told to stay at work, said nothing until it had finished, and Okkutsu calls a task
+started only once its agent has shown that it took the message, so two agents were never at
+work at once: the app did as it is meant to, the stand-in did not behave as an agent does.
+It now shows that it took the turn before it waits. One thing about the app was learned
+from it and is in "Known limits": an agent that stays silent after its brief keeps that
+brief's sheet waiting, for up to two minutes.
+
+What the self-test's two runs prove on macOS, and what they do not. The stand-in agent
+(`app/Tests/fixtures/fake-acp-agent.mjs`) writes files, writes reports and waits when told
+to, so everything Okkutsu does around an agent is exercised with the real host and the real
+git: working copies made and removed, briefs built and refused, evidence read from git, a
+test command run and measured, both loops stopping, two agents working at once in two copies,
+the limits held by the host when it is asked for more, changes shown and staged beside the
+person's own with no commit, and the person's folder the same before, during and after
+(TESTING.md A-8). They say nothing about how Claude Code, Codex or Grok Build read a brief,
+whether they write the report file they are asked for, or what a run costs.
+
+Two independent reviews at commit `50ddb21`, before anyone used it: one for security (the
+git calls that write, bringing work in, cleaning up, briefs and reports, the limits) and one
+for correctness. 18 and 28 findings, 2 critical and 10 high among them. All are repaired in
+`348ee93` and `433c18d`, each with a test or a check; SECURITY.md ("Orchestration") says what
+was found and TESTING.md (A-8) where each is now checked.
+
+### Not verified yet
+
+- **A run with real agents.** It uses the owner's plans with them, so it is run only when
+  the owner says so. Until then: do the agents write the report file a brief asks for, in the
+  form asked; how each treats a long first message; what a run of three tasks uses.
+- **Anything on the development Mac**: the build there, the Swift tests, the self-test's two
+  runs on a real screen, and the panel's motion.
+- The cost limit with an agent that reports cost. The stand-in reports none; the rule is
+  unit-tested.
+- A repository with Git LFS files in a real run (the rules are tested with a stand-in for
+  the LFS program; no real LFS store was used).
+- Git older than 2.38, where Okkutsu cannot work out whether changes fit and so brings
+  nothing in: known from reading the code, not from a machine with such a git.
+- Anything on the target M3 with 16 GB, including what two to four agents at once cost there.
+- How the panel reads to a person. That is the owner's to say.
+
+### Known limits
+
+- A working copy is not a sandbox. Agents of a run share the repository and run as the
+  person; Okkutsu's promises are about its own steps (what it commits, shows and stages).
+- A read-only task is asked, not forced: Okkutsu says afterwards what changed.
+- Cost is only what a conversation's agent reports about itself. An agent in its own
+  terminal reports none, so a cost limit does nothing for it, and the panel says so.
+- At most 12 tasks in a run, 4 agents at once, 5 attempts for a task. One run per project
+  at a time.
+- A task counts as started when its agent has shown that it took its brief (a first word,
+  a first step). An agent in a conversation that says nothing at first keeps the brief's
+  sheet open at "Stop waiting" for up to two minutes; the task is then at work, and Okkutsu
+  says its agent has not been seen to start yet. Seen in CI with the stand-in agent; the real agents answer at once as far as
+  the acceptance run showed.
+- Bringing in stages changes; it never commits, and a conflict is named, not resolved.
+- A repository that names filter programs of its own gets no working copies; one that names
+  a merge program is not merged by Okkutsu. Both are said in the panel.
+- Without git, one agent at a time in the folder itself.
+- The rest are in ORCHESTRATION.md ("Known limits") and SECURITY.md ("Known risks").
+
+### Needs the owner
+
+1. The word to try a run with the real agents on the development Mac. It uses a little of
+   the owner's plans with them (three short tasks), so it is not started unasked.
+2. In Settings, Agents: which agents a run may start. None is allowed until the owner says.
+3. A look at the Agents panel, and whether it reads as it should.
+
+### Rollback
+
+A run is kept in one file per project, in an `orchestration` folder beside Okkutsu's
+settings; an earlier build ignores it. Working copies are ordinary git worktrees under
+`~/.okkutsu/worktrees/`, on branches named `okkutsu/…`: `git worktree list` shows them and
+`git worktree remove` takes one away. Nothing else that is stored changed.
+
 ## v0.2.1 Orbital Motion (in progress, 14 December 2026)
 
 **State: built, correct on macOS 26 in CI, and built, tested and measured on the development
@@ -59,7 +186,10 @@ The last row is a finding. The arc is as old as v0.1 and had never been measured
 group turning inside a drawing, which WebKit paints again on every frame. A sixth of a core
 for as long as an agent works is too much for a 16-point glyph. It is now a layer of its own
 that only turns, which the compositor can do without painting; the browser checks hold its
-structure. **Its new cost is not measured yet**: the next round on the development Mac.
+structure. **Its new cost is not measured yet** on the development Mac: the next round
+there. On CI's virtual Mac (commit `badc210`) the arc reads 3.7 % in all (host 1.4,
+interface 1.9, GPU 0.4) against 4.3 % for one idle shell in the same run, so there it costs
+no more than standing still. That Mac has no GPU and is not the measure.
 
 The orbit answering a pointer costs a third of a core while the pointer moves over it, and
 returns to its calm pace within two seconds of the pointer resting or leaving. In Low Power
@@ -94,7 +224,8 @@ No stored format changed. Going back to a v0.2 build needs nothing.
 
 **State: built, and correct on macOS 26 in CI with a stand-in agent. It builds and passes its
 self-test on the development Mac. Not yet run there with real agents, so it is not called
-0.2.0 and not called done.** The version in the tree stays 0.1.1 until the acceptance run below.
+0.2.0 and not called done.** The tree is labeled a candidate (`0.3.0-rc.1`, D-052) until the
+acceptance run below has passed.
 
 ### Verified
 

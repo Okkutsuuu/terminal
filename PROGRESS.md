@@ -8,7 +8,9 @@ Read this first when picking up the work (after CURRENT_STATE.md, which is short
 **v0.1.1 is done** on `claude/project-thread-zzyu4e` (stacked on `feat/v0.1-app`): v0.1 was
 audited ([AUDIT-V0.1.md](AUDIT-V0.1.md)), its defects fixed, and the result verified on the
 development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.md)).
-**v0.2 Unification is in progress** ([ROADMAP.md](ROADMAP.md)).
+**v0.2 Unification, v0.2.1 Orbital Motion and v0.3 Orchestration are built** on the same
+branch, each waiting for its last step on the development Mac ([ROADMAP.md](ROADMAP.md),
+"Next" below).
 
 | Area | State |
 |---|---|
@@ -19,9 +21,10 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 | Stage | Verified: docked, floating, 80-column rule, chip, overlays covering it, isolation from the page's world, microphone refused. YouTube pause, mute, suspension verified signed out. Since v0.2: nine sites listed, profiles for more than one account, no windows opened, a page in the browser said to be outside (D-041 to D-043), and the site named from the page that has arrived (D-045). Not verified: every site but YouTube, signing in anywhere, floating over full-screen apps |
 | Settings | Verified: all eight sections open and the dark appearance applies. Built, not checked automatically: shortcut rebinding, privacy actions |
 | Agents | Claude Code, Codex, Grok Build and OpenCode are recognised when installed. Grok Build was added in v0.1.1 |
-| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), Vision (pictures by paste, drop or file panel; D-038 to D-040), and the Stage's sites and profiles (D-041 to D-043). All of it verified in CI on macOS with a stand-in agent (commit 198a1b5: 195 XCTest cases, self-test 208 of 208, crash run 17 of 17). Continuity, Vision and the Stage each had a security review of their own, repaired (the Stage's repairs, D-045, are the newest and have not been through CI or the Mac yet). First round on the development Mac, 14 Dec: builds, self-test 208 of 208, measurements in line with v0.1.1. Not yet verified with real agents there |
+| v0.2 so far | The Switch, Native and Unified Mode (Grok Build over the Agent Client Protocol; Claude Code and Codex stay in Native Mode by their providers' terms, PROVIDERS.md), Continuity with the safe switch (CONTINUITY.md), Vision (pictures by paste, drop or file panel; D-038 to D-040), and the Stage's sites and profiles (D-041 to D-043). All of it verified in CI on macOS with a stand-in agent, and on the development Mac (commit `928aaa3`: 202 XCTest cases, self-test 221 of 221, crash run 17 of 17, measurements in line with v0.1.1). Continuity, Vision and the Stage each had a security review of their own, repaired. With the real agents there: the acceptance run reached 56 of 60, its faults are fixed, and it has not yet passed whole |
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
-| v0.2.1 so far | Orbital Motion: the orbit answers the pointer and the agent being chosen, things arrive and leave, layout eases without moving terminal text, all of it off under reduced motion (D-046). 76 interface tests and 234 browser checks pass; reviewed independently and repaired. Not yet compiled or measured on macOS |
+| v0.2.1 so far | Orbital Motion: the orbit answers the pointer and the agent being chosen, things arrive and leave, layout eases without moving terminal text, all of it off under reduced motion (D-046). Reviewed independently and repaired; green in CI; built, tested and measured on the development Mac (self-test 242 of 242). The working arc's cost found there is repaired and not yet measured again |
+| v0.3 so far | Orchestration: a run of tasks the person writes, a working copy per task, briefs read before they are sent, evidence from git and the tests, bounded loops, changes shown and staged, limits counted by the host (ORCHESTRATION.md, D-047 to D-051). Reviewed twice independently and repaired. In CI on macOS the self-test works two whole runs with a stand-in agent and the real git. Not yet on the development Mac, not yet with real agents |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, a disk image, from the lock file. Ad-hoc signed; not notarized |
 
 ## Next
@@ -31,14 +34,17 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
    left alone and nothing in full screen. Its second try ran to the end with 56 of 60
    (RELEASE-READINESS.md): the fault it found (returning to a Grok Build conversation seconds
    after closing it) is fixed and tested with the stand-in agent, and the other two checks
-   needed the window in sight. The version number moves to 0.2.0 only after a whole pass.
+   needed the window in sight. The build stays a candidate (`0.3.0-rc.1`, D-052) until a
+   whole pass.
    Signed-in checks of the Stage's sites need the owner's accounts and are kept for the end
    (TESTING.md P-4).
 2. v0.2.1 Orbital Motion (DESIGN.md 12, D-046): built, reviewed, repaired, green in CI and
    measured on the development Mac (RELEASE-READINESS.md). Left: measure the working arc
-   again there now that it is a layer of its own (it cost 16 % of a core), then the version
-   number and the disk image.
-3. v0.3 Orchestration: designed (ORCHESTRATION.md), being built.
+   again there now that it is a layer of its own (it cost 16 % of a core).
+3. v0.3 Orchestration: built, reviewed twice, repaired (ORCHESTRATION.md, TESTING.md A-8).
+   Left: a round on the development Mac (build, Swift tests, the self-test's two runs on a
+   real screen, the crash run, the candidate's disk image), then a run with the real agents
+   once the owner says so. When the three gates have passed the label becomes 0.3.0.
 4. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
 ## Notes for whoever continues
@@ -88,3 +94,21 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
   from a result: report it as not checked (`motion_launchpad`, `motion_workspace`).
 - Vision says "received" only from `UnifiedSession`'s own sign that the agent took the turn,
   and never says "attached" for a terminal (D-039). Keep new wording inside those two rules.
+- Anything that asks git to change something goes through `GitWork` (D-048), as anything
+  that reads goes through `Git.read`. Never add `git merge`, `checkout`, `reset`, `stash` or
+  `push` to it: bringing work in is `read-tree` so that no merge setting is obeyed.
+- Git facts that cost a CI round each to learn. Git starts a filter's `process` program in
+  place of `clean` and `smudge` wherever one is named, at any level of its settings, and an
+  empty `process` line switches the whole filter off. A machine with Git LFS installed for
+  everyone names one. `git status` runs a clean filter only when it must read a file again:
+  a changed size alone does not make it. `read-tree -m -u HEAD <tree>` keeps what is already
+  staged and is in neither, which is why two working copies can be brought in in turn.
+- A run's limits are checked in the host from the host's own count (D-051). A new way to
+  start an agent for a run must pass `OrchestrationHost.refusal`, or the limits are only the
+  interface's word.
+- A report file's name is told only in its attempt's brief (D-049). Do not put it anywhere
+  another agent can read it, and do not read a report from any other name.
+- The self-test starts only the stand-in agent. A step that would start a real one uses the
+  owner's plans: that belongs in `scripts/acceptance.sh`, which runs only when asked.
+- Never leave a raw invisible or direction-changing character in a source file, even in a
+  test of them: write it as an escape, and check the file afterwards.

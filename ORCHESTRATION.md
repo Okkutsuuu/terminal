@@ -324,6 +324,11 @@ picks up a report that was read while it was away.
   then not offered, and the panel says why.
 - **Other programs a person's own global settings start** on a repository's say-so are not
   known to Okkutsu beyond Git LFS.
+- **Started means seen to start.** A task counts as started once its agent has shown that
+  it took its brief. An agent in a conversation that says nothing at first keeps the brief's
+  sheet at "Stop waiting" for up to two minutes; after that, or when the person stops
+  waiting, the task is at work and Okkutsu says that its agent was given the brief but has
+  not been seen to start yet.
 - **Cost** is only what an agent reports about its own conversation. An agent in its own
   terminal reports none, so a cost limit does nothing for it.
 

@@ -374,6 +374,20 @@ repository to have its own code run by a read, so four more were added:
 "Git gave no answer" (time limit, failure) is now told apart from "not a repository". With no
 answer the project is not known, so nothing kept is shown, offered or recorded under a guess.
 
+Amended in v0.3 (D-048), after the security review of Orchestration:
+
+- The lines `git lfs install --local` writes into a repository's own settings are exactly the
+  ones `git lfs install` writes for all repositories. They name no program of the
+  repository's: they run the Git LFS the person installed, found on their own `PATH`. So they
+  count as the person's own and stay on. Anything more than those exact words is the
+  repository's own, and is switched off as before.
+- Git LFS can itself be told, in a repository's settings, to run other programs
+  (`lfs.extension.<name>.clean` and `.smudge`, a custom transfer program). Where a repository
+  does that, Git LFS is switched off with the rest. The same settings among the person's own
+  are theirs.
+- Every call sets `GIT_LFS_SKIP_SMUDGE=1`: Git LFS downloads nothing. A file whose content
+  would have to be fetched stays the small pointer file git itself holds.
+
 ## D-034 A handoff is a text the person approves, given as a first message (accepted, 14 Dec 2026, v0.2)
 
 Moving from one provider's agent to another's sends project information to a different
@@ -921,3 +935,193 @@ drift); drawing the orbit at the display's rate all the time (v0.1 did: 86 perce
 idle); a paint worklet as the reference site uses (not available in WebKit); moving the
 Stage's native view in step with the layout; fading terminal sheets; animating the terminal's
 colours on a change of appearance.
+
+## D-047 A run is written by the person, and its rules are plain functions (accepted, 14 Dec 2026, v0.3)
+
+Several agents on one project could be organised by a planner that reads the task and decides
+who does what. Okkutsu does not do that. A run is a list of tasks the person wrote, each
+given to an agent they chose, with the order written as "starts after". Okkutsu starts each
+task when what it needs is done, and nothing else: it picks no agent, splits no task, and
+writes no task of its own. "Plan, build, test, review" is offered as a starting list the
+person edits, not as a way of working that is imposed.
+
+- **Why.** The owner's brief asks for predictable, explicitly configured workflows over
+  expensive and opaque reasoning, and for no agent to be started merely because it is there.
+  A scheduler whose every step can be read off the task list is also one whose mistakes can
+  be found.
+- **The rules are data and plain functions** (`app/web/js/orchmodel.js`): `apply(run, event)`
+  gives the run after something happened, `schedule(run)` says which tasks may start. No
+  host, no page, no clock inside them, so every rule has a unit test and a run can be kept,
+  read back and continued.
+- **One run per project, twelve tasks at most.** More would be a dashboard, which the brief
+  rules out.
+- **A role is wording and defaults.** Plan, build, test, review, repair, verify: each sets
+  whether the task may change files and how its brief opens. Nothing else hangs on it,
+  except that only a review can send another task back, and a task has one review.
+- **No model is said to be best for a role.** The Switch's own list of what is installed and
+  what each agent offers is shown, and the person chooses.
+
+Rejected: a planner agent that writes the task list (its output would be instructions for
+other agents written by an agent, the thing D-049 exists to prevent); automatic assignment by
+"capability" (it would need claims about models that nobody measured); starting the next
+agent the moment one stops, without the checks of D-050.
+
+## D-048 Working copies are git worktrees, and one small part of the host may write with git (accepted, 14 Dec 2026, v0.3; amended the same day after review)
+
+Agents that write must be kept out of each other's files, and out of the person's. A git
+worktree does that with what the person already has: a second folder on a branch of its own,
+sharing the repository's history. So a task that may change files works in
+`~/.okkutsu/worktrees/<project>-<id>/<run>-<task>` on `okkutsu/<run>/<task>`, made from the
+commit the person's folder is on.
+
+Until v0.3 Okkutsu only read git (D-033). Making worktrees, committing in them and staging
+their changes are writes, so they live in one place, `GitWork`, that was reviewed on its own
+and holds everything git is ever asked to change:
+
+- **Only what is Okkutsu's.** Branches named `okkutsu/<run>/<task>`, folders under its own
+  place. Every name is made by Okkutsu; none is taken from an agent or the interface. A
+  commit is named by its id, and a branch by its full name, so a tag that reads the same
+  changes nothing.
+- **An attempt's work is committed by Okkutsu to the copy's branch**, before and after the
+  attempt, unsigned and with hooks off, so what one attempt changed can be told from what was
+  there. Refused when the copy is on another branch, or its settings point git at another
+  folder.
+- **Bringing work in is not a merge.** The first version ran `git merge --squash`. The
+  security review showed that a merge obeys settings any agent can write into the repository
+  it shares with the person (`merge.autoStash`, `branch.<name>.mergeOptions`, a program named
+  to verify signatures), and that an ignored file in the person's folder is replaced without
+  a word. Now git works out the merged tree in its object store (`git merge-tree
+  --write-tree`, both commits by id), the person is shown what that tree changes, and that
+  same tree is put into their folder with `git read-tree -m -u`, which reads none of those
+  settings and makes no commit. It is worked out again when they press the button and must
+  come out the same. Files in the way that git would not protect are looked for first.
+- **A conflict is the person's.** Named, never resolved, nothing brought in.
+- **No program a repository names is run.** Hooks are off for every call (D-033). A merge
+  program (`merge.<name>.driver`) cannot be switched off without making the merge wrong, so a
+  repository that has one is not merged by Okkutsu, and the person is given the line to run.
+  A filter program cannot be switched off for a commit without risking that a file goes into
+  git unfiltered (unencrypted, say), so a repository that names one gets no working copies at
+  all, and a run there works as in a folder without git. Git LFS: see the amendment to D-033.
+- **Removing loses nothing unasked.** Uncommitted work goes on the copy's branch first; what
+  git ignores is counted and asked about; `git worktree remove` is never forced and is given
+  one folder, which must be one git lists for this repository under Okkutsu's place and not a
+  link. A branch is deleted unasked only when it holds no change or its changes are still in
+  the person's folder as staged.
+
+Rejected: copying the folder (slow, doubles the disk, and loses git's own account of what
+changed); a container or a sandbox per agent (Okkutsu does not sandbox agents, D-029; that
+is the agent's and its provider's job); `git stash` or a temporary index to "protect" the
+person's changes (touching their work to protect it is how it gets lost); `git worktree
+prune` to forget a missing copy (it forgets every missing worktree, the person's own on an
+unplugged disk included); `git apply` of a diff (no three-way merge, and it fails on what a
+merge handles); committing for the person.
+
+## D-049 A brief is built by the host; a report is an agent's words, and two of them are read (accepted, 14 Dec 2026, v0.3; amended the same day after review)
+
+What one agent says must not become what the next agent is told to do, and must not become
+what Okkutsu does.
+
+- **The brief** is put together by the host from the task as the person wrote it, from git
+  and from the measured test result. It is kept under a token; the interface can ask for it,
+  show it and ask for it to be sent, and nothing else (D-034, D-037). Each part says where
+  it comes from: from the person, read by Okkutsu, or said by an agent and checked by nobody.
+- **The report** is a file the agent writes when it stops. Okkutsu reads two words from it:
+  `STATUS: finished | blocked` and `VERDICT: approve | changes`. Everything else is passed
+  on as a quotation, cut to size and filtered for secrets, to the person and to the tasks
+  that depend on it.
+- **A file, not the terminal.** Okkutsu does not read an agent's terminal to guess that it
+  has finished: that would be scraping output and calling it an event. A file the agent was
+  asked to write is something it did on purpose. An agent that stops without one is shown as
+  exactly that.
+- **Amended after review: a name for each attempt.** The first version used one name per
+  task. Another agent in the same working copy could write it first, so a builder could
+  write its reviewer's verdict. Each attempt now has a name with twelve random hexadecimal
+  digits, told only in its brief; only that file is read; a report counts only for the
+  session its task is working in; other files named like reports are cleared away before
+  the work is committed.
+- **Amended after review: nothing unseen.** Reports are quoted whatever ends their lines,
+  and characters that cannot be seen or that turn text around are written out where the
+  person decides on what they read, and in file names.
+- **Only "finished" is finished.** A report that does not say so, or gives no clear
+  verdict, waits for the person.
+
+Rejected: structured output over the agent's own protocol (only Unified Mode has one, and
+the task must work the same in Native Mode); letting a report name the files it changed
+(git says that); letting a review's findings be sent on as a new task (they are a quotation
+in the next brief, marked as unchecked).
+
+## D-050 Evidence ends a task, loops are counted, and the person can always decide (accepted, 14 Dec 2026, v0.3)
+
+- **Evidence.** A task is done when its report says finished, git has been asked what
+  changed, and, where the task asks for it, the project's test command has ended with exit
+  status 0. The test command is the person's own line, typed once per project and run by the
+  host in a terminal tab they can watch, in the task's folder. A test run that was ended from
+  outside has no result and is not called a failure.
+- **Two loops, both counted.** Failing tests send a task back to its agent with the command
+  and its exit status. A review that asks for changes sends the reviewed task back with the
+  findings, and runs again after it. Each start counts against the task's attempts (1 to 5,
+  default 2). At the limit the task fails, says why, and everything behind it waits.
+  Nothing repeats beyond the limit by itself.
+- **The person's word.** A task that waits for them can be tried again with their own note,
+  given to another agent, called done, or, for a review, approved or sent back in its place.
+  What they decide is recorded and shown as theirs, never as something that was checked.
+  Their verdict in a review's place stands whatever the tests did.
+- **Nothing starts by itself after a break.** Quitting Okkutsu, or the window starting over,
+  leaves the run paused. Tasks that were working wait for the person.
+- **One agent in a copy.** A task that waits for the person keeps its working copy, and an
+  earlier attempt's session is closed before the next starts there.
+
+Rejected: a time limit per task (an agent waiting for a permission answer is not stuck, and
+ending it would be answering for the person); deciding from an agent's output that it is
+"stuck"; automatic repair tasks that Okkutsu writes.
+
+## D-051 Safeguards are the host's own count, and say what they cannot see (accepted, 14 Dec 2026, v0.3; amended the same day after review)
+
+- **An allow list, empty at first.** A run starts only agents the person switched on, in
+  Settings or in the panel. The host keeps to the list whatever it is asked.
+- **Counted where it cannot be uncounted.** Agents at work at once (1 to 4, default 2) and
+  starts per task are counted by the host from the briefs it kept and the sessions it
+  started. The interface follows the host's count. The self-test asks the host directly, as
+  a mistaken interface would, and it refuses.
+- **What these are not.** They are not a wall against the interface, which is Okkutsu's own
+  code inside the same trust zone, and they do not count an agent the person starts outside
+  a run. Saying so is part of the safeguard.
+- **Every brief is shown; a subscription can be waved through.** Sending a brief sends the
+  task's text to that agent's provider. "Do not ask again for this agent in this run" is
+  offered only where the agent's use is known to come out of a subscription. Amended after
+  review: it was first withheld only for API keys, which let an agent that does not say how
+  it bills be waved through.
+- **No substitution, no fallback.** A task's agent changes only when the person gives it to
+  another. An agent that hits its limit, loses its sign-in or fails to start leaves its task
+  waiting. Okkutsu never moves a task to another agent, another provider or another way of
+  billing.
+- **Cost is only what is reported.** A run can pause scheduling when the cost its agents
+  report reaches an amount. Only a conversation in Unified Mode reports one, and not every
+  agent does. The field says that an agent in its own terminal is not seen by it. No account
+  page is read, nothing is estimated, and remaining allowance is never shown.
+
+Rejected: a spending cap presented as a guarantee; reading usage from an agent's terminal;
+a default list of "all installed agents" (installing an agent is not agreeing to send it a
+project).
+
+## D-052 A build ahead of its gates is labeled a candidate (accepted, 14 Dec 2026)
+
+The tree said 0.1.1 while it held all of v0.2, v0.2.1 and v0.3, because each of those numbers
+waits for a gate that only the development Mac and the owner can close (RELEASE-READINESS.md).
+That kept three numbers honest and made a fourth one wrong: a disk image named 0.1.1 that
+holds Orchestration is mislabeled too.
+
+- The tree is labeled **`0.3.0-rc.1`**: a candidate for 0.3.0, not 0.3.0. The app's Settings,
+  the disk image's name and `TERM_PROGRAM_VERSION` all say so.
+- It becomes 0.3.0 when the three gates have passed: v0.2's acceptance run with the real
+  agents, v0.2.1's working arc measured again, and v0.3's round on the development Mac with
+  a run with the real agents. Until then no document calls any of the three done.
+- 0.2.0 and 0.2.1 are not built as numbers of their own. They were never handed over, and
+  cutting them now would mean building three disk images from one branch for nobody. Their
+  sections in CHANGELOG.md and RELEASE-READINESS.md stay, so what each added and what was
+  verified for each can still be read apart.
+- A candidate that is repaired becomes `rc.2`, and so on, once one has been handed over.
+- The bundle's build number is the part before the hyphen, because macOS wants numbers there.
+
+Rejected: staying at 0.1.1 (says less than is there); calling it 0.3.0 (says more than is
+verified).

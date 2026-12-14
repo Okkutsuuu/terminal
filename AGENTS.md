@@ -6,10 +6,12 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 ## What this is
 
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
-Smart Focus. Version in the tree: v0.1.1 (v0.1 Foundation, audited and stabilized). v0.2
-Unification is built on the working branch and keeps that number until its acceptance run on a
-real Mac; v0.2.1 Orbital Motion is built on top of it and measured there; v0.3 Orchestration
-is designed and being built. The app is in `app/`. Work follows ROADMAP.md. Read
+Smart Focus. Version in the tree: `0.3.0-rc.1`, a candidate and labeled as one (D-052). v0.1.1
+(v0.1 Foundation, audited and stabilized) is done. v0.2 Unification is built and waits for its
+acceptance run with real agents on a Mac; v0.2.1 Orbital Motion is built on top of it and
+measured there; v0.3 Orchestration is built on top of both, reviewed and passing in CI on
+macOS with a stand-in agent, and not yet run on a Mac with real agents. None of the three is
+called done until its gate passes. The app is in `app/`. Work follows ROADMAP.md. Read
 [CURRENT_STATE.md](CURRENT_STATE.md) for where things stand right now.
 
 ## Documents
@@ -90,6 +92,12 @@ host (A-5), which is useful but is not macOS verification.
   from a later one. Keep room for the later ones.
 - **Agents are unmodified.** Never answer an agent's prompt or send keystrokes on the person's behalf.
   Never edit a user's agent config without the consent flow.
+- **Git changes go through one place.** Reading a repository goes through `Git.read`, changing
+  one through `GitWork` (D-033, D-048). No `git merge`, `reset`, `stash`, `push` or forced
+  anything on a person's repository, and no program a repository names is ever run.
+- **A run stays the person's.** Okkutsu picks no agent, writes no task, starts no agent the
+  person did not allow, and never calls work correct because an agent said so
+  (ORCHESTRATION.md).
 - **Verified vs unverified.** Say which. Cloud or headless Chromium results do not count as macOS
   verification.
 - **Performance first.** Target is an M3 with 16 GB. Nothing may delay keystrokes or output.

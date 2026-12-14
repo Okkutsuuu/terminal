@@ -133,6 +133,25 @@ Checked with the app's self-test on the development Mac (TESTING.md, A-2).
 | WebKit holds `requestAnimationFrame`, and so xterm.js drawing, while the window is covered | Interface renders on a timer (D-020); the self-test keeps its window visible and records it | Verified (dev Mac) |
 | A native view draws over HTML in the same window | Overlays cover the docked Stage with a still picture (D-016) | Verified (dev Mac) |
 
+## Found while building v0.3 Orchestration (14 Dec 2026)
+
+About git, each checked with the real git in a throwaway repository (git 2.43 on Linux, and
+the same tests on macOS 26 in CI; TESTING.md A-8).
+
+| Finding | Effect | Status |
+|---|---|---|
+| `git merge`, and `git merge-tree` unguarded, run a repository's own `merge.<name>.driver`, and `git merge` obeys `merge.autoStash`, `branch.<name>.mergeOptions`, `gpg.program` and `merge.ff` from the shared settings every working copy can write | Work is brought in with `git read-tree -m -u`, which reads none of them; a repository that names a merge program is not merged by Okkutsu (D-048) | Verified, with a test for each setting |
+| `git read-tree -m -u HEAD <tree>` refuses to overwrite a changed or untracked file, and replaces a file git ignores without a word | Okkutsu looks for ignored files in the way first and refuses itself | Verified |
+| The same command keeps what is already staged and is in neither tree | Two working copies can be brought in one after the other, each beside the other's | Verified |
+| `git merge-tree --write-tree` (git 2.38) works out a merge, conflicts included, without touching any folder | "Fits your branch" is said before anything is staged; an older git gets no answer and nothing is brought in | Verified on 2.43; an older git not tried |
+| Git starts a filter's `process` program in place of `clean` and `smudge` wherever one is named, at any level of settings; an empty `process` line switches the filter off altogether | The person's Git LFS is left whole or switched off whole, never half (D-033, amended) | Verified, after one CI round that had it wrong |
+| `git status` runs a clean filter only when it must read a file again; a changed size alone is not a reason | A test of "git runs the filter here" has to change a file's content at the same size | Verified, the same way |
+| A worktree's own `core.worktree` or a tag named like a branch can point a commit somewhere else | Commits are made by id, in the copy's own folder, after checking where its settings point | Verified |
+
+Not about git: a brief reaches an agent in Native Mode as the first message on its command
+line, which programs of the same user can read. A report file's name is in it (SECURITY.md,
+"Known risks").
+
 ## What this changes in DESIGN.md
 
 Nothing visual. Two behaviours are now specified by evidence:

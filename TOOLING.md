@@ -31,11 +31,11 @@ The build copies the licence files of xterm.js and of both typefaces into the ap
 
 | Tool | Version | Used for |
 |---|---|---|
-| XCTest | with Swift | `swift test` (206 cases with v0.2, 207 with v0.2.1) |
-| Node's test runner | with Node | `npm test` (71 cases with v0.2, 76 with v0.2.1) |
-| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host, 193 checks with v0.2, 235 with v0.2.1 (TESTING.md, A-5). Installed on demand, never a dependency of the app |
+| XCTest | with Swift | `swift test` (206 cases with v0.2, 207 with v0.2.1, 231 with v0.3) |
+| Node's test runner | with Node | `npm test` (71 cases with v0.2, 76 with v0.2.1, 108 with v0.3) |
+| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host, 193 checks with v0.2, 235 with v0.2.1, 311 with v0.3 (TESTING.md, A-5). Installed on demand, never a dependency of the app |
 | Node.js, again | as above | Runs the stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) that the Swift tests and the self-test talk to over the Agent Client Protocol. No package of its own |
-| git | the system's (2.31 or later for reading a repository; SECURITY.md) | `ContinuityTests` and the self-test make throwaway repositories |
+| git | the system's (2.31 or later for reading a repository; SECURITY.md) | `ContinuityTests`, `OrchestrationTests` and the self-test make throwaway repositories |
 | `ffmpeg` | any | Only to remake `app/test-media/clip.mp4`; not needed to build or test |
 
 ## Protocols and system interfaces (v0.2)
@@ -60,6 +60,15 @@ Nothing here is bundled or downloaded; these are what the code is written agains
 | Actions | `actions/checkout@v6`, `actions/setup-node@v6`, `actions/upload-artifact@v6`. GitHub's own only |
 | Permissions | `contents: read`. No secrets, no deploy keys |
 | Output | Check-run annotations for failures and numbers; `selftest-results` artifact (results, snapshots, the disk image) for 14 days |
+
+## On the person's Mac, for a run of several agents (v0.3)
+
+Not bundled; found on the person's own Mac and used as it is.
+
+| Tool | Version | Used for |
+|---|---|---|
+| git | 2.38 or later to bring work in (`git merge-tree --write-tree` works out whether changes fit without touching a folder). Working copies themselves need `git worktree`, far older | Everything `GitWork` does (D-048). With an older git the panel says that it cannot tell whether changes fit, and brings nothing in |
+| Git LFS | whatever the person installed, if any | Left as the person set it up, told to download nothing; switched off where a repository tells it to run programs (D-033, amended) |
 
 ## Agents on the development Mac
 

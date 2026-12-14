@@ -11,8 +11,8 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface) | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface) | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 311 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -268,7 +268,8 @@ hang-up, and 40 sessions leaving no descriptor behind).
 v0.2 brings them to 71 Node tests and 206 XCTest cases; v0.2.1 to 76 and 207 (the orbit's
 new behaviour as a formula of time: a dash keeps its place in the approved still picture,
 gives way to a pointer by no more than it should, is held by an agent, rides a ripple, and is
-the same at any frame rate; and that a process's processor time is counted in milliseconds). Added on the interface side: what the
+the same at any frame rate; and that a process's processor time is counted in milliseconds);
+v0.3 to 108 and 231 (the rules of a run, and git with the real git: A-8). Added on the interface side: what the
 Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
 becomes markup), the project-context model, picture previews. Added on the host side:
 
@@ -310,8 +311,9 @@ what it sends, pictures by paste, drop and file panel (with the picture helper's
 run on real pictures), and the Stage's platforms, notes and profiles. 235 with v0.2.1, which
 adds the orbit answering a pointer and an agent, Low Power Mode, what arrives and leaves and
 that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
-bar's controls measured where they come to stand, and all of it cut under reduced motion. It
-runs in CI on Linux.
+bar's controls measured where they come to stand, and all of it cut under reduced motion. 311
+with v0.3, which adds the Agents panel from an empty allow list to three agents side by side
+(A-8). It runs in CI on Linux.
 Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
 the same page for looking at by hand.
 
@@ -369,6 +371,101 @@ it had found, marked "interrupted", and counts as failed. Keep the window in sig
 other app in full screen. The window stays above other windows and, where macOS allows it,
 follows to the desktop in front, but a window that cannot be seen is not drawn and its video
 is paused, and two checks need both.
+
+### A-8 Orchestration (v0.3)
+
+Four layers, from the rules to the real app. None of them starts a real agent: the self-test
+uses only the stand-in (`Tests/fixtures/fake-acp-agent.mjs`), so it costs nothing of the
+owner's plans. A run with the real agents is still to do on a Mac (RELEASE-READINESS.md).
+
+**The rules** (`web/test/orchmodel.test.mjs`, 32 tests, part of `npm test`). A run is data
+and its rules are plain functions, so every rule is tried without a host or a page: tasks
+start in order and the run ends when all are done; no more agents at once than the limit and
+one at a time in a working copy; pausing stops new starts only; failing tests and a review
+that asks for changes send work back, and both loops stop at the limit; only "STATUS:
+finished" is finished; a start that fails, a silent stop and an unclear verdict wait for the
+person; what the person decides is said as theirs; closing Okkutsu leaves the run paused; a
+kept run is read back as known fields only; the two words read from a report and nothing
+else; characters that cannot be seen are written out.
+
+**Git, with the real git** (`OrchestrationTests`, 22 XCTest cases; `ContinuityTests` for the
+filter rules). Each makes a throwaway repository with an uncommitted change and an untracked
+file of "the person's", and checks afterwards that both are as they were.
+
+| What must hold | Test |
+|---|---|
+| A working copy is made without touching the person's folder; a copy that could not be made leaves no branch | `testAWorkingCopyIsMadeWithoutTouchingThePersonsFolder`, `testACopyThatCouldNotBeMadeLeavesNoBranch` |
+| The repository's hooks never run for Okkutsu's calls | `testTheRepositorysHooksDoNotRunForOkkutsusCommands` |
+| Work is committed to the copy's own branch and nowhere else, whatever else shares its name, and not from a folder the copy's settings point at | `testWorkIsCommittedToItsOwnBranchAndNowhereElse`, `testANameThatReadsLikeTheBranchDoesNotChangeWhatIsCommittedOrStaged`, `testACopyThatPointsAtAnotherFolderIsNotCommitted` |
+| Bringing in leaves the changes staged and uncommitted; git refuses to overwrite the person's work, and nothing moves | `testStagingLeavesTheChangesUncommittedAndGitRefusesToOverwriteThePersonsWork` |
+| Bringing in obeys no merge setting (autostash, merge options, a signature program, fast-forward only) that a repository or an agent wrote | `testStagingObeysNoMergeSettingARepositoryOrAnAgentWrote` |
+| A file git ignores in the person's folder is not overwritten | `testAFileGitIgnoresInThePersonsFolderIsNotOverwritten` |
+| A conflict is named and nothing is merged | `testAConflictIsNamedAndNothingIsMerged` |
+| Two copies are brought in one after the other, each beside what is there, with no commit | `testTwoCopiesAreBroughtInOneAfterTheOther` |
+| A repository's own merge program is never run | `testARepositorysOwnMergeProgramIsNeverRun` |
+| A repository that names filter programs gets no working copy, and its filter is never run | `testARepositoryThatNamesFilterProgramsGetsNoWorkingCopy` |
+| Git LFS as the person set it up stays on; told by the repository to run programs, it is off | `testOnlyFilterProgramsTheRepositoryNamesItselfAreSwitchedOff`, `testGitLFSIsSwitchedOffWhereTheRepositoryTellsItToRunPrograms` (`ContinuityTests`) |
+| Removing a working copy never loses work; only the copy itself is ever removed or forgotten, never what a link points at | `testRemovingAWorkingCopyNeverLosesWork`, `testOnlyTheCopyItselfIsEverRemovedOrForgotten` |
+| A branch counts as brought in only while its work is still in the folder | `testStagedWorkIsOnlyHeldWhileItIsStillThere` |
+| Each attempt reports in a file of its own name; every line of a quoted report is quoted | `testEachAttemptReportsInAFileOfItsOwnName`, `testEveryLineOfAQuotedReportIsQuotedWhateverEndsItsLines` |
+| A brief says where each part comes from, and passes reports on as unchecked, with secrets filtered | `testABriefSaysWhereEachPartComesFromAndPassesReportsOnAsUnchecked` |
+| The kept record: private, the host's own facts apart from the run, an unreadable file put aside, a working copy believed only in Okkutsu's own place | `testTheStoreKeepsTheRunAndTheHostsOwnFactsApart`, `testARunIsReadLenientlyAndItsNamesAreChecked` |
+| A file's name with a line end or an unseen character in it is written out | `ContinuityTests`, the display test |
+
+**The real app** (A-2, step `orchestration`, in every self-test run where the stand-in agent
+is there; CI runs it on macOS). The host makes a git repository with an uncommitted change,
+an untracked file and a `.gitignore`, and the step works the Agents panel as a person would,
+with the real host and the real git. Two runs:
+
+1. *Work, tests, review.* A build task with the tests after it, and its review. Nothing can
+   be written before an agent is allowed; the host refuses an agent taken off the list; the
+   first brief names the task and its working copy, which is made before anything is sent;
+   the brief cannot be waved through, because the stand-in does not say how it bills; every
+   brief is read and sent from its sheet. The tests fail once (the task goes back), the
+   review asks for changes once (it goes back again), then both pass and the run ends. Git
+   says what each attempt changed. A file the agent named like the review's report is
+   neither read nor kept. The host counted every start. The person's folder is the same
+   before, during and after. The changes are shown, then staged beside the person's own with
+   no commit. The folder is not removed under an open session; ignored files are asked about;
+   the branch goes without a question once its work is staged. Git itself is then asked, in
+   the workspace's own shell: one working copy listed, no `okkutsu/*` branch, one commit, the
+   two files staged, no merge note, no stash.
+2. *Three side by side.* Three tasks that need nothing of each other, two agents at once.
+   Two agents work at the same time, each in a working copy of its own, held at work until
+   the step lets them go. Meanwhile: the third task waits and says it waits for the limit;
+   the host is asked, as a mistaken interface would ask, for a third agent and for a start
+   beyond a task's attempts, and refuses both; the person's folder is unchanged. Then all
+   three finish, each copy holds its own work and no other, two copies are brought in one
+   after the other with no commit, each copy says whether it is staged, and the branch whose
+   work is nowhere else is named before it goes. Git is asked again at the end.
+
+**The panel in a browser** (A-5): the same flows against the stand-in host, and what the real
+app cannot easily be made to show: a long review that says what it does not show and asks
+twice, invisible characters in a diff written out, the Git LFS note, a kept run that takes
+back only the host's sessions, an unread report picked up, a paused brief not offered, a
+repository with filter programs, a folder without git, the panel in a small window, the
+keyboard's place kept through a question.
+
+**What the two reviews found, and where each is now checked.** Commit `50ddb21` was reviewed
+on its own for security and for correctness (SECURITY.md, "Orchestration").
+
+| Found | Checked by |
+|---|---|
+| Bringing in by `git merge --squash` obeyed merge settings an agent can write | The staging tests above; the self-test's "no merge note, no stash" |
+| A report file with a fixed name could be written by another agent | `testEachAttemptReportsInAFileOfItsOwnName`; self-test `run_a_file_named_like_another_tasks_report_is_neither_read_nor_kept`; browser check "a report from another session is ignored" |
+| An ignored file in the person's folder could be overwritten | `testAFileGitIgnoresInThePersonsFolderIsNotOverwritten` |
+| A repository's filter, or a Git LFS extension, could be run or bypassed | The filter and LFS tests above |
+| A short branch name could mean a tag; a copy's settings could point elsewhere | The two tests named above |
+| A removal could forget other working copies, or follow a link | `testOnlyTheCopyItselfIsEverRemovedOrForgotten` |
+| "Staged" was said, and a branch deleted unasked, after the work had been unstaged | `testStagedWorkIsOnlyHeldWhileItIsStillThere`; browser check; self-test run 2 |
+| Ignored files went with a folder without a word | Self-test `run_ignored_files_are_asked_about_before_the_folder_goes`; browser check |
+| A report's line with another kind of line end could stand unquoted | `testEveryLineOfAQuotedReportIsQuotedWhateverEndsItsLines` |
+| Unseen characters in a report or a diff | The `plain` unit test; the display test; browser check |
+| A brief could be waved through for unknown billing | Self-test `run_brief_cannot_be_waved_through_where_billing_is_not_known`; browser check |
+| A kept run could take a session by its number, or lose a report read while it was away | Unit tests "a run that was kept…", "when only the interface started over…"; browser checks |
+| A report that did not say "finished" counted as finished; a ready task with no attempt left waited for ever; the person's verdict was overruled by the tests | Unit tests of those names |
+| The host's limits were only tried through the interface | Self-test run 2: the host asked directly |
+| An unreadable record was written over | `testTheStoreKeepsTheRunAndTheHostsOwnFactsApart` |
 
 ### A-4 By hand, still to do
 

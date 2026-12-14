@@ -33,16 +33,22 @@ Okkutsu.app (one process, Swift)
 ├── Unified        UnifiedHost: one UnifiedSession per conversation, each an agent process spoken
 │                  to over the Agent Client Protocol on its own pipes (ACPConnection). Messages,
 │                  tool reports, plans, permission requests the person answers, options (D-029)
-├── Continuity     ContinuityHost over ContinuityStore (one file per project), Git.read (the only
-│                  code that runs git, and only to read), Handoff and Redactor (the note a person
+├── Continuity     ContinuityHost over ContinuityStore (one file per project), Git.read (the
+│                  code that reads git, and only reads), Handoff and Redactor (the note a person
 │                  approves, with secrets taken out), the switching transaction (D-032 to D-037)
 ├── Vision         ImageHost: what was pasted, dropped or chosen, for which session; ImageWorker,
 │                  the sealed web view that opens a picture and gives back pixels; PictureEncoder
 │                  writes every file from those pixels; PictureFolder keeps the private files a
 │                  terminal's agent reads (D-038 to D-040)
+├── Orchestration  OrchestrationHost over OrchestrationStore (one file per project): where
+│                  working copies are, the text of a brief, how often a task was started and
+│                  how many agents are at work, an agent's report read from the disk, the
+│                  person's test command. GitWork: the only code that asks git to change
+│                  anything, and only Okkutsu's own branches and folders (D-047 to D-051)
 ├── Stores         JSON in Application Support/Okkutsu: settings.json, state.json (recents,
 │                  resumable agent sessions, workspace layout, model choices, Stage profiles),
-│                  continuity/ (project context). Never terminal contents.
+│                  continuity/ (project context), orchestration/ (runs). Never terminal
+│                  contents. Working copies are in ~/.okkutsu/worktrees/, a path without spaces.
 └── Config         bundled branding.json, platforms.json, commands.json, agents.json
 
 WebKit processes (separate, sandboxed by the system)
@@ -64,10 +70,11 @@ Sources/OkkutsuCore/     testable logic: SignalScanner, Presence, Settings (+ Ke
                          (+ Stage profiles), Agents, AgentProbe, PTYSession, ReplayBuffer
                          (+ TerminalModeTracker), ACPConnection, UnifiedSession, LineDiff,
                          Continuity, GitState, Handoff, Pictures (+ PictureFolder),
-                         PictureEncoder, Platforms
+                         PictureEncoder, Platforms, Orchestration (a run as it is kept, the
+                         store, the brief), GitWork
 Sources/Okkutsu/         the app: App, Sessions, Interface, Stage, FloatingStage, SmartFocus,
-                         UnifiedHost, ContinuityHost, ImageHost, ImageWorker, Menus, Config,
-                         SelfTest, main
+                         UnifiedHost, ContinuityHost, OrchestrationHost, ImageHost, ImageWorker,
+                         Menus, Config, SelfTest, main
 Tests/OkkutsuCoreTests/  XCTest for OkkutsuCore
 Tests/fixtures/          fake-acp-agent.mjs: the stand-in agent the tests and the self-test talk to
 web/                     the interface: index.html, css/app.css, js/*.js (ES modules, no bundler).
@@ -75,7 +82,9 @@ web/                     the interface: index.html, css/app.css, js/*.js (ES mod
                          markdown.js (conversations), continuity.js and continuitymodel.js (project
                          context and the handoff sheet), pictures.js (previews), imagework.js (the
                          one function the picture helper runs). Since v0.2.1: motion.js (what
-                         arrives, changes and leaves), and orbit.js now answers
+                         arrives, changes and leaves), and orbit.js now answers. Since v0.3:
+                         orchmodel.js (the rules of a run, as plain functions) and
+                         orchestration.js (the Agents panel)
 web/test/                Node tests for the pure interface modules
 web/test/harness/        the interface in a browser with a stand-in host (Playwright), for CI
 ../design/brand/         the brand package: logo SVGs and PNGs, the app icon (.icns)
@@ -192,6 +201,24 @@ platform's name); the interface and the floating bar show that and never compute
 their own. What the page reports through the isolated world is cut to known fields
 (`Platforms.line` for its words) and passed on at most ten times a second.
 
+**A run of several agents (ORCHESTRATION.md, D-047 to D-051).** The interface keeps the run
+and applies its rules (`orchmodel.js`: `apply` gives the run after an event, `schedule` says
+which tasks may start); it saves the run to the host after every change. The host holds what
+must not depend on the interface. For a task that is to start, `orch.brief` makes its working
+copy if it has none (`GitWork.make`), commits what is there to the copy's branch, builds the
+brief (`TaskBrief`) and keeps it under a token. The person reads it on the handoff sheet; on
+Send the agent is started through the same two paths as any handoff, a terminal with the
+text as its first message or a conversation, and the host counts the start and puts the
+agent in its task's folder whatever folder was named. A timer looks every two seconds for the
+report file of each agent at work, reads it, takes it out of the folder and tells the
+interface (`okk.orch`). `orch.check` commits the attempt's work to the copy's branch and asks
+git what changed; `orch.test` runs the person's test command in a terminal session that ends
+with it, and its exit status comes back the same way. `orch.review` gives the changes of a
+working copy and the tree git made of them and the folder's commit; `orch.integrate` stages
+that same tree in the person's folder; `orch.remove` takes a copy's folder, then its branch.
+Every git call that changes something is in `GitWork`; every one that reads is `Git.read` or
+goes through its guards.
+
 **Startup.** `general.startup`: restore (the last workspaces come back as shells in their saved
 folders, and the Stage page loads held, so it never starts making sound), Launchpad, or a fresh
 terminal. Restore falls back to the Launchpad when there is nothing to restore. Agents are not
@@ -201,9 +228,12 @@ restarted; their resumable sessions show on the Launchpad (D-014).
 
 - Sessions are spawned from a launch description (program, args, cwd), and agents are catalog
   entries; v0.2's Switch only builds different descriptions. v0.3's orchestration starts
-  sessions the same way, each in a working tree of its own.
-- `Git.read` is the one place git is run. Anything that will change a repository (v0.3's
-  worktrees) gets its own, separately reviewed, path beside it and never widens `Git.read`.
+  sessions the same way, each in a working copy of its own.
+- `Git.read` is the one place git is read. What changes a repository (v0.3's working copies)
+  is `GitWork`, a separately reviewed path beside it that does not widen `Git.read`.
+- A run's rules know nothing of who starts a task. A later version that plans or assigns
+  would add events to `orchmodel.js`; the host's limits and the brief's token rule stay as
+  they are.
 
 ## Motion (v0.2.1, D-046)
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-Last updated 13 December 2026. Progress against this lives in [PROGRESS.md](PROGRESS.md), and
+Last updated 14 December 2026. Progress against this lives in [PROGRESS.md](PROGRESS.md), and
 the state right now in [CURRENT_STATE.md](CURRENT_STATE.md).
 
 Order of work: v0.1 → v0.1.1 → v0.2 → v0.2.1 → v0.3. Nothing merges into `main` and nothing is
@@ -96,16 +96,54 @@ AUDIT-V0.1.md A-04).
 
 ## v0.3 Orchestration
 
-Several agents on one project without stepping on each other. Detail in
-[ORCHESTRATION.md](ORCHESTRATION.md).
+Several agents on one project without stepping on each other. How it works is in
+[ORCHESTRATION.md](ORCHESTRATION.md), decided in D-047 to D-051. Built, reviewed twice
+independently and repaired; two whole runs pass in the real app on macOS in CI with a stand-in
+agent. A round on the development Mac and a run with the real agents are what is left
+(RELEASE-READINESS.md).
 
-- A workspace that shows every agent, what it is doing and what it is waiting for.
-- Structured tasks with an owner, a state and a result.
-- One git worktree per agent, so parallel work is isolated; merging back is explicit and a
+- An Agents panel that shows every task of a run: its agent, model and provider, where it
+  works, its state, what it waits for, what it changed and how its tests ended.
+- A run is a list of tasks the person writes, each with an objective, requirements, a way to
+  tell it is done, what it starts after, an agent, and what it may touch. Okkutsu picks no
+  agent and writes no task.
+- One git worktree per task that changes files, on a branch of its own, so parallel work is
+  isolated. Bringing work in is explicit, shown first, staged and never committed, and a
   conflict is never resolved automatically.
-- Review and repair loops that stop after a set number of rounds.
-- Usage safeguards: limits on parallel agents, rounds and running time, visible before they bite.
+- An agent starts from a brief Okkutsu builds and the person reads; agents pass on short
+  reports, not transcripts, and a report is never taken as proof.
+- Review and repair loops that stop after a set number of attempts and then wait for the
+  person.
+- Safeguards: which agents a run may start, how many at once, how often a task is tried, and
+  a pause at a reported cost where an agent reports one. No limit on running time: the
+  person pauses or ends a run. Nothing switches how an agent bills.
 - No agent's permission prompt is ever answered by Okkutsu.
+
+- **Gate.** A working multi-agent workspace, tasks given explicitly, orchestration that stays
+  under the person's control, safe isolation for parallel work, structured handoffs between
+  tasks, review and testing that go by evidence, and recovery when something fails.
 
 DESIGN.md section 17 names where these fit: a provider choice in the New session menu, continuity
 on the Launchpad's resume card, attachments as a palette command.
+
+## After v0.3 (recommended, not decided)
+
+Nothing here is planned work until the owner says so. In the order that would do most for a
+person using it:
+
+1. **Finish what only a Mac and the owner can finish.** v0.2's acceptance run, a first run of
+   v0.3 with the real agents, the working arc measured again, the target M3 with 16 GB, and
+   the signed-in checks of the Stage's sites (RELEASE-READINESS.md, "Needs the owner").
+2. **Signing and notarization** with a Developer ID, so the disk image opens on another Mac
+   without the Gatekeeper warning, and CI's actions pinned to commit hashes.
+3. **Merge order.** Pull requests #1, #2 and #3 are stacked; `main` holds only the design
+   commit and GitHub's default branch is still the design branch.
+4. **A run with real agents, grown from what the first one shows**: how each agent writes
+   its report, how long briefs fare as a first message, and whether two attempts is the right
+   default.
+5. **A sandbox for working copies**, if runs with agents the person trusts less are wanted: a
+   working copy keeps agents apart by default, not by force (ORCHESTRATION.md, "Known limits").
+6. **More agents in Unified Mode** only where a provider's terms come to allow it
+   (PROVIDERS.md). OpenCode 2 is written for and untried, because it is not installed.
+7. **More Stage sites marked tested**, each from recorded runs on a Mac (D-041).
+

@@ -241,7 +241,8 @@ closed it can be returned to through the agent's own resume (`claude --resume <i
 
 ## Two agents in one folder
 
-v0.2 does not isolate agents from each other; v0.3 does, with git worktrees. Until then:
+v0.2 does not isolate agents from each other. v0.3 does for the tasks of a run, each in a
+git worktree of its own (ORCHESTRATION.md). For agents started outside a run, these stay:
 
 - A handoff only leaves from an agent that is at rest.
 - The Switch says so when another agent is at work in the folder.

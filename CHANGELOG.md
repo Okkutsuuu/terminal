@@ -3,6 +3,71 @@
 What changed in each version, in plain words. Engineering detail is in DECISIONS.md and, for
 v0.1.1, AUDIT-V0.1.md.
 
+## 0.3 — in progress, December 2026 (Orchestration, not yet released)
+
+Several agents on one project, each given a task by you, each in a working copy of its own.
+Built and tested on macOS with a stand-in agent; not yet run with the real agents. The build
+is labeled `0.3.0-rc.1`: a candidate that holds 0.2, 0.2.1 and 0.3 (below), not a release.
+ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and what is open.
+
+**New**
+
+- **Agents, in the bar.** One control says how many agents are working and how many need you.
+  It opens the run for the project in front.
+- **A run is a list of tasks you write.** Each has an objective, what it must do, how to tell
+  it is done, what it starts after, and an agent with its model and level. Start from one
+  task, or from "Plan, build, test, review" and edit it. Okkutsu picks no agent and writes no
+  task for you.
+- **A working copy for each piece of work.** A task that may change files gets a git worktree
+  on a branch of its own, outside your project's folder. Your folder, your branch, your
+  uncommitted changes and your untracked files are not touched. Several agents can work at
+  the same time without meeting.
+- **A brief you read first.** Each agent starts from a note Okkutsu builds: your task, where
+  it works, what git says the tasks before it changed, how the tests ended, and, marked as
+  unchecked, what the earlier agents said. You read it and press Send.
+- **Done means checked.** When an agent says it has finished, Okkutsu asks git what changed
+  and, if you asked for it, runs your test command in a tab you can watch. Failing tests send
+  the work back with the result. A review task judges the changes and can send them back.
+  Both loops stop at the number of attempts you set.
+- **You decide when it is unclear.** An agent that stops without a report, says it is
+  blocked, or gives no clear verdict waits for you: try again with a note, give the task to
+  another agent, call it done, or give the review's verdict yourself.
+- **Changes are shown before they come in.** For each working copy: the files, the changes
+  line by line, and whether they fit your branch as it is now. "Stage in my folder" brings
+  them in staged. Nothing is committed for you, and a conflict is named, never resolved.
+- **Cleaning up asks first.** A working copy's folder is removed only once its work is on
+  its branch, and files git ignores are counted and asked about. A branch whose work is not
+  in your folder is named before it goes.
+- **Limits.** Which agents a run may start (none until you say), how many work at once, how
+  often a task is tried, and a reported cost at which scheduling pauses. The first three are
+  counted by the app itself, not by the panel.
+- **Without git** a run works one agent at a time in the folder itself, and says what it
+  cannot do there.
+
+**What it never does**
+
+- Answer an agent's question, or type into one.
+- Start an agent you did not allow, or put one agent in another's place.
+- Change how an agent bills, or fall back to an API key.
+- Commit to your branch, merge, push, or run a program your repository names.
+- Call work correct because an agent said so.
+
+**Fixed before release**
+
+- Two independent reviews, one for security and one for correctness, before anyone used it.
+  The gravest of what they found: bringing work in used `git merge`, which obeys settings an
+  agent could have written; a report could be written by the wrong agent; a file git ignores
+  in your folder could be overwritten; a repository's filter programs were not accounted
+  for. All repaired, each with a test (TESTING.md, A-8).
+
+**For developers**
+
+- `app/web/js/orchmodel.js` holds the rules of a run as plain functions; `orchestration.js`
+  is the panel. `OrchestrationHost.swift` is the host's part; `GitWork.swift` is the only
+  code that asks git to change anything.
+- The self-test runs two whole runs with the stand-in agent and the real git on every push.
+- Decisions D-047 to D-051; D-033 amended for Git LFS.
+
 ## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
 
 Motion only: nothing was redesigned and nothing new was added to do. Built, tested and

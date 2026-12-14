@@ -280,6 +280,93 @@ reach what.
   found by asking WebKit, and skipped where WebKit does not say. No other process is read,
   and nothing but numbers is kept.
 
+### Orchestration (v0.3, ORCHESTRATION.md; D-047 to D-051)
+
+A run puts several agents to work on one repository and brings their work back. Three things
+are not trusted in it: what an agent wrote (a report, a file's name, a file's content, and
+anything it left in the repository's settings), what a repository's own settings say, and,
+for the limits, the interface's own bookkeeping. What is protected: the person's folder
+(their uncommitted changes, untracked files and files git ignores), their branch and its
+history, which provider their project's text goes to and how it is billed, and their say.
+
+**What an agent wrote is data.**
+
+- Two words are read from a report, `STATUS` and `VERDICT`, each with two accepted values.
+  Nothing else in it is acted on, and no command, path, branch name or setting is ever taken
+  from one. Anything unclear goes to the person.
+- A report is read only from the file its own attempt was told to write: a name with twelve
+  random hexadecimal digits in it, told nowhere but in that attempt's brief. A file named
+  like a report that another agent wrote, or that lay there before, is not read, and is
+  taken away before the work is committed. Only a plain file is read, never what a link
+  points at, and no more than 64 KB.
+- A report that is passed on is cut to size, filtered for secrets like any handoff, and
+  quoted line by line whatever ends its lines (a carriage return, a line separator), so no
+  line of it can stand as a heading of Okkutsu's own in the next brief.
+- A report counts only for the session its task is working in.
+- Where the person decides on what they read (a report, a review's findings, the changes
+  before they are staged), characters that cannot be seen or that turn text around are
+  written out by their numbers. The host writes file names out the same way.
+- A review judges the changes and the measured test result. A task is done on evidence
+  Okkutsu read itself, or on the person's word, which is then said as theirs.
+
+**A brief is Okkutsu's text, and the person's to send.**
+
+- The interface cannot hand over a text of its own. It names a brief by its token; the host
+  builds the text, keeps it, and sends what the person was shown (D-034 and D-037, kept).
+- The agent starts in its task's folder, whatever folder the interface names. A folder that
+  is gone refuses the start: an agent is never started somewhere else instead.
+- A brief is refused when its task has since gone to another agent, when its agent is not
+  among those the person allowed, and when a limit would be passed.
+- Every brief is shown before it is sent. "Do not ask again for this agent in this run" is
+  offered only for an agent whose use is known to come out of a subscription: with an API
+  key, or where the agent does not say, each brief is shown, and that cannot be switched off.
+- No agent is ever put in another's place, and nothing changes how an agent bills.
+
+**Git is asked to change only what is Okkutsu's.** One part of the host makes these calls
+(`GitWork`), reviewed on its own.
+
+- It writes to branches named `okkutsu/<run>/<task>` and to folders under its own place for
+  working copies, and names every commit by its id. A tag or another name that reads like
+  the branch changes nothing, and a working copy whose settings point git at another folder
+  is not committed.
+- It never runs `git merge`, pushes, fetches, resets, rebases or forces. Bringing work in is
+  `git read-tree`, the step a checkout is made of, onto the commit the person was shown and
+  with the tree they were shown. So no setting a merge obeys is read: nothing a repository
+  or an agent wrote can stash the person's work away, start a program to check a signature,
+  or turn the staging into a commit.
+- It overwrites no file of the person's. Git itself refuses for changed and untracked files;
+  for a file git ignores, which git would replace without a word, Okkutsu refuses first.
+- It runs no program a repository names. Hooks are off for every call. A repository that
+  names filter programs of its own gets no working copies and nothing is committed or staged
+  there, because a file committed without its filter could go into git unprotected. One that
+  names a merge program is not merged by Okkutsu. The person's own Git LFS stays on, but
+  downloads nothing, and is switched off where the repository tells it to run other programs.
+- It removes only a folder that git lists for this repository under Okkutsu's own place,
+  never what a link points at, never by force, and after asking about files that are on no
+  branch. A branch goes unasked only while its work is still in the person's folder.
+
+**The limits are the host's own count.** Which agents may be started, how many at once and
+how often a task: each is counted from what the host itself did (the briefs it kept, the
+sessions it started), not from what the run says. They hold against a mistake in the
+interface's rules and against anything an agent wrote. They are not a wall against the
+interface: it is Okkutsu's own code, it is trusted to say when an agent has stopped, and
+outside a run it can still have an agent started with a handoff the person approves.
+
+**What is kept.** One file per project in Okkutsu's own folder, readable only by the person.
+A working copy named in it is believed only under Okkutsu's place for them, on a branch of
+Okkutsu's own, starting from a commit's id. A file that cannot be read is put aside, not
+written over. The test command is the person's own line as they typed it; no agent's text
+reaches it.
+
+**The reviews.** The code was reviewed twice on its own at commit `50ddb21`, once for
+security and once for correctness: 18 and 28 findings, 2 critical and 10 high among them.
+The gravest: bringing work in by `git merge --squash` obeyed settings an agent can write into
+the shared repository; a report file with a fixed name could be written by another agent, so
+a builder could write its reviewer's verdict; an ignored file in the person's folder could be
+overwritten; a repository's filter or Git LFS extension could be run or bypassed; a kept run
+could take a session by its number alone. All are repaired (commits `348ee93`, `433c18d`),
+each with a test: TESTING.md lists them under A-8.
+
 ## Known risks to watch
 
 | Risk | Mitigation |
@@ -330,6 +417,13 @@ reach what.
 | A file meant for a terminal is dropped on the Stage beside it | The Stage takes no file drops |
 | The keyboard is in the Stage and the person pastes | The paste goes to the Stage's page, as in a browser, and not into a terminal. Until v0.2 it went to the session in front. Not checked automatically: to try on the Mac |
 | An agent in a terminal treats a pasted path differently than its documents say | The strip never claims the agent took it; the agent's own `[Image #N]` mark is the confirmation. Per agent: PROVIDERS.md, to verify on the Mac |
+| Agents of one run share the repository: its branches, its settings and its object store are reachable from every working copy, and an agent runs as the person | A working copy keeps agents out of each other's files by default, not by force. Okkutsu's own calls read no setting an agent could plant to run something (hooks off, no merge, filters and merge programs looked for on every call). What the person later runs themselves in their folder (`git commit`, with whatever hooks are there) is outside that. Nothing reaches their folder without the changes being shown first |
+| An agent that misbehaves on purpose and is still open learns another attempt's report name (in Native Mode a brief is on the agent's command line, which the same user's programs can read) and writes that report | A verdict so forged can end a review early. It cannot bring work in: the person is shown the changes themselves before anything is staged, and the tests' exit status is measured by Okkutsu. An earlier attempt's own session is closed before the next starts |
+| A file appears in the person's folder, where the staged changes add one, between Okkutsu's look and git's write | Git refuses for an untracked file. For one that git ignores a moment's gap remains |
+| The person's own global git settings start some other program on a repository's say-so | Not known to Okkutsu beyond Git LFS. Okkutsu's calls keep hooks, the file-system monitor and the network off |
+| A read-only task changes files anyway | Okkutsu cannot stop an agent writing. It compares the folder afterwards and says what changed; in the project's own folder it cannot say who changed it |
+| A cost limit is taken for a spending cap | It counts only what a conversation's agent reports about itself, and the panel says so beside the field. An agent in its own terminal reports nothing |
+| A git older than 2.38 cannot work out a merge without touching a folder | Bringing in is then not offered; the panel says why and gives the line to run by hand |
 
 ## Checked on every self-test run
 
@@ -350,7 +444,15 @@ profiles: a second profile does not see what the first one stored, each still ha
 changing back and forth, a removed profile's store is no longer among WebKit's, and Main is
 untouched by it. A window a page asks for is not opened, and the Stage says so. Since v0.2.1:
 a panel that was closed is out of the page in the same turn, with the keyboard back in the
-terminal, and is gone altogether once its fade is over.
+terminal, and is gone altogether once its fade is over. Since v0.3, with a stand-in agent in
+a throwaway repository: no agent is started by a run before the person allows it, and the
+host refuses one that is taken off the list; a brief cannot be waved through where billing is
+not known; a file named like another task's report is neither read nor kept; the host
+refuses a third agent beyond a limit of two and a start beyond a task's attempts, asked as a
+mistaken interface would ask; the person's folder is unchanged while agents work and after
+they finish; changes are shown before they are staged, arrive staged beside the person's own
+with no commit, no stash and no merge note; files git ignores are asked about before a
+working copy's folder goes, and a branch whose work is nowhere else is named before it goes.
 
 ## Reporting
 

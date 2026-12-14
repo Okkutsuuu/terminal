@@ -306,6 +306,40 @@ Not used, on purpose: an agent's own paste key typed by Okkutsu (it never sends 
 the person), start-up flags such as `--image` (first prompt only), inline-image escape
 sequences (picture bytes in a terminal).
 
+## Runs of several agents (Okkutsu Orchestration)
+
+A run (ORCHESTRATION.md) changes nothing about how an agent is run: each task's agent is
+started exactly as the Switch would start it, in the mode its provider allows, with the
+person's own sign-in. What a run adds, per mode:
+
+| | Native Mode (Claude Code, Codex; Grok Build and OpenCode if chosen so) | Unified Mode (Grok Build, OpenCode 2) |
+|---|---|---|
+| How the brief reaches the agent | As the first message, on the agent's own command line, the same way an approved handoff does (D-037) | As the first turn of the conversation |
+| The agent's questions | Its own, in its terminal. Okkutsu never answers one | `session/request_permission`, answered by the person |
+| How Okkutsu knows it has finished | The report file its brief asked for appears in its folder, or its session ends. The terminal is not read | The same file; a turn that ends without one is shown as stopped without a report |
+| Usage in the Agents panel | Not available: the agent reports it to the person in its terminal, not to Okkutsu | What the agent reports (`usage_update`): tokens in context, the window, cost when given |
+| A cost limit | Cannot bite, and the panel says so | Counts the reported cost only |
+| Model and level | Set when the session starts, from the task | Set on the conversation, from the task |
+
+Rules that follow from the providers' terms and are kept in the host:
+
+- **No agent is put in another's place.** When an agent is not installed, not signed in, at
+  its limit or refused, the task waits for the person. Okkutsu never moves it to another
+  agent, another provider or another way of paying.
+- **A change of provider is the person's.** Only the person gives a task to another agent,
+  from those they allowed for runs; the task's row then names that agent's provider and how
+  it bills, and its brief is shown before the project's text goes there.
+- **Billing is said before a run starts**, per agent, from the same check the Switch uses. A
+  brief for an agent billed by an API key, or by nobody knows what, is shown every time.
+- **Nothing is wrapped.** Claude Code and Codex are not driven through an SDK, a headless
+  mode or a stream of events for a run (D-027). They run in their own terminal interface,
+  as a person would run them, one session per attempt.
+- **No rate limit is routed around.** Agents at once is the person's number (1 to 4); a run
+  does not spread work over accounts or agents to get past a limit.
+
+Whether the three agents write the report file as asked, and what each makes of a brief as
+long as these, is not known until a run with them on a Mac (below).
+
 ## Still to verify on a signed-in Mac
 
 Kept here so nobody mistakes them for facts.
@@ -324,3 +358,8 @@ Kept here so nobody mistakes them for facts.
    "Copy Image" in Safari and Chrome puts on the clipboard.
 5. Whether Claude Code and Codex emit OSC 7501 unchanged in their current versions.
 6. OpenCode 2 end to end (needs it installed).
+7. A run of several agents with the real programs: that each writes the report file its
+   brief names, with `STATUS` (and `VERDICT` for a review) where Okkutsu reads them; that a
+   brief survives being a first message on a command line (length, quoting, an `@` in a
+   path); that Claude Code's and Codex's own folder-trust questions appear for a working copy
+   and are left for the person; what Grok Build reports as usage for a task.

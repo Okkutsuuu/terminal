@@ -1,7 +1,9 @@
 # Okkutsu Terminal: product
 
-Status: v0.1 Foundation built and stabilized (v0.1.1); v0.2 Unification in progress
-([ROADMAP.md](ROADMAP.md)). Last updated 14 December 2026.
+Status: v0.1 Foundation built and stabilized (v0.1.1). v0.2 Unification, v0.2.1 Orbital Motion
+and v0.3 Orchestration are built on top of it as one candidate (`0.3.0-rc.1`), each waiting for
+its last checks on a Mac ([ROADMAP.md](ROADMAP.md), [RELEASE-READINESS.md](RELEASE-READINESS.md)).
+Last updated 14 December 2026.
 
 Okkutsu Terminal is a standalone macOS terminal for people who work with coding agents. The
 terminal is the product: real pseudo-terminals, a native shell, and the agents people already use
@@ -81,7 +83,7 @@ Targeted improvements, not a redesign:
 
 ## v0.2 Unification: what it adds
 
-Built on the working branch; it becomes version 0.2.0 after its acceptance run on a real Mac
+Built on the working branch; it is called done after its acceptance run on a real Mac
 ([RELEASE-READINESS.md](RELEASE-READINESS.md)).
 
 | Area | Requirement |
@@ -96,6 +98,27 @@ Built on the working branch; it becomes version 0.2.0 after its acceptance run o
 
 Unchanged from v0.1: no account, no backend, no telemetry; agents unmodified; Zero Gravity.
 
+## v0.3 Orchestration: what it adds
+
+Built on the working branch; it is called done after a round on a real Mac and a run with the
+real agents ([RELEASE-READINESS.md](RELEASE-READINESS.md)). How it works:
+[ORCHESTRATION.md](ORCHESTRATION.md).
+
+| Area | Requirement |
+|---|---|
+| A run | A list of tasks the person writes for one project: objective, requirements, how to tell it is done, what it starts after, an agent with its model and level, what it may touch, whether tests are run. Okkutsu picks no agent and writes no task |
+| The Agents panel | One control in the bar; for each task its agent, model, provider and billing, where it works, its state and attempt, what waits for the person, what git says it changed, how the tests ended, and usage where the agent reports it. Detail opens where it is asked for; it fits a 13-inch display |
+| Isolation | A task that changes files works in a git worktree of its own, on a branch of its own, outside the project's folder. The person's folder, branch, uncommitted changes and untracked files are not touched |
+| Handoffs between tasks | A brief Okkutsu builds and the person reads before it is sent: the task, where it works, what git and the tests say came before, and earlier agents' reports marked as unchecked. Short reports, not transcripts |
+| Review and tests | A task is done on what Okkutsu read itself (git, the test command's exit status) or on the person's word, said as theirs. A review judges the changes, not the report. Both loops stop at the attempts the person set |
+| Bringing work in | Shown first, file by file and line by line, with whether it fits the branch now. Staged in the person's folder, never committed. A conflict is named, never resolved |
+| Cleaning up | A working copy goes only once its work is on its branch, after asking about files on no branch; a branch whose work is nowhere else is named before it goes |
+| Safeguards | Which agents a run may start (none until the person says), how many at once, how often a task is tried, a pause at a reported cost. Counted by the app itself. No agent is put in another's place and nothing changes how an agent bills |
+| Without git | One agent at a time in the folder itself, and the panel says what it cannot do there |
+
+Unchanged: agents unmodified, their questions the person's to answer, no account, no backend,
+no telemetry, Zero Gravity.
+
 ## Not in v0.2
 
 Belong to later versions ([ROADMAP.md](ROADMAP.md)). The architecture leaves room for them:
@@ -103,6 +126,8 @@ Belong to later versions ([ROADMAP.md](ROADMAP.md)). The architecture leaves roo
 - Changing the model of a running session where the agent needs a new session for it.
 - Unified Mode for Claude Code or Codex on a subscription: their providers do not allow it for
   a product like this one (PROVIDERS.md). It is offered only where the terms allow it.
-- Automatic agent switching and several agents on one project: v0.3 Orchestration.
+- Several agents on one project: v0.3 Orchestration. Built since; ORCHESTRATION.md.
+  Switching agents automatically is not in it and is not planned: a change of agent is
+  always the person's (D-051).
 - **Orbital Motion**, the full motion system (organic orbital particles, cursor response, fluid
   transitions): v0.2.1. Built since; DESIGN.md 12.
