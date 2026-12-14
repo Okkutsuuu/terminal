@@ -24,3 +24,20 @@ export function towardsYes(choices) {
   if (on < 0 || yes < 0 || choices.filter((c) => c.on).length !== 1) return { press: null };
   return on === yes ? { press: 'return', text: choices[yes].text } : { press: on < yes ? 'down' : 'up' };
 }
+
+/// What the acceptance run does with a request an agent makes in a conversation (D-044):
+/// 'allow' or 'decline'. A request for a command, a web page, deleting or moving is never
+/// allowed, whatever it names. Any other is allowed only when every file it names is inside
+/// `folder`, or, where the agent names no file by its path, when its words name one of the
+/// run's own files. `about` is the interface's word for the kind of request ("... wants to
+/// run a command"), `paths` the files it names (those inside the conversation's folder come
+/// without the folder), `text` what the request says, `named` the run's own files.
+export function requestAnswer({ about = '', paths = [], text = '', folder = '', named = null }) {
+  if (/wants to (run a command|open a web page|delete a file|move a file)/.test(about)) return 'decline';
+  const real = (p) => p.replace(/^\/private(?=\/(var|tmp)\/)/, '');
+  const root = real(String(folder)).replace(/\/+$/, '');
+  const climbs = (p) => /(^|\/)\.\.(\/|$)/.test(p);
+  const inside = (p) => !!p && !climbs(p) && (p.startsWith('/') ? !!root && real(p).startsWith(`${root}/`) : !p.startsWith('~'));
+  if (paths.length) return paths.every(inside) ? 'allow' : 'decline';
+  return !!named && named.test(text) ? 'allow' : 'decline';
+}

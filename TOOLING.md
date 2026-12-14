@@ -32,8 +32,8 @@ The build copies the licence files of xterm.js and of both typefaces into the ap
 | Tool | Version | Used for |
 |---|---|---|
 | XCTest | with Swift | `swift test` (206 cases with v0.2, 207 with v0.2.1, 231 with v0.3) |
-| Node's test runner | with Node | `npm test` (71 cases with v0.2, 76 with v0.2.1, 108 with v0.3) |
-| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host, 193 checks with v0.2, 235 with v0.2.1, 311 with v0.3 (TESTING.md, A-5). Installed on demand, never a dependency of the app |
+| Node's test runner | with Node | `npm test` (71 cases with v0.2, 76 with v0.2.1, 108 with v0.3, 112 with the rule for the acceptance runs' answers) |
+| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host, 193 checks with v0.2, 235 with v0.2.1, 312 with v0.3 (TESTING.md, A-5). Installed on demand, never a dependency of the app |
 | Node.js, again | as above | Runs the stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) that the Swift tests and the self-test talk to over the Agent Client Protocol. No package of its own |
 | git | the system's (2.31 or later for reading a repository; SECURITY.md) | `ContinuityTests`, `OrchestrationTests` and the self-test make throwaway repositories |
 | `ffmpeg` | any | Only to remake `app/test-media/clip.mp4`; not needed to build or test |

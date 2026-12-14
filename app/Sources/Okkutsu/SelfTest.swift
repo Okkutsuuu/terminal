@@ -92,6 +92,7 @@ final class SelfTest {
                    "crashPhase": crashed ? "check" : (app.options.testCrash ? "run" : ""),
                    "fakeAgent": app.catalog.spec("fake") != nil,
                    "acceptance": app.options.testAcceptance?.path ?? NSNull(),
+                   "acceptanceRun": app.options.testAcceptanceRun,
                    "scratch": scratch.path], nil)
         case "test.result":
             if let k = b["key"] as? String { results[k] = b["value"] ?? NSNull() }

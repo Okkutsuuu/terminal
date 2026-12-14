@@ -3,7 +3,7 @@
 // into the shells it opened itself. It answers the questions of the tests' own stand-in agent
 // and never a real agent's. The one exception is the acceptance run (`acceptance` below),
 // which says what it answers and why.
-import { choicesOn, towardsYes } from './selftest-answers.js';
+import { choicesOn, towardsYes, requestAnswer } from './selftest-answers.js';
 import { orbit } from './launchpad.js';
 import { leavingNow, still } from './motion.js';
 
@@ -228,42 +228,57 @@ export async function run(ctx) {
       const hit = await until(() => re.exec(rows(s).replace(/\n/g, '')), ms, 150);
       return { code: hit ? Number(hit[1]) : -1, text: tidy(rows(s)).trim() };
     };
-    // What an agent asks about must be inside the repository: its two files, by name or path.
+    // A request an agent makes in a conversation is the person's to answer. The run allows one
+    // about files inside `folder` with the agent's own "allow once", and says no to any other
+    // (a command, a web page, a file elsewhere) with the agent's own "reject once", each by its
+    // button: selftest-answers.js says which it is. Where neither can be pressed, the request
+    // is left unanswered and the turn is stopped. `n` counts what was pressed.
     const real = (p) => p.replace(/^\/private(?=\/(var|tmp)\/)/, '');
-    const inside = (paths, text) => (paths.length
-      ? paths.every((p) => (p.startsWith('/') ? real(p).startsWith(`${real(repo)}/`) : !p.includes('..')))
-      : /calc\.js|test\.js/.test(text));
-    // Waits for a conversation's turn to end. A permission request on the way is read: one about
-    // the repository's own files gets the agent's own "allow once", by its button. Any other is
-    // left unanswered and the turn is stopped. `first` is called at the first request.
+    const answerRequest = async (u, box, folder, named, n, who = '') => {
+      const text = [...box.querySelectorAll('.ask-title, .ask-what, .ask-path')].map((e) => flat(e.textContent)).filter(Boolean).join(' · ');
+      const paths = [...box.querySelectorAll('.ask-path')].map((p) => p.getAttribute('title') || '');
+      const may = requestAnswer({ about: box.getAttribute('aria-label') || '', paths, text, folder, named }) === 'allow';
+      const allow = box.querySelector('.ask-row .pill.primary');
+      const no = box.querySelector('.ask-row [data-kind="reject_once"]');
+      if (may && allow && n.allowed < 10) {
+        n.allowed += 1;
+        did(`Pressed "${allow.textContent.trim()}" (the agent's own allow-once)${who} at: ${text.slice(0, 200)}`);
+        allow.click();
+        await until(() => !box.isConnected, 6000);
+        return 'allowed';
+      }
+      if (!may && no && n.declined < 5) {
+        n.declined += 1;
+        did(`Pressed "${no.textContent.trim()}" (the agent's own reject-once)${who}, because it is not about a file of this run: ${text.slice(0, 200)}`);
+        no.click();
+        await until(() => !box.isConnected, 6000);
+        return 'declined';
+      }
+      did(`Left unanswered, and stopped the turn${who}: ${text.slice(0, 200)}`);
+      u.view.sendBtn.click();
+      await until(() => phase(u) !== 'working', 15000);
+      return 'stopped';
+    };
+    // Waits for a conversation's turn to end, answering its requests on the way as above: here
+    // the files are the repository's two. `first` is called at the first request.
     const turn = async (u, ms, first) => {
       await until(() => phase(u) === 'working' || u.view.col.querySelector('.item.permission .ask'), 6000);
       const end = performance.now() + ms;
-      let asked = 0;
+      const n = { allowed: 0, declined: 0 };
+      let met = false;
       while (performance.now() < end) {
         const box = u.view.col.querySelector('.item.permission .ask');
         if (box) {
-          const text = flat(box.textContent);
-          const paths = [...box.querySelectorAll('.ask-path')].map((p) => p.getAttribute('title') || '');
-          if (asked === 0 && first) await first(box);
-          const allow = box.querySelector('.ask-row .pill.primary');
-          if (!inside(paths, text) || !allow || asked >= 10) {
-            did(`Left unanswered, and stopped the turn: ${text.slice(0, 200)}`);
-            u.view.sendBtn.click();
-            await until(() => phase(u) !== 'working', 15000);
-            return { went: false, asked, why: 'a request the run does not answer' };
-          }
-          asked += 1;
-          did(`Pressed "${allow.textContent.trim()}" (the agent's own allow-once) at: ${text.slice(0, 200)}`);
-          allow.click();
-          await until(() => !box.isConnected, 6000);
+          if (!met && first) await first(box);
+          met = true;
+          if (await answerRequest(u, box, repo, /calc\.js|test\.js/, n) === 'stopped') return { went: false, asked: n.allowed, declined: n.declined, why: 'a request the run does not answer' };
           continue;
         }
-        if (phase(u) === 'ready') return { went: true, asked };
-        if (phase(u) !== 'working') return { went: false, asked, why: phase(u) };
+        if (phase(u) === 'ready') return { went: true, asked: n.allowed, declined: n.declined };
+        if (phase(u) !== 'working') return { went: false, asked: n.allowed, declined: n.declined, why: phase(u) };
         await sleep(200);
       }
-      return { went: false, asked, why: 'not finished in time' };
+      return { went: false, asked: n.allowed, declined: n.declined, why: 'not finished in time' };
     };
     const notices = [];   // which real agent raised a Smart Focus notice
     let A = null, U = null, C = null, R = null, ok = false;
@@ -288,6 +303,258 @@ export async function run(ctx) {
       if (!ok) did('Stopped before sending anything: an agent is missing, signed out, or would be billed as API usage.');
     });
     if (!A || !ok) { await native('test.done'); return; }
+
+    // The gate for v0.3 (RELEASE-READINESS.md; scripts/acceptance.sh run): one run of two tasks
+    // with the same real agents. Claude Code builds in a working copy of its own, in its own
+    // terminal interface; Okkutsu reads from git what it changed and runs the tests itself;
+    // Grok Build reviews in a conversation; the work is then staged in the repository's folder.
+    // The run plays the person: it allows the two agents, writes the tasks, reads and sends
+    // each brief, and brings the work in. An agent's question is answered only when it is
+    // about a file inside that task's own working copy, and each answer is written down.
+    if (opts.acceptanceRun) {
+      const W = ws();
+      const get = () => native('orch.get', { cwd: repo });
+      const poll = async (fn, ms = 8000) => { const t0 = performance.now(); for (;;) { const v = await fn(); if (v || performance.now() - t0 > ms) return v; await sleep(150); } };
+      const q = (sel) => document.querySelector('.agents-panel ' + sel);
+      const put = (el, v) => { if (!el) return false; el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); return true; };
+      const choose = (el, v) => { if (!el) return false; el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+      const live = () => (W.orch && W.orch.run) || null;
+      const seen = () => { const r = live(); return r ? { state: r.state, tasks: r.tasks.map((t) => [t.id, t.status, t.attempts, tidy(t.why)].join(' ')), log: r.log.slice(-16).map((l) => tidy(l.text)) } : null; };
+      const mine = () => [...sessions.values()].filter((x) => x.orchRoot && W.ids.includes(x.id));
+      const openPanel = async () => { if (overlays.kind !== 'agents') { if (overlays.open) overlays.close(); command('agents.open'); } return until(() => overlays.kind === 'agents' && q('.hand-scroll h2'), 5000); };
+      const sheet = () => document.querySelector('.panel.handoff:not(.agents-panel)');
+      const sheetGo = () => sheet() && sheet().querySelector('.sw-foot .pill.primary');
+      const answer = (text) => clickText('.agents-panel .oask .small-btn.strong', text);
+      let written = false, going = false;
+
+      await part('run_draft', async () => {
+        await openPanel();
+        for (const name of ['Claude Code', 'Grok Build']) {
+          const sw = q(`.allow .switch[aria-label="Runs may start ${name}"]`);
+          if (sw && sw.getAttribute('aria-checked') !== 'true') sw.click();
+          await sleep(250);
+        }
+        const allowed = await until(() => ['claude', 'grok'].every((id) => (S.settings['orchestration.allowed'] || []).includes(id)), 5000);
+        check('accept_run_two_agents_allowed_by_the_person', !!allowed, S.settings['orchestration.allowed']);
+        if (!allowed) return;
+        did('Allowed runs to start Claude Code and Grok Build, with their two switches in the Agents panel. The setting is kept in memory for this run only.');
+        put(q('textarea[aria-label="What should be done"]'), 'Add a function power(a, b) to calc.js');
+        clickText('.agents-panel .pill', 'One task');
+        await until(() => q('.otask[data-task="T1"]'), 4000);
+        choose(q('select[aria-label="T1: agent"]'), 'claude');
+        await sleep(200);
+        put(q('textarea[aria-label="T1: requirements"]'), 'Add a function power(a, b) to calc.js that returns a raised to the power b, export it, and add one test for it to test.js in the style of the test that is there. Change no other file of the project, and do not run any command: the tests are run after you.');
+        const tests = q('button.switch[aria-label="Run the tests after T1"]');
+        if (tests && tests.getAttribute('aria-checked') !== 'true') tests.click();
+        await sleep(200);
+        put(q('input[aria-label="Test command"]'), 'node test.js');
+        clickText('.agents-panel .small-btn', 'Add a task');
+        await until(() => q('.otask[data-task="T2"]'), 4000);
+        put(q('input[aria-label="T2: what is to be done"]'), 'Review the power function and its test');
+        choose(q('select[aria-label="T2: agent"]'), 'grok');
+        await sleep(200);
+        clickText('.agents-panel .seg[aria-label="T2: mode"] button', 'Unified');
+        await sleep(200);
+        choose(q('select[aria-label="T2: kind of task"]'), 'review');
+        await sleep(200);
+        put(q('textarea[aria-label="T2: requirements"]'), 'Read calc.js and test.js in this folder. Approve if power(a, b) returns a raised to the power b and test.js tests it; ask for changes only if it is wrong or not tested. Change no file but your report, and do not run any command.');
+        const draft = await poll(async () => { const g = await get(); return g.run && g.run.tasks.length === 2 && g.run.testCommand === 'node test.js' && /do not run any command/.test(g.run.tasks[1].requirements) ? g : null; });
+        const [d1, d2] = draft ? draft.run.tasks : [{}, {}];
+        written = !!draft && draft.run.state === 'draft' && d1.agent === 'claude' && d1.mode === 'native' && d1.role === 'build' && d1.area === 'own' && d1.writes === true && d1.tests === true
+          && d2.agent === 'grok' && d2.mode === 'unified' && d2.role === 'review' && d2.reviews === 'T1' && d2.writes === false && d2.area === 'with:T1' && draft.run.limits.agents === 2 && draft.run.limits.attempts === 2;
+        check('accept_run_written_as_meant', written, draft ? [draft.run.limits, draft.run.tasks.map((t) => [t.id, t.role, t.agent, t.mode, t.area, t.writes, t.tests, t.needs.join('+'), t.reviews].join(' '))] : await get());
+        check('accept_run_nothing_started_while_it_was_written', !!draft && draft.areas.length === 0 && Object.keys(draft.starts || {}).length === 0 && mine().length === 0, draft && [draft.areas, draft.starts]);
+        const foot = () => flat((q('.sw-foot') || {}).textContent);
+        out.accept_run_start_says = foot().slice(0, 600);
+        await snap('accept-run-draft');
+        if (!written) did('Stopped before starting anything: the run was not written as meant.');
+      });
+      if (!written) { await native('test.done'); return; }
+
+      // Starting shows the first brief. Its working copy is made, nothing is sent yet, and
+      // the repository's own folder is as it was.
+      await part('run_start', async () => {
+        const go = q('.sw-foot .pill.primary');
+        if (!go || go.disabled) { check('accept_run_can_start_as_written', false, flat((q('.sw-foot') || {}).textContent)); return; }
+        check('accept_run_can_start_as_written', true);
+        did('Started the run, with its start button.');
+        go.click();
+        const shown = await until(() => overlays.kind === 'handoff' && sheet() && sheet().querySelector('.part') && sheetGo() && !sheetGo().disabled, 30000);
+        const head = sheet() ? flat((sheet().querySelector('.sw-head') || {}).textContent) : '';
+        const parts = sheet() ? [...sheet().querySelectorAll('.part textarea')].map((t) => t.value) : [];
+        check('accept_run_start_shows_the_first_brief', !!shown && sheet().querySelector('h2').textContent === 'Brief for T1: Claude Code' && /a working copy of its own on the branch okkutsu\/r[0-9a-f]{6}\/t1/.test(head) && /Billing/.test(flat(sheet().textContent)),
+          shown ? head.slice(0, 400) : seen());
+        check('accept_run_brief_holds_the_task_and_how_to_report', /^Task T1: Add a function power\(a, b\) to calc\.js/.test(parts[0] || '') && parts.some((t) => /OKKUTSU-REPORT-T1-[0-9a-f]{12}\.md/.test(t)) && parts.some((t) => /STATUS: finished/.test(t)), parts.map((t) => tidy(t).slice(0, 160)));
+        const made = await get();
+        const g = await sh(A, 'test "$(git rev-list --count HEAD)" = 1 && test -z "$(git status --porcelain)" && test "$(git worktree list | wc -l | tr -d " ")" = 2');
+        check('accept_run_working_copy_made_before_anything_is_sent', made.areas.length === 1 && made.areas[0].task === 'T1' && made.areas[0].there === true && Object.keys(made.starts || {}).length === 0 && mine().length === 0 && g.code === 0, [made.areas, made.starts, g.text.slice(-200)]);
+        await snap('accept-run-brief');
+        going = !!shown;
+      });
+      if (!going) { did('Stopped: the run did not show its first brief. Nothing was sent.'); await native('test.done'); return; }
+
+      // The run itself. Each brief is read and sent from its sheet. Claude Code's own questions
+      // and Grok Build's requests are the person's to answer: the run answers the ones about a
+      // file in the task's own working copy, and no other.
+      const briefs = {};
+      const sendBrief = async (id) => {
+        if (overlays.kind !== 'handoff') {
+          await openPanel();
+          if (!await until(() => [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] .oacts button`)].some((b) => b.textContent === 'Read the brief'), 10000)) return false;
+          clickText(`.agents-panel .otask[data-task="${id}"] .oacts button`, 'Read the brief');
+        }
+        if (!await until(() => overlays.kind === 'handoff' && sheet() && sheet().querySelector('.part') && sheetGo() && !sheetGo().disabled, 30000)) return false;
+        const text = [...sheet().querySelectorAll('.part textarea')].map((t) => t.value).join('\n\n');
+        briefs[id] = [...(briefs[id] || []), { head: flat((sheet().querySelector('.sw-head') || {}).textContent).slice(0, 400), length: text.length, text: tidy(text).slice(0, 3000) }];
+        out.accept_run_briefs = briefs;
+        did(`Read the brief for ${id} (${text.length} characters) and sent it, with its send button.`);
+        sheetGo().click();
+        return !!await until(() => { const t = live() && live().tasks.find((x) => x.id === id); return t && t.status !== 'brief'; }, 30000);
+      };
+      // Claude Code's questions are on its own screen. The run chooses the plain "yes" at the one
+      // about trusting its working copy and at those about writing the two files or its report.
+      // Any other is left as it is; one that stays for a minute ends the run's part here.
+      const trusted = new Set(), edits = new Map(), counts = new Map(), waiting = new Map();
+      let unanswered = '';
+      const tendTerminal = async (c) => {
+        // A question is on its screen when its pointer is on one of several answers.
+        const choices = choicesOn(tidy(rows(c)));
+        if (choices.length < 2 || choices.filter((x) => x.on).length !== 1) { waiting.delete(c.id); return; }
+        const text = flat(rows(c));
+        const mayTrust = !trusted.has(c.id) && /trust/i.test(text);
+        const n = edits.get(c.id) || 0;
+        const mayWrite = n < 12 && /Do you want to (make this edit|create|overwrite|write)/i.test(text) && new RegExp(`calc\\.js|test\\.js|OKKUTSU-REPORT-${c.task}-[0-9a-f]{12}\\.md`).test(text);
+        const said = mayTrust || mayWrite ? await chooseYes(c) : null;
+        if (said) {
+          waiting.delete(c.id);
+          if (mayTrust) { trusted.add(c.id); did(`Chose "${said}" at Claude Code's question about trusting its working copy (${c.task}): ${text.slice(0, 160)}`); }
+          else { edits.set(c.id, n + 1); did(`Chose "${said}" at Claude Code's question (${c.task}): ${(/Do you want to[^?]*\?/.exec(text) || [''])[0].slice(0, 120)}`); }
+          await sleep(2500);
+          return;
+        }
+        if (!waiting.has(c.id)) waiting.set(c.id, performance.now());
+        else if (performance.now() - waiting.get(c.id) > 60000) {
+          unanswered = text.slice(-300);
+          did(`Left unanswered (${c.task}), a question of Claude Code's that the run does not answer: ${unanswered}`);
+        }
+      };
+      const tendConversation = async (u) => {
+        const box = u.view.col.querySelector('.item.permission .ask');
+        if (!box) return;
+        if (!counts.has(u.id)) counts.set(u.id, { allowed: 0, declined: 0 });
+        await answerRequest(u, box, String(u.cwd || ''), new RegExp(`calc\\.js|test\\.js|OKKUTSU-REPORT-${u.task}-[0-9a-f]{12}\\.md`), counts.get(u.id), ` for ${u.task}`);
+      };
+      let sent = 0, sawClaude = null;
+      const t0 = performance.now();
+      await part('run_work', async () => {
+        const end = performance.now() + 900000;
+        while (performance.now() < end) {
+          const r = live();
+          if (!r || r.state !== 'going' || unanswered || r.tasks.some((t) => ['ask', 'failed', 'stopped'].includes(t.status))) break;
+          const next = r.tasks.find((t) => t.status === 'brief');
+          if (next) { if (!await sendBrief(next.id)) break; sent += 1; continue; }
+          for (const s of mine()) {
+            if (s.exited !== null) continue;
+            if (s.kind === 'unified') await tendConversation(s);
+            else if (s.agent === 'claude') {
+              if (!sawClaude) { sawClaude = { cwd: tidy(String(s.cwd || '')), own: /-t1\/?$/.test(String(s.cwd || '')) && real(String(s.cwd || '')).replace(/\/$/, '') !== real(repo), task: s.task }; await snap('accept-run-claude'); }
+              // Its questions are answered while its task is at work, not once the task is over.
+              if (r.tasks.some((t) => t.id === s.task && ['starting', 'working'].includes(t.status))) await tendTerminal(s);
+            }
+          }
+          await sleep(400);
+        }
+        const r = live();
+        const host = await get();
+        const seconds = Math.round((performance.now() - t0) / 1000);
+        const [t1, t2] = r ? r.tasks : [{}, {}];
+        const every = (t) => [...((t && t.past) || []), t && t.result].filter(Boolean);
+        const names = (x) => ((x && x.files) || []).map((f) => f.path);
+        out.accept_run = { state: r && r.state, seconds, briefs_sent: sent, claude: sawClaude, answered: { trust: trusted.size, writes: [...edits.values()], requests: [...counts.values()], left_unanswered: unanswered }, log: r ? r.log.map((l) => tidy(l.text)) : [], starts: host.starts,
+          areas: (host.areas || []).map((a) => ({ task: a.task, branch: a.branch, commits: a.commits, there: a.there, staged: a.integrated })),
+          tasks: (r ? r.tasks : []).map((t) => ({ id: t.id, agent: t.agent, mode: t.mode, status: t.status, attempts: t.attempts, why: tidy(t.why),
+            attempts_were: every(t).map((x) => ({ status: x.status || '', verdict: x.verdict || '', by_the_person: !!x.decided, files: names(x), test: x.test ? { command: x.test.command, exit: x.test.exit, seconds: x.test.seconds } : null, usage: x.usage || null })) })) };
+        out.accept_run_reports = { T1: every(t1).map((x) => tidy(x.said || '').slice(0, 2000)), T2: every(t2).map((x) => tidy(x.said || '').slice(0, 2000)) };
+        await openPanel();
+        out.accept_run_rows = [...document.querySelectorAll('.agents-panel .otask.live')].map((e) => flat(e.textContent).slice(0, 400));
+        await snap('accept-run-ended');
+        const ended = !!r && r.state === 'ended' && r.tasks.every((t) => t.status === 'done');
+        check('accept_run_went_to_its_end_with_both_tasks_done', ended, seen());
+        check('accept_run_claude_code_worked_in_a_working_copy_of_its_own', !!sawClaude && sawClaude.own && sawClaude.task === 'T1', sawClaude);
+        const r1 = (t1 && t1.result) || {}, r2 = (t2 && t2.result) || {};
+        check('accept_run_claude_code_wrote_its_report_as_asked', every(t1).length > 0 && every(t1).every((x) => !!x.said && x.status === 'finished' && !x.decided), every(t1).map((x) => [x.status, !!x.said, !!x.decided]));
+        check('accept_run_git_says_what_claude_code_changed', names(r1).includes('calc.js') && names(r1).includes('test.js') && !names(r1).some((p) => /OKKUTSU-REPORT/.test(p)), names(r1));
+        check('accept_run_tests_were_run_by_okkutsu_and_passed', !!r1.test && r1.test.command === 'node test.js' && r1.test.exit === 0, r1.test || null);
+        check('accept_run_grok_build_reviewed_and_gave_its_verdict', !!t2 && t2.status === 'done' && r2.verdict === 'approve' && !!r2.said && !r2.decided && every(t2).every((x) => ['approve', 'changes'].includes(x.verdict)), every(t2).map((x) => [x.verdict, !!x.said, !!x.decided]));
+        check('accept_run_review_changed_no_file', every(t2).every((x) => !(x.outside || []).length), every(t2).map((x) => x.outside || []));
+        check('accept_run_host_counted_every_start', !!r && (host.starts || {}).T1 === t1.attempts && (host.starts || {}).T2 === t2.attempts && t1.attempts <= 2 && t2.attempts <= 2 && sent === t1.attempts + t2.attempts, [host.starts, sent]);
+        const kept = ((await native('continuity.get', { cwd: repo })).context.handoffs || []).filter((x) => /^Task T[12]$/.test(x.from));
+        check('accept_run_every_brief_is_kept_as_it_was_sent', kept.length === sent && kept.every((x) => ['started', 'delivered', 'unseen', 'unconfirmed'].includes(x.outcome)), kept.map((x) => [x.from, x.to, x.outcome, x.text.length]));
+        const g = await sh(A, 'test "$(git rev-list --count HEAD)" = 1 && test -z "$(git status --porcelain)" && test -z "$(git stash list)" && ! grep -q power calc.js');
+        check('accept_run_repositorys_own_folder_untouched_by_the_run', g.code === 0, g.text.slice(-300));
+        going = ended;
+      });
+      if (!going) { did('Stopped: the run did not end with both tasks done. Nothing was brought in.'); out.accept_finished = true; await native('test.result', { key: 'interface', value: out }); await native('test.done'); return; }
+
+      // The work is looked at, then staged in the repository's own folder, and never committed.
+      await part('run_bring_in', async () => {
+        await openPanel();
+        const copy = () => document.querySelector('.agents-panel .otask.copy');
+        const copyActs = () => (copy() ? [...copy().querySelectorAll('.oacts button')].map((b) => b.textContent) : []);
+        await until(() => copyActs().includes('Review changes'), 10000);
+        clickText('.agents-panel .otask.copy .oacts button', 'Review changes');
+        await until(() => q('.gd[data-merge]'), 30000);
+        const shown = { merge: (q('.gd[data-merge]') || { dataset: {} }).dataset.merge, head: (q('h2') || {}).textContent, sub: flat((q('.sub') || {}).textContent), files: [...document.querySelectorAll('.agents-panel .chg bdi')].map((e) => e.textContent),
+          added: [...document.querySelectorAll('.agents-panel pre.diff .add')].map((e) => e.textContent).slice(0, 40), go: (q('.sw-foot .pill.primary') || {}).textContent, off: (q('.sw-foot .pill.primary') || {}).disabled };
+        out.accept_run_changes = shown;
+        check('accept_run_changes_are_shown_before_they_come_in', shown.merge === 'clean' && shown.files.includes('calc.js') && shown.files.includes('test.js') && shown.added.some((l) => /power/.test(l)) && shown.go === 'Stage in my folder (main)' && shown.off === false, shown);
+        await snap('accept-run-changes');
+        if (shown.merge !== 'clean' || shown.off !== false) return;
+        did('Brought the work in, with "Stage in my folder".');
+        q('.sw-foot .pill.primary').click();
+        check('accept_run_staging_says_nothing_was_committed', !!await until(() => /Staged in your folder\. Nothing was committed/.test((q('.sw-foot .why') || {}).textContent || ''), 30000), flat((q('.sw-foot') || {}).textContent));
+        const g = await sh(A, 'test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.js test.js " && test -z "$(git stash list)" && grep -q power calc.js && node test.js');
+        check('accept_run_work_is_staged_in_the_folder_with_no_commit_and_the_tests_pass', g.code === 0, g.text.slice(-400));
+        clickText('.agents-panel .sw-foot .small-btn', 'Back');
+        check('accept_run_working_copy_says_it_is_staged', !!await until(() => copy() && /staged in your folder/.test(copy().textContent), 8000), copy() && flat(copy().textContent));
+
+        // Cleaning up: the run's sessions, the folder, then the branch, whose work is in the folder now.
+        clickText('.agents-panel .sw-foot .small-btn', 'Clear run');
+        await until(() => q('.sw-foot .oask'), 3000);
+        answer('Clear');
+        await until(() => !live() && mine().length === 0, 15000);
+        for (let i = 0; i < 3 && !copyActs().includes('Delete its branch'); i++) {
+          clickText('.agents-panel .otask.copy .oacts button', 'Remove the folder');
+          await until(() => q('.otask.copy .oask'), 3000);
+          answer('Remove the folder');
+          if (await until(() => /ignored by git/.test((copy() && copy().textContent) || '') || copyActs().includes('Delete its branch') || /still open in this copy/.test((q('.gd.err') || {}).textContent || ''), 10000)
+            && /ignored by git/.test((copy() && copy().textContent) || '')) {
+            out.accept_run_ignored_in_the_copy = flat((q('.otask.copy .oask span') || {}).textContent);
+            did(`Chose "Remove anyway" at Okkutsu's own question about the working copy: ${out.accept_run_ignored_in_the_copy.slice(0, 200)}`);
+            answer('Remove anyway');
+          }
+          await until(() => copyActs().includes('Delete its branch'), 10000);
+        }
+        clickText('.agents-panel .otask.copy .oacts button', 'Delete its branch');
+        // A branch that holds more than was staged is asked about. That is the person's to
+        // answer after a look, so the run only writes the question down.
+        const gone = !!await until(() => (!copy() && !q('.oask')) || q('.otask.copy .oask'), 20000) && !copy();
+        if (!gone) out.accept_run_branch_kept = flat(((q('.otask.copy .oask') || q('.gd.err') || copy() || {}).textContent) || '').slice(0, 400);
+        else did('Cleared the run, removed its working copy and deleted its branch, each with its own button. The staged work stays in the folder.');
+        if (overlays.open) overlays.close();
+        command('session.focus', { id: A.id });
+        await sleep(300);
+        const end = await sh(A, 'test "$(git worktree list | wc -l | tr -d " ")" = 1 && test -z "$(git branch --list "okkutsu/*")" && test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.js test.js "');
+        check('accept_run_cleaned_up_and_the_staged_work_stays', gone && (await get()).areas.length === 0 && end.code === 0, [gone, end.text.slice(-300)]);
+        await snap('accept-run-end');
+      });
+
+      out.window = { w: innerWidth, h: innerHeight, dpr: devicePixelRatio };
+      out.accept_finished = true;
+      await native('test.result', { key: 'interface', value: out });
+      await native('test.done');
+      return;
+    }
 
     // 12: something playing in the Stage beside the work, muted.
     await part('stage', async () => {
@@ -349,7 +616,7 @@ export async function run(ctx) {
         out.accept_grok_notice = { raised, live: document.getElementById('live').textContent, quiet: (await until(() => S.stage.state.quiet, 4000)) || '', pausedFor: S.stage.state.pausedFor || '' };
         await snap('accept-needs-you');
       });
-      out.accept_grok_turn = { went: t.went, asked: t.asked, why: t.why || '' };
+      out.accept_grok_turn = { went: t.went, asked: t.asked, declined: t.declined, why: t.why || '' };
       check('accept_grok_finished_the_task', t.went === true, [t, flat(said(U)).slice(-300)]);
       // Media that was quieted for the agent plays again when the person says so.
       if (S.stage.state.quiet) { native('stage.cmd', { cmd: 'play' }); await until(() => !S.stage.state.quiet && S.stage.state.playing, 6000); }
@@ -1130,6 +1397,7 @@ export async function run(ctx) {
     await sleep(900);
     check('unified_permission_waits_for_the_person', !!U.view.col.querySelector('.item.permission .ask') && phase(U) === 'working');
     check('unified_permission_offers_the_agents_own_answers', [...U.view.col.querySelectorAll('.item.permission .ask-row .pill')].map((b) => b.textContent).join() === 'Allow,Always allow edits,Reject');
+    check('unified_permission_answers_say_which_kind_they_are', [...U.view.col.querySelectorAll('.item.permission .ask-row .pill')].map((b) => b.dataset.kind).join() === 'allow_once,allow_always,reject_once');
     await snap('unified-permission');
     clickText('.item.permission .ask-row .pill', 'Allow');
     check('unified_edit_reported', await until(() => said(U).includes('Edited okk-unified.txt') && phase(U) === 'ready', 8000), said(U).slice(-200));

@@ -269,7 +269,8 @@ v0.2 brings them to 71 Node tests and 206 XCTest cases; v0.2.1 to 76 and 207 (th
 new behaviour as a formula of time: a dash keeps its place in the approved still picture,
 gives way to a pointer by no more than it should, is held by an agent, rides a ripple, and is
 the same at any frame rate; and that a process's processor time is counted in milliseconds);
-v0.3 to 108 and 231 (the rules of a run, and git with the real git: A-8). Added on the interface side: what the
+v0.3 to 108 and 231 (the rules of a run, and git with the real git: A-8), and the rule for what the
+acceptance runs may answer brought the interface tests to 112 (D-044). Added on the interface side: what the
 Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
 becomes markup), the project-context model, picture previews. Added on the host side:
 
@@ -311,9 +312,9 @@ what it sends, pictures by paste, drop and file panel (with the picture helper's
 run on real pictures), and the Stage's platforms, notes and profiles. 235 with v0.2.1, which
 adds the orbit answering a pointer and an agent, Low Power Mode, what arrives and leaves and
 that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
-bar's controls measured where they come to stand, and all of it cut under reduced motion. 311
+bar's controls measured where they come to stand, and all of it cut under reduced motion. 312
 with v0.3, which adds the Agents panel from an empty allow list to three agents side by side
-(A-8). It runs in CI on Linux.
+(A-8), and that each answer of a permission request says which kind it is. It runs in CI on Linux.
 Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
 the same page for looking at by hand.
 
@@ -350,6 +351,9 @@ project, and then drives the real app as a person would (D-044 says exactly what
    level). The handoff sheet must show the repository as git has it and what Grok Build was
    asked; it is approved; Claude Code is started with it as its first message and continues
    the task in its own interface. Both agents' work must be in the files and the tests pass.
+   A request in Grok Build's conversation is allowed once when it is about the repository's
+   files, and refused once, with the agent's own answer, when it is for a command or for
+   anything else (D-044, `requestAnswer`, with tests of its own).
    At Claude Code's own questions (trusting the folder, editing the two files) the run reads
    the answers off the screen, moves the agent's pointer to the plain "yes" with the arrow
    keys, and presses Return only once the pointer is seen there
@@ -371,6 +375,55 @@ it had found, marked "interrupted", and counts as failed. Keep the window in sig
 other app in full screen. The window stays above other windows and, where macOS allows it,
 follows to the desktop in front, but a window that cannot be seen is not drawn and its video
 is paused, and two checks need both.
+
+### A-9 The acceptance run of v0.3, with the real agents
+
+```bash
+cd app && scripts/acceptance.sh run
+```
+
+The gate for v0.3 (RELEASE-READINESS.md), on the same Mac and with the same two agents as
+A-7, in the same kind of throwaway repository. Written and tried against the stand-in host;
+**not yet run on a Mac**. It drives the real app as a person would (D-044 says what it may
+press), in four parts:
+
+1. **The run is written.** Both agents must be signed in on the owner's own plans, as in A-7,
+   or nothing is sent. In the Agents panel the run allows Claude Code and Grok Build, then
+   writes two tasks with the panel's own controls: T1, Claude Code builds `power(a, b)` with a
+   test, in a working copy of its own, with the tests after it (`node test.js`); T2, Grok
+   Build reviews T1 in a conversation (Unified Mode). The host must hold the run as written
+   and must have started nothing. If it is not as meant, the run stops there.
+2. **Start.** The first brief is shown before anything is sent. It must name the task, the
+   working copy and its branch, who gets it and how it is billed, and the file the agent
+   reports in. The working copy must exist, and the repository's own folder must be as it was.
+3. **The work.** Each brief is read and sent from its sheet. Claude Code works in its own
+   interface, in the working copy; the run answers its question about trusting that folder
+   and those about writing the two files or its report, and nothing else. Okkutsu must read
+   from git what changed, run the tests itself in a tab of their own, and only then offer
+   T2's brief. Grok Build's requests are answered by the rule in D-044. The run must end with
+   both tasks done: T1 reported "finished" in its own file and changed `calc.js` and
+   `test.js` by git's word, the tests ended with 0, T2 gave a verdict of its own and changed
+   no file, the host counted every start, every brief is kept as it was sent, and the
+   repository's own folder is still untouched: one commit, nothing changed, nothing stashed.
+   A review that asks for changes sends T1 back once (two attempts each); that is the product
+   working, and the run follows it.
+4. **Bringing it in.** The changes are shown first and must fit; "Stage in my folder" stages
+   them and must say that nothing was committed; the folder then holds `power`, the tests
+   pass there, and there is still one commit. The run is cleared, the working copy's folder
+   is removed and its branch deleted, and the staged work stays.
+
+It stops, and says where, as soon as a part does not hold: nothing is brought in from a run
+that did not end with both tasks done. Results: `app/results/accept-run/results.json`, with
+pictures, every brief as it was sent (`accept_run_briefs`), both agents' reports in their own
+words (`accept_run_reports`) and everything the run pressed (`accept_log`). It takes a few
+minutes (15 at most) and uses a little of both plans. The same care as for A-7: leave the Mac
+alone, keep the window in sight, no other app in full screen.
+
+Tried here without a Mac: the whole flow against the stand-in host in Chromium, with a
+stand-in conversation that asks to run a command (refused), to change a file outside the
+working copy (refused) and to write its report (allowed). 24 of its 26 checks hold there; the
+two that do not compare words only the real host writes. That is a check of the run's own
+script, not of the app, and not macOS verification.
 
 ### A-8 Orchestration (v0.3)
 

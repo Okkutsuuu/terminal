@@ -805,10 +805,41 @@ supported way to do that; it would mean taking the browser's cookies).
   (never "all edits", "always", "for this session" or "do not ask again"). If it cannot get
   there, it presses nothing. The reading is in `app/web/js/selftest-answers.js` and has unit
   tests, because it presses real keys in a real agent.
+- **What it allows in a conversation, and that it may say no (amended 14 Dec 2026, with the
+  run for v0.3).** The rule above said "nothing that is not about an edit", but the code went
+  by the files a request named and not by its kind, so a request to run `node test.js` would
+  have been allowed for naming a file of the repository. The rule is now one function with
+  tests of its own (`requestAnswer` in `app/web/js/selftest-answers.js`): a request for a
+  command, a web page, deleting or moving is never allowed, whatever it names; any other is
+  allowed only when every file it names is inside the folder the agent works in (a path that
+  climbs out with `..`, or starts at `~`, is outside), or, where the agent names no file by
+  its path, when its words name one of the run's own files. What is not allowed is no longer
+  only left unanswered: the run presses the agent's own "reject once", as a person who had
+  said "run no command" would, so the agent can go on without it. After five of those in one
+  conversation, or where the agent offers no such answer, the request is left unanswered and
+  the turn is stopped as before. Saying no lets an agent do nothing it could not do already,
+  and each one is written in `accept_log` like every other answer. To tell the answers apart,
+  each button of a request now carries the protocol's own word for its kind (`data-kind`);
+  nothing reads it but the run.
+- **The run for v0.3 (`scripts/acceptance.sh run`, TESTING.md A-9).** The same rules, for a
+  run of two tasks. It also plays the person where a run asks for one: it switches on, in the
+  Agents panel, that runs may start Claude Code and Grok Build (kept in memory, for that
+  launch only), writes the two tasks, reads and sends each brief from its sheet without
+  choosing "do not ask again", stages the work, and cleans up after itself, where it chooses
+  "Remove anyway" at Okkutsu's own question about files git ignores in the working copy. An
+  agent's question is answered only about that task's own working copy: Claude Code's
+  question about trusting it, its questions about writing the two files or its own report,
+  and a request in Grok Build's conversation by the rule above. A question of Claude Code's
+  that is not one of those is left on its screen; after a minute the run stops there and
+  says so. If Okkutsu asks before deleting the branch (it holds more than was staged), the
+  run answers nothing and writes the question down. The working copies of this run are made
+  beside its throwaway repository and not under the app's results folder, because a real
+  agent reads the instruction files of the folders above the one it works in, and those
+  would be Okkutsu's own.
 - **What does not change.** The app itself still answers no agent's question, starts no agent
   with a permission mode of Okkutsu's choosing, and writes no agent's configuration. The run
   uses the same buttons and keys a person has, and the code for it is only reached with
-  `--selftest --test-acceptance`.
+  `--selftest --test-acceptance` or `--selftest --test-acceptance-run`.
 - **Money.** The run sends nothing if either agent is signed out, or would be billed as API
   usage (a billing variable in the environment, or a sign-in by key).
 - **Failures on purpose, with the real program.** The agent's own process is ended as it

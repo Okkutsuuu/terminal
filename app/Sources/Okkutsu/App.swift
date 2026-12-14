@@ -22,6 +22,9 @@ struct LaunchOptions {
     /// Self-test only: the acceptance run of v0.2 with the real agents signed in on this Mac,
     /// in this throwaway git repository (scripts/acceptance.sh makes it).
     var testAcceptance: URL?
+    /// Self-test only: the acceptance run of v0.3 instead, a run of two tasks with the same
+    /// real agents, in the same kind of repository (scripts/acceptance.sh run).
+    var testAcceptanceRun = false
     var size: NSSize?
 
     init(_ args: [String]) {
@@ -38,6 +41,7 @@ struct LaunchOptions {
             case "--test-fake-agent": i += 1; if i < args.count { testFakeAgent = args[i] }
             case "--test-node": i += 1; if i < args.count { testNode = args[i] }
             case "--test-acceptance": i += 1; if i < args.count { testAcceptance = URL(fileURLWithPath: args[i]) }
+            case "--test-acceptance-run": i += 1; if i < args.count { testAcceptance = URL(fileURLWithPath: args[i]); testAcceptanceRun = true }
             case "--size":
                 i += 1
                 if i < args.count {
@@ -123,8 +127,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         continuity = ContinuityHost(store: ContinuityStore(directory: test ? nil : Storage.continuity), settings: settings)
         continuity.exportFolder = test ? options.results : nil
         // A self-test keeps its runs in memory, and makes its working copies in a folder of its own.
-        let copies = test ? (options.results ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")).appendingPathComponent("worktrees", isDirectory: true)
-            : Storage.worktrees
+        // The acceptance run makes them beside its throwaway repository and not under this one:
+        // a real agent reads the instruction files of the folders above the one it works in.
+        let scratch = options.testAcceptance?.deletingLastPathComponent() ?? options.results
+            ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")
+        let copies = test ? scratch.appendingPathComponent("worktrees", isDirectory: true) : Storage.worktrees
         orchestration = OrchestrationHost(store: OrchestrationStore(directory: test ? nil : Storage.orchestration, copies: copies), continuity: continuity, base: copies)
         orchestration.push = { [weak self] event in self?.js("okk.orch(e)", ["e": event]) }
         orchestration.allowedAgents = { [weak self] in self?.settings["orchestration.allowed"] as? [String] ?? [] }

@@ -43,8 +43,10 @@ branch, each waiting for its last step on the development Mac ([ROADMAP.md](ROAD
    again there now that it is a layer of its own (it cost 16 % of a core).
 3. v0.3 Orchestration: built, reviewed twice, repaired (ORCHESTRATION.md, TESTING.md A-8).
    Left: a round on the development Mac (build, Swift tests, the self-test's two runs on a
-   real screen, the crash run, the candidate's disk image), then a run with the real agents
-   once the owner says so. When the three gates have passed the label becomes 0.3.0.
+   real screen, the crash run, the candidate's disk image), then the run with the real agents
+   (`scripts/acceptance.sh run`, TESTING.md A-9: written, tried against the stand-in host,
+   never yet run on a Mac) once the owner says so. When the three gates have passed the
+   label becomes 0.3.0.
 4. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 
 ## Notes for whoever continues

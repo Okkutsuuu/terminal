@@ -12,10 +12,23 @@
 #
 # Results go to results/accept/ (results.json and pictures). The repository is left where it
 # was made, so it can be looked at afterwards; its path is printed at the end.
+#
+#   scripts/acceptance.sh run
+#
+# is the acceptance run of v0.3 instead (TESTING.md A-9): a run of two tasks in the same kind
+# of repository. Claude Code builds in a working copy of its own, Okkutsu runs the tests, Grok
+# Build reviews, and the work is staged in the repository's folder. The same rules hold: real
+# messages, a little of your plans, answers only about the files of that working copy. Results
+# go to results/accept-run/. Working copies are made beside the repository, not in here.
 set -euo pipefail
 cd "${0:A:h}/.."
 
 OUT="$PWD/results/accept"
+FLAG=--test-acceptance
+if [[ "${1:-}" == run ]]; then
+  OUT="$PWD/results/accept-run"
+  FLAG=--test-acceptance-run
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
@@ -48,7 +61,7 @@ git -C "$REPO" init -q -b main
 git -C "$REPO" add -A
 git -C "$REPO" -c user.name='Okkutsu acceptance run' -c user.email='okkutsu-acceptance' -c commit.gpgsign=false commit -q -m 'A very small calculator'
 
-open -W -n build/Okkutsu.app --args --selftest --results "$OUT" --size 1440x900 --test-acceptance "$REPO"
+open -W -n build/Okkutsu.app --args --selftest --results "$OUT" --size 1440x900 "$FLAG" "$REPO"
 STATUS=0
 python3 scripts/selftest-summary.py "$OUT/results.json" || STATUS=$?
 echo "The repository of this run: $REPO"

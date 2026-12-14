@@ -424,6 +424,7 @@ try {
   await tick(page, 200);
   check('a permission request waits: nothing answers it', (await logged(page, 'unified.answer')).length === 0 && (await page.locator('.item.permission .ask').count()) === 1);
   check('the request offers the agent\'s own answers', (await page.locator('.item.permission .ask-row .pill').allTextContents()).join('|') === 'Allow|Reject');
+  check('each answer says which kind it is', (await page.locator('.item.permission .ask-row .pill').evaluateAll((els) => els.map((e) => e.dataset.kind))).join('|') === 'allow_once|reject_once');
   check('the tab says the agent needs you', /Grok Build needs you/.test(await page.locator('.bar .tab.notice').textContent().catch(() => '')));
   await shot(page, 'conversation-permission');
   await clickText(page, '.item.permission .ask-row .pill', 'Allow');

@@ -10,7 +10,7 @@ measured it says so.
 |---|---|
 | Source | Branch `claude/project-thread-zzyu4e`, pull request #3 (draft), stacked on #2 and #1. Nothing is merged; `main` is untouched |
 | The app and its disk image | `cd app && scripts/build.sh --dmg` writes `build/Okkutsu.app` and `build/Okkutsu-0.3.0-rc.1.dmg`. CI builds both on every push and keeps them with the run for 14 days |
-| How to build and test | AGENTS.md ("Build and verify the app"), TESTING.md A-1 to A-8, TOOLING.md |
+| How to build and test | AGENTS.md ("Build and verify the app"), TESTING.md A-1 to A-9, TOOLING.md |
 | Documents | The table in AGENTS.md. Start with CURRENT_STATE.md |
 | Decisions | DECISIONS.md, D-001 to D-052 |
 | Agents and providers: what works in which mode, and what was checked when | PROVIDERS.md |
@@ -84,8 +84,12 @@ was found and TESTING.md (A-8) where each is now checked.
 ### Not verified yet
 
 - **A run with real agents.** It uses the owner's plans with them, so it is run only when
-  the owner says so. Until then: do the agents write the report file a brief asks for, in the
-  form asked; how each treats a long first message; what a run of three tasks uses.
+  the owner says so. The run is written and waits: `scripts/acceptance.sh run` (TESTING.md
+  A-9), Claude Code building in a working copy of its own, Okkutsu running the tests, Grok
+  Build reviewing, the work staged and never committed. Its script has been tried against
+  the stand-in host only. Until it has run on the Mac, these are not known: do the agents
+  write the report file a brief asks for, in the form asked; how each treats a long first
+  message; what a run uses.
 - **Anything on the development Mac**: the build there, the Swift tests, the self-test's two
   runs on a real screen, and the panel's motion.
 - The cost limit with an agent that reports cost. The stand-in reports none; the rule is

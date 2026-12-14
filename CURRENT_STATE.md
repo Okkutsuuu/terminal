@@ -63,7 +63,7 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 | Two independent reviews at commit `50ddb21` (security; correctness): 18 and 28 findings, 2 critical and 10 high | All repaired in `348ee93` and `433c18d`, each with a test (TESTING.md A-8). Do not repeat the reviews unless that code changes materially |
 | CI on macOS | Green at commit `badc210`: builds with the disk image, 231 XCTest cases, self-test 298 of 298 (both runs of the orchestration step), crash run 17 of 17, 108 interface tests. The browser harness passes 311 checks |
 | Development Mac | **Not built or run there yet.** Next: one round (build, Swift tests, self-test, crash run) |
-| A run with the real agents | **Not done.** It uses the owner's plans, so it waits for the owner's word (RELEASE-READINESS.md) |
+| A run with the real agents | **Not done.** It is written: `scripts/acceptance.sh run` (TESTING.md A-9, D-044), tried against the stand-in host only. It uses the owner's plans, so it waits for the owner's word (RELEASE-READINESS.md) |
 
 ## How to resume
 
@@ -84,6 +84,6 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 ## Waiting on the owner
 
 Two things wait for a word from the owner, because they use the owner's plans with the real
-agents and need the Mac left alone: v0.2's acceptance run (about three minutes), and a first
-run of v0.3 with real agents. Everything else is listed in RELEASE-READINESS.md under "Needs
+agents and need the Mac left alone: v0.2's acceptance run (`scripts/acceptance.sh`, about three
+minutes), and the first run of v0.3 with real agents (`scripts/acceptance.sh run`, a few minutes). Everything else is listed in RELEASE-READINESS.md under "Needs
 the owner" and blocks nothing.

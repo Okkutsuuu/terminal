@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choicesOn, towardsYes } from '../js/selftest-answers.js';
+import { choicesOn, towardsYes, requestAnswer } from '../js/selftest-answers.js';
 
 test('a numbered question with yes first: Return at once', () => {
   const c = choicesOn(' Do you want to make this edit to calc.js?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No, and tell Claude what to do differently (esc)\n');
@@ -28,4 +28,37 @@ test('never an answer that allows more than was asked, and nothing without a poi
   assert.deepEqual(towardsYes(choicesOn('   Yes\n   No\n')), { press: null });
   assert.deepEqual(towardsYes(choicesOn(' > Yes\n > No\n')), { press: null });
   assert.deepEqual(towardsYes(choicesOn('Yesterday the tests passed.\nNothing to choose here.\n')), { press: null });
+});
+
+const repo = '/private/var/folders/ab/T/tmp.1/okk-acceptance';
+const ours = /calc\.js|test\.js/;
+const edit = 'Grok Build wants to change a file';
+
+test('a request about a file inside the folder is allowed, by its path or from the folder', () => {
+  assert.equal(requestAnswer({ about: edit, paths: ['calc.js'], text: 'Edit calc.js', folder: repo, named: ours }), 'allow');
+  assert.equal(requestAnswer({ about: edit, paths: [`${repo}/test.js`], text: 'Edit', folder: repo, named: ours }), 'allow');
+  // The same folder, named with and without the link macOS keeps its temporary folders behind.
+  assert.equal(requestAnswer({ about: edit, paths: ['/var/folders/ab/T/tmp.1/okk-acceptance/sub/calc.js'], text: '', folder: `${repo}/`, named: ours }), 'allow');
+  assert.equal(requestAnswer({ about: 'Grok Build asks for your permission', paths: ['calc.js', 'test.js'], text: '', folder: repo, named: ours }), 'allow');
+});
+
+test('a file outside the folder is declined, however its path is written', () => {
+  for (const p of ['/etc/passwd', `${repo}/../other/calc.js`, '../calc.js', 'a/../../calc.js', '~/calc.js', `${repo}-other/calc.js`, repo, '']) {
+    assert.equal(requestAnswer({ about: edit, paths: [p], text: 'Edit calc.js', folder: repo, named: ours }), 'decline', p);
+  }
+  assert.equal(requestAnswer({ about: edit, paths: ['calc.js', '/etc/hosts'], text: 'Edit calc.js', folder: repo, named: ours }), 'decline');
+  assert.equal(requestAnswer({ about: edit, paths: ['/calc.js'], text: 'Edit calc.js', folder: '', named: ours }), 'decline');
+});
+
+test('a command, a web page, deleting and moving are never allowed, whatever they name', () => {
+  for (const kind of ['wants to run a command', 'wants to open a web page', 'wants to delete a file', 'wants to move a file']) {
+    assert.equal(requestAnswer({ about: `Grok Build ${kind}`, paths: ['calc.js'], text: 'node test.js', folder: repo, named: ours }), 'decline', kind);
+    assert.equal(requestAnswer({ about: `Grok Build ${kind}`, paths: [], text: 'node test.js', folder: repo, named: ours }), 'decline', kind);
+  }
+});
+
+test('a request that names no file by its path is allowed only when its words name one of the run\'s files', () => {
+  assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit calc.js', folder: repo, named: ours }), 'allow');
+  assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit notes.txt', folder: repo, named: ours }), 'decline');
+  assert.equal(requestAnswer({ about: edit, paths: [], text: 'Edit calc.js', folder: repo }), 'decline');
 });

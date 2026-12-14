@@ -8,6 +8,8 @@ import { thumb } from './pictures.js';
 
 const TOOL_ICON = { read: 'file', search: 'search', edit: 'edit', delete: 'edit', move: 'edit', execute: 'prompt', fetch: 'globe', think: 'focus' };
 const STATUS = { pending: 'Waiting', in_progress: 'Running', completed: 'Done', failed: 'Did not finish' };
+/// The kinds of answer the protocol knows. A button says which it is, for the self-test to read.
+const KINDS = ['allow_once', 'allow_always', 'reject_once', 'reject_always'];
 const ASK = { edit: 'wants to change a file', delete: 'wants to delete a file', move: 'wants to move a file', execute: 'wants to run a command',
   fetch: 'wants to open a web page', read: 'wants to read files', search: 'wants to search files' };
 
@@ -237,7 +239,7 @@ export class UnifiedView {
     const row = h('div.ask-row', {});
     // The agent's own answers, in its order and its words. None is chosen for the person.
     for (const o of d.options || []) {
-      row.append(h(`button.pill${o.kind === 'allow_once' ? '.primary' : ''}`, { onclick: () => this.native('unified.answer', { id: this.id, item: d.id, option: o.id }) }, o.name));
+      row.append(h(`button.pill${o.kind === 'allow_once' ? '.primary' : ''}`, { 'data-kind': KINDS.includes(o.kind) ? o.kind : null, onclick: () => this.native('unified.answer', { id: this.id, item: d.id, option: o.id }) }, o.name));
     }
     box.append(row);
     el.append(box);

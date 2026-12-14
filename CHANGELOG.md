@@ -66,7 +66,14 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
   is the panel. `OrchestrationHost.swift` is the host's part; `GitWork.swift` is the only
   code that asks git to change anything.
 - The self-test runs two whole runs with the stand-in agent and the real git on every push.
-- Decisions D-047 to D-051; D-033 amended for Git LFS.
+- `scripts/acceptance.sh run` is the gate with the real agents (TESTING.md A-9): Claude Code
+  builds in a working copy, Okkutsu runs the tests, Grok Build reviews, the work is staged.
+  Written and tried against the stand-in host; it runs on a Mac when the owner says so.
+- What the acceptance runs may answer is now one tested rule: a request for a command, a web
+  page, deleting or moving is refused with the agent's own answer, and a request about files
+  is allowed once only when the files are inside the agent's folder (D-044, amended). Before,
+  a command that named one of the repository's files would have been allowed.
+- Decisions D-047 to D-052; D-033 and D-044 amended.
 
 ## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
 
