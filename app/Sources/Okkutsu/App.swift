@@ -60,6 +60,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private(set) var catalog = AgentCatalog(specs: [])
     let unified = UnifiedHost()
     private(set) var continuity: ContinuityHost!
+    /// Runs of several agents on one project (ORCHESTRATION.md).
+    private(set) var orchestration: OrchestrationHost!
     private var agentStatus: [String: AgentStatus] = [:]
     private var unifiedPending: [[String: Any]] = []
     private var unifiedFlushScheduled = false
@@ -120,6 +122,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // A self-test keeps project context in memory only, never in the person's own files.
         continuity = ContinuityHost(store: ContinuityStore(directory: test ? nil : Storage.continuity), settings: settings)
         continuity.exportFolder = test ? options.results : nil
+        // A self-test keeps its runs in memory, and makes its working copies in a folder of its own.
+        let copies = test ? (options.results ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")).appendingPathComponent("worktrees", isDirectory: true)
+            : Storage.worktrees
+        orchestration = OrchestrationHost(store: OrchestrationStore(directory: test ? nil : Storage.orchestration), continuity: continuity, base: copies)
+        orchestration.push = { [weak self] event in self?.js("okk.orch(e)", ["e": event]) }
+        orchestration.sessionAlive = { [weak self] id in
+            guard let self else { return false }
+            return self.sessions.entries[id] != nil || self.unified.entries[id] != nil
+        }
+        // A run's tests: the person's own line, in a terminal of its own that ends with it.
+        orchestration.runCommand = { [weak self] command, folder, cols, rows in
+            guard let self, let r = try? self.sessions.spawn(cwd: folder, cols: cols, rows: rows, agent: nil, command: command, stay: false) else { return nil }
+            return (r.id, r.shell)
+        }
         images = ImageHost(script: config.webRoot.appendingPathComponent("js/imagework.js"),
                            base: FileManager.default.temporaryDirectory.appendingPathComponent("okkutsu-images", isDirectory: true))
         images.taker = { [weak self] id in self?.pictureTaker(id) }
@@ -274,7 +290,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             if let testNode, catalog.spec("fake") != nil, FileManager.default.isExecutableFile(atPath: testNode) { detected["fake"] = testNode }
             let found = detected
             DispatchQueue.main.async {
-                if !path.isEmpty { self.continuity.searchPath = path }
+                if !path.isEmpty { self.continuity.searchPath = path; self.orchestration.searchPath = path }
                 self.agents = found
                 self.agentsDetected = true
                 self.sessions.agentPaths = found
@@ -346,6 +362,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             self.continuity.sessionEnded(id)
             self.images.sessionEnded(id)
             self.js("okk.exit(id, code)", ["id": id, "code": Int(code)])
+            self.orchestration.sessionEnded(id, code: code)
         }
         sessions.onPresence = { [weak self] id, before, after in
             guard let self else { return }
@@ -575,12 +592,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 // A handoff is named by its token: the text is the one the person approved, as
                 // this process kept it, for the agent it was prepared for. The answer comes
                 // when the agent has taken the message or refused it, not when it was written.
-                guard let agent = unified.entries[id]?.agent, let text = continuity.take(token, agent: agent) else {
+                // A run's brief goes the same way, and only to a conversation that was opened
+                // in its task's folder, while the run's limits allow another start.
+                guard let entry = unified.entries[id], orchestration.folder(of: token).map({ $0 == entry.launch.directory }) != false,
+                      orchestration.refusal(token) == nil, let text = continuity.take(token, agent: entry.agent) else {
                     reply(["ok": false, "sent": false], nil); return
                 }
                 let sent = unified.prompt(id, text: text, images: []) { taken, signIn in reply(["ok": taken, "sent": true, "signIn": signIn], nil) }
                 // A handoff is not something the person "asked": it is not kept as that.
-                if sent { continuity.handoffComes(id, text) } else { reply(["ok": false, "sent": false], nil) }
+                if sent {
+                    continuity.handoffComes(id, text)
+                    orchestration.started(token, session: id)
+                } else { reply(["ok": false, "sent": false], nil) }
                 return
             }
             let text = String((b["text"] as? String ?? "").prefix(1 << 20))
@@ -632,6 +655,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 continuity.sessionEnded(id)
                 images.sessionEnded(id)
                 js("okk.exit(id, code)", ["id": id, "code": 0])
+                orchestration.sessionEnded(id, code: 0)
             } else {
                 sessions.close(id)
             }
@@ -721,6 +745,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         default:
             if type.hasPrefix("stage.profile") { stageProfileMessage(type, b, reply) }
             else if type.hasPrefix("continuity.") || type.hasPrefix("handoff.") { continuity.message(type, b, reply) }
+            else if type.hasPrefix("orch.") { orchestration.message(type, b, reply) }
             else if type.hasPrefix("images.") { images.message(type, b, reply) }
             else if type.hasPrefix("test."), let selfTest { selfTest.message(type, b, reply) } else { reply(nil, "unknown") }
         }
@@ -747,6 +772,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private func spawn(_ b: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
         let agent = b["agent"] as? String
         var choice = AgentChoice(model: Self.choiceWord(b["model"]), effort: Self.choiceWord(b["effort"]))
+        var cwd = b["cwd"] as? String
+        var brief: String?
         if let agent, let spec = catalog.spec(agent) {
             if let sid = b["resumeSession"] as? String, AgentCatalog.validSessionID(sid), spec.native.resumeSession != nil {
                 choice.resume = .session(sid)
@@ -759,13 +786,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             // A first message is only ever a handoff the person approved, named by its token:
             // the interface cannot have an agent started with a text of its own.
             if let token = b["handoff"] as? String {
+                // A run's brief is such a handoff. The run's limits may refuse it, and its agent
+                // starts in its task's folder, whatever folder the interface names.
+                if let no = orchestration.refusal(token) { reply(nil, no); return }
+                if let folder = orchestration.folder(of: token) { cwd = folder; brief = token }
                 guard let text = continuity.take(token, agent: agent) else { reply(nil, "This handoff is no longer open."); return }
                 choice.prompt = text
             }
         }
         do {
-            let r = try sessions.spawn(cwd: b["cwd"] as? String, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,
+            let r = try sessions.spawn(cwd: cwd, cols: b["cols"] as? Int ?? 80, rows: b["rows"] as? Int ?? 24,
                                        agent: agent, choice: choice)
+            if let brief { orchestration.started(brief, session: r.id) }
             if let cwd = b["cwd"] as? String, b["project"] as? Bool == true { appState.opened(cwd) }
             var out: [String: Any] = ["id": r.id, "shell": r.shell, "dropped": r.dropped]
             let e = sessions.entries[r.id]

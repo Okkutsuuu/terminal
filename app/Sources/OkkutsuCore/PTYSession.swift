@@ -382,10 +382,12 @@ public enum ShellEnvironment {
 
     /// argv for a login shell, and for a login shell that runs one command and then stays open
     /// as an ordinary shell in the same folder. `clearing` names an environment variable the
-    /// shell that stays open must not carry on (a first message, D-037).
-    public static func argv(shell: String, command: String?, clearing: String? = nil) -> [String] {
+    /// shell that stays open must not carry on (a first message, D-037). Without `stay` the
+    /// shell ends with the command, and with the command's exit status (a run's tests).
+    public static func argv(shell: String, command: String?, clearing: String? = nil, stay: Bool = true) -> [String] {
         let name = (shell as NSString).lastPathComponent
         guard let command else { return ["-" + name] }
+        guard stay else { return ["-" + name, "-i", "-c", command] }
         let stay = (clearing.map { "exec /usr/bin/env -u \($0) " } ?? "exec ") + quote(shell, for: shell) + " -l"
         return ["-" + name, "-i", "-c", "\(command); \(stay)"]
     }

@@ -46,4 +46,9 @@ enum Storage {
     static var state: URL { directory.appendingPathComponent("state.json") }
     /// One small file per project (CONTINUITY.md).
     static var continuity: URL { directory.appendingPathComponent("continuity", isDirectory: true) }
+    /// One small file per project that has a run (ORCHESTRATION.md).
+    static var orchestration: URL { directory.appendingPathComponent("orchestration", isDirectory: true) }
+    /// Working copies made for a run's tasks. Outside the app's own folder, on a path without
+    /// spaces: build scripts break on them.
+    static var worktrees: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".okkutsu/worktrees", isDirectory: true) }
 }

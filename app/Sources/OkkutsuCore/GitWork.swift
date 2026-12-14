@@ -140,11 +140,22 @@ public enum GitWork {
         public var deleted: Int?
     }
 
-    /// The files that differ between the commit `base` and what a working copy's branch holds.
-    /// Nil when git gave no answer.
-    public static func changes(git: String, area: String, base: String, path: String) -> [FileChange]? {
-        guard isOID(base), let off = Git.filtersOff(git: git, root: area, path: path),
-              let data = Git.run(git, in: area, Git.guards + ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, "HEAD", "--"], path: path, extra: off, timeout: 30) else { return nil }
+    /// "HEAD", or a commit by its own name: the only things a comparison is made up to.
+    static func isEnd(_ s: String) -> Bool { s == "HEAD" || isOID(s) }
+
+    /// The commit one of Okkutsu's own branches is on. Nil when the branch is gone, or git gave no answer.
+    public static func tip(git: String, repo: String, branch: String, path: String) -> String? {
+        guard OrchRun.ownBranch(branch),
+              let o = call(git, in: repo, ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)^{commit}"], path: path, timeout: 8), o.status == 0 else { return nil }
+        let line = o.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isOID(line) ? line : nil
+    }
+
+    /// The files that differ between the commit `base` and `to`: what `folder` is on ("HEAD"),
+    /// or another commit. Nil when git gave no answer.
+    public static func changes(git: String, area folder: String, base: String, to: String = "HEAD", path: String) -> [FileChange]? {
+        guard isOID(base), isEnd(to), let off = Git.filtersOff(git: git, root: folder, path: path),
+              let data = Git.run(git, in: folder, Git.guards + ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, to, "--"], path: path, extra: off, timeout: 30) else { return nil }
         var out = [FileChange]()
         for record in data.split(separator: 0, omittingEmptySubsequences: true) {
             let parts = String(decoding: record, as: UTF8.self).split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
@@ -154,16 +165,16 @@ public enum GitWork {
         return out
     }
 
-    /// How many commits a working copy's branch holds since `base`. Nil when git gave no answer.
-    public static func commits(git: String, area: String, base: String, path: String) -> Int? {
-        guard isOID(base), let data = Git.run(git, in: area, Git.guards + ["rev-list", "--count", "\(base)..HEAD"], path: path, timeout: 15) else { return nil }
+    /// How many commits lie between `base` and `to`. Nil when git gave no answer.
+    public static func commits(git: String, area folder: String, base: String, to: String = "HEAD", path: String) -> Int? {
+        guard isOID(base), isEnd(to), let data = Git.run(git, in: folder, Git.guards + ["rev-list", "--count", "\(base)..\(to)"], path: path, timeout: 15) else { return nil }
         return Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// The changes themselves, as text. Nil when git gave no answer or they are larger than `limit`.
-    public static func diff(git: String, area: String, base: String, path: String, limit: Int = 400_000) -> String? {
-        guard isOID(base), let off = Git.filtersOff(git: git, root: area, path: path),
-              let data = Git.run(git, in: area, Git.guards + ["diff", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", base, "HEAD", "--"], path: path, extra: off, limit: limit, timeout: 30) else { return nil }
+    public static func diff(git: String, area folder: String, base: String, to: String = "HEAD", path: String, limit: Int = 400_000) -> String? {
+        guard isOID(base), isEnd(to), let off = Git.filtersOff(git: git, root: folder, path: path),
+              let data = Git.run(git, in: folder, Git.guards + ["diff", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", base, to, "--"], path: path, extra: off, limit: limit, timeout: 30) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -210,7 +221,8 @@ public enum GitWork {
         return names
     }
 
-    static func programsFailure(_ names: [String], _ branch: String) -> Failure {
+    /// What the person is told when a repository names a merge program of its own.
+    public static func programsFailure(_ names: [String], _ branch: String) -> Failure {
         let list = names.prefix(3).map { GitState.display($0) }.joined(separator: ", ")
         return Failure("This repository names a merge program of its own (\(list)). Okkutsu Terminal does not run programs a repository names, "
             + "so it does not bring these changes in. You can do it yourself in the project's folder: git merge --squash \(branch)")
@@ -247,7 +259,8 @@ public enum GitWork {
         return .success(())
     }
 
-    static func same(_ a: String, _ b: String) -> Bool {
+    /// Whether two paths name one place, with links followed.
+    public static func same(_ a: String, _ b: String) -> Bool {
         URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
     }
 
@@ -276,6 +289,12 @@ public enum GitWork {
         let out = call(git, in: repo, ["worktree", "remove", folder], path: path, timeout: 300)
         if let f = failed(out, "Git could not remove the working copy.") { return .failure(f) }
         return .success(())
+    }
+
+    /// Forgets working copies whose folders are no longer on the disk (`git worktree prune`).
+    /// Nothing of anyone's work is touched: only git's own notes about folders that are gone.
+    public static func prune(git: String, repo: String, path: String) {
+        _ = call(git, in: repo, ["worktree", "prune"], path: path, timeout: 30)
     }
 
     /// How many commits `branch` holds that the project's folder is not on. Nil when git gave no answer.

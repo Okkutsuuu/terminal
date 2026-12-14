@@ -156,7 +156,7 @@ public enum Redactor {
 
     /// The home folder written as `~`, wherever it is not the start of a longer name. In any
     /// case of letters: the disk does not tell them apart.
-    static func tilde(_ text: String, home: String) -> String {
+    public static func tilde(_ text: String, home: String) -> String {
         guard home.count > 1 else { return text }
         let pattern = #"(?<![A-Za-z0-9._-])"# + NSRegularExpression.escapedPattern(for: home) + #"(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])"#
         guard let r = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }

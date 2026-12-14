@@ -5,7 +5,8 @@
 
 export const LIMITS = { agents: { min: 1, max: 4, def: 2 }, attempts: { min: 1, max: 5, def: 2 } };
 export const ROLES = ['plan', 'build', 'test', 'review', 'repair', 'verify', 'other'];
-export const REPORT_FILE = 'OKKUTSU-REPORT.md';
+/// The file a task's agent writes when it stops (the host names it the same way).
+export const reportFile = (id) => `OKKUTSU-REPORT-${id}.md`;
 export const MAX_TASKS = 12;
 
 /// A task that holds an agent, or is about to.

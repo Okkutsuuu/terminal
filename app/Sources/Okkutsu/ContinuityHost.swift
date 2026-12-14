@@ -355,22 +355,39 @@ final class ContinuityHost {
             self.queue.async {
                 let draft = HandoffDraft.build(context: stored, git: r.state, answered: r.answered, folder: folder, source: source,
                                                instructionFiles: r.files, home: home)
-                DispatchQueue.main.async {
-                    let token = UUID().uuidString
-                    var original = [String: String]()
-                    for s in draft.sections { original[s.id] = s.text }
-                    self.prepared[token] = Prepared(root: r.root, folder: folder, from: from, to: to, before: r.print, compared: r.state != nil,
-                                                    draft: draft, original: original)
-                    self.order.append(token)
-                    while self.order.count > 4 { self.prepared[self.order.removeFirst()] = nil }
-                    reply(["token": token, "intro": draft.intro, "closing": draft.closing, "removed": draft.removed, "folder": folder,
-                           "sections": draft.sections.map { ["id": $0.id, "title": $0.title, "kind": $0.kind, "text": $0.text, "on": $0.on] },
-                           "git": self.gitJSON(r.state), "noAnswer": !r.answered, "state": from.flatMap { self.sessionState?($0) } ?? "none",
-                           "kept": kept, "limit": ProjectContext.maxHandoffText, "partLimit": ProjectContext.maxHandoffText], nil)
-                }
+                DispatchQueue.main.async { reply(self.keep(draft, r, root: r.root, folder: folder, from: from, to: to, kept: kept).shown, nil) }
             }
         }
     }
+
+    /// Keeps a draft under a new token, and says what the person is shown of it.
+    private func keep(_ draft: HandoffDraft, _ r: Reading, root: String, folder: String, from: Int?, to: String, kept: Bool) -> (token: String, shown: [String: Any]) {
+        let token = UUID().uuidString
+        var original = [String: String]()
+        for s in draft.sections { original[s.id] = s.text }
+        prepared[token] = Prepared(root: root, folder: folder, from: from, to: to, before: r.print, compared: r.state != nil, draft: draft, original: original)
+        order.append(token)
+        // One sheet is open at a time; a run may be putting a few briefs together beside it.
+        while order.count > 8 { prepared[order.removeFirst()] = nil }
+        return (token, ["token": token, "intro": draft.intro, "closing": draft.closing, "removed": draft.removed, "folder": folder,
+                        "sections": draft.sections.map { ["id": $0.id, "title": $0.title, "kind": $0.kind, "text": $0.text, "on": $0.on] },
+                        "git": gitJSON(r.state), "noAnswer": !r.answered, "state": from.flatMap { sessionState?($0) } ?? "none",
+                        "kept": kept, "limit": ProjectContext.maxHandoffText, "partLimit": ProjectContext.maxHandoffText])
+    }
+
+    /// A brief for a task of a run (ORCHESTRATION.md) is kept like a handoff: the person reads
+    /// it and may change it, and what they approve is handed to its agent by its token and in
+    /// no other way. `root` is the project it is recorded under; `folder` is where the agent starts.
+    func keep(brief draft: HandoffDraft, root: String, folder: String, to: String, _ then: @escaping (_ token: String, _ shown: [String: Any]) -> Void) {
+        read(folder) { [weak self] r in
+            guard let self else { return }
+            let k = self.keep(draft, r, root: root, folder: folder, from: nil, to: to, kept: true)
+            then(k.token, k.shown)
+        }
+    }
+
+    /// Where the agent that a kept text is for will start. Nil when the text is no longer kept.
+    func folder(of token: String) -> String? { prepared[token]?.folder }
 
     /// Puts together the text as the person left it, and looks at the folder again: files that
     /// changed while they were reading mean something is still writing there. The text is kept

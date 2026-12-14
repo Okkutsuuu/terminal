@@ -25,7 +25,7 @@ final class OrchestrationTests: XCTestCase {
           {"id":"T1","title":"Plan it","role":"plan","needs":[],"agent":"claude","mode":"native","writes":false,"area":"project","status":"done","attempts":1,
            "result":{"said":"STATUS: finished\\nI looked. password = hunter2hunter2","verdict":"none","files":[],"commits":0}},
           {"id":"T2","title":"Build it","role":"build","needs":["T1"],"agent":"claude","mode":"native","writes":true,"area":"own","tests":true,"status":"done","attempts":1,
-           "result":{"said":"STATUS: finished\\nAll tests pass.","files":[{"path":"calc.js","code":"M"},{"path":"new file.js","code":"A"}],"commits":1,"test":{"command":"node test.js","exit":0}}},
+           "result":{"said":"STATUS: finished\\nAll tests pass.","files":[{"path":"calc.js","added":3,"deleted":1},{"path":"new file.js","added":9,"deleted":0}],"commits":1,"test":{"command":"node test.js","exit":0}}},
           {"id":"T3","title":"Review it","role":"review","needs":["T2"],"agent":"codex","mode":"native","writes":false,"area":"with:T2","reviews":"T2","status":"ready","attempts":0}
           \(extra)
          ]}
@@ -74,6 +74,7 @@ final class OrchestrationTests: XCTestCase {
             r.areas.append(area)
             r.starts["r00000a", default: [:]]["T2", default: 0] += 1
             r.starts["r999999", default: [:]]["T1"] = 3
+            r.marks["r00000a", default: [:]]["T2"] = String(repeating: "c", count: 40)
         }
         XCTAssertFalse(store.writeFailed)
 
@@ -84,6 +85,8 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertEqual(again.started("r00000a", "T2"), 1)
         XCTAssertEqual(again.started("r999999", "T1"), 0, "counts of a run that is gone are dropped")
         XCTAssertEqual(again.area("r00000a", "T2"), area)
+        XCTAssertEqual(again.marks["r00000a"]?["T2"], String(repeating: "c", count: 40))
+        XCTAssertEqual(again.testCommand, "node test.js", "the person's test command is kept for the project's next run")
         let kept = try XCTUnwrap(again.runJSON.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
         XCTAssertNotNil(kept["unknown"], "the interface's own fields come back as they were given")
 
@@ -92,6 +95,7 @@ final class OrchestrationTests: XCTestCase {
         store.forgetRun("/p")
         let after = OrchestrationStore(directory: dir).load("/p")
         XCTAssertNil(after.run)
+        XCTAssertEqual(after.testCommand, "node test.js")
         XCTAssertEqual(after.areas, [area])
         XCTAssertEqual(after.started("r00000a", "T2"), 1)
         let file = dir.appendingPathComponent(ContinuityStore.fileName(root: "/p"))
@@ -118,13 +122,13 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertTrue(text.contains("~/.okkutsu/worktrees/p-12345678/r00000a-t2"))
         XCTAssertFalse(text.contains("/Users/someone"), "the home folder's own path is not written out")
         XCTAssertTrue(text.contains("Change no file here."))
-        XCTAssertTrue(text.contains("changed 2 files according to git (calc.js, \"new file.js\")") || text.contains("changed 2 files according to git (calc.js, new file.js)"))
+        XCTAssertTrue(text.contains("T2 (Build it): its last attempt changed 2 files according to git (calc.js, new file.js)"), text)
         XCTAssertTrue(text.contains("ended with exit status 0 when Okkutsu Terminal ran it"))
         XCTAssertTrue(text.contains("## What the agents before you reported (said by an agent earlier; nobody checked it)"))
         XCTAssertTrue(text.contains("> All tests pass."), "an agent's words are quoted, never a part of their own")
         XCTAssertTrue(text.contains("A claim in a report is not evidence."))
         XCTAssertTrue(text.contains("git diff bbbbbbbbbbbb"))
-        XCTAssertTrue(text.contains(OrchRun.reportFile))
+        XCTAssertTrue(text.contains("write a file named OKKUTSU-REPORT-T3.md at the top of this folder"))
         XCTAssertTrue(text.contains("VERDICT: approve"))
 
         // A build task depends on the plan, whose report held something shaped like a secret.
@@ -162,6 +166,12 @@ final class OrchestrationTests: XCTestCase {
         plain.git = false
         XCTAssertTrue(TaskBrief.build(run: plain, task: try XCTUnwrap(run.task("T1")), folder: "/p", area: nil, home: "").composed()
             .contains("It is not a git repository"))
+    }
+
+    func testATestCommandEndsItsShellWithItsOwnExitStatus() {
+        XCTAssertEqual(ShellEnvironment.argv(shell: "/bin/zsh", command: "npm test", stay: false), ["-zsh", "-i", "-c", "npm test"])
+        XCTAssertEqual(ShellEnvironment.argv(shell: "/bin/zsh", command: "npm test").last, "npm test; exec '/bin/zsh' -l", "any other command leaves a shell behind")
+        XCTAssertEqual(OrchRun.reportFile("T12"), "OKKUTSU-REPORT-T12.md")
     }
 
     // MARK: Working copies, with the real git
@@ -417,7 +427,7 @@ final class OrchestrationTests: XCTestCase {
         let r = try repository()
         try r.start()
         let c = area(r, 2)
-        _ = try c.made.get()
+        let start = try c.made.get()
         try r.write("a.txt", "one\nwork in progress\n", in: c.folder)
         try r.write("notes.txt", "not committed\n", in: c.folder)
 
@@ -438,6 +448,13 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: c.folder))
         XCTAssertEqual(try r.run(["show", c.branch + ":notes.txt"]), "not committed")
         XCTAssertEqual(GitWork.ahead(git: r.git, repo: r.dir, branch: c.branch, path: r.path), 1)
+        // And it can still be looked at from the project's folder, by the commit its branch is on.
+        let tip = try XCTUnwrap(GitWork.tip(git: r.git, repo: r.dir, branch: c.branch, path: r.path))
+        XCTAssertEqual(GitWork.changes(git: r.git, area: r.dir, base: start, to: tip, path: r.path)?.map(\.path), [".gitignore", "a.txt", "notes.txt"])
+        XCTAssertEqual(GitWork.commits(git: r.git, area: r.dir, base: start, to: tip, path: r.path), 1)
+        XCTAssertNil(GitWork.changes(git: r.git, area: r.dir, base: start, to: "trunk", path: r.path), "compared up to a commit, never up to a name")
+        XCTAssertNil(GitWork.tip(git: r.git, repo: r.dir, branch: "trunk", path: r.path), "only asked about Okkutsu's own branches")
+        GitWork.prune(git: r.git, repo: r.dir, path: r.path)
 
         // Only a folder git lists for this repository, under the place for working copies.
         XCTAssertThrowsError(try GitWork.remove(git: r.git, repo: r.dir, folder: r.dir, under: base, path: r.path).get(), "the project's own folder")

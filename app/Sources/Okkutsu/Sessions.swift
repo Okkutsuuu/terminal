@@ -63,9 +63,11 @@ final class SessionHost {
     }
 
     /// `command` runs first, in the person's shell, which then stays open: an agent's own sign-in,
-    /// for one. It is only ever built from the catalog, never from the interface's words.
+    /// for one. It is only ever built from the catalog, never from the interface's words. The one
+    /// other command is a run's test command, the person's own line as the host keeps it
+    /// (ORCHESTRATION.md): with `stay` off the shell ends with it, and its exit status is the result.
     func spawn(cwd: String?, cols: Int, rows: Int, agent: String?, choice: AgentChoice = AgentChoice(),
-               command fixed: String? = nil) throws -> (id: Int, shell: String, dropped: [String]) {
+               command fixed: String? = nil, stay: Bool = true) throws -> (id: Int, shell: String, dropped: [String]) {
         let shell = shell()
         var command = fixed
         var dropped = [String]()
@@ -86,7 +88,7 @@ final class SessionHost {
         let id = newID()
         var env = ShellEnvironment.make(sessionID: id)
         if let first { env[ShellEnvironment.firstMessageKey] = first }
-        let argv = ShellEnvironment.argv(shell: shell, command: command, clearing: first == nil ? nil : ShellEnvironment.firstMessageKey)
+        let argv = ShellEnvironment.argv(shell: shell, command: command, clearing: first == nil ? nil : ShellEnvironment.firstMessageKey, stay: stay)
         guard let pty = PTYSession(id: id, path: shell, argv: argv, env: env, cwd: dir,
                                    cols: UInt16(clamping: max(cols, 2)), rows: UInt16(clamping: max(rows, 1))) else {
             throw SpawnError.failed

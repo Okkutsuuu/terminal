@@ -25,13 +25,11 @@ public struct OrchRun: Decodable, Equatable, Sendable {
 
     public struct Change: Decodable, Equatable, Sendable {
         public var path: String
-        public var code: String
-        public init(path: String, code: String) { self.path = path; self.code = code }
-        enum CodingKeys: String, CodingKey { case path, code }
+        public init(path: String) { self.path = path }
+        enum CodingKeys: String, CodingKey { case path }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             path = String(c.read(.path, "").prefix(1024))
-            code = String(c.read(.code, "").prefix(4))
         }
     }
 
@@ -124,7 +122,8 @@ public struct OrchRun: Decodable, Equatable, Sendable {
             role = c.read(.role, "other")
             needs = Array(c.read(.needs, [String]()).prefix(OrchRun.maxTasks)).filter(OrchRun.validTask)
             agent = String(c.read(.agent, "").prefix(40))
-            mode = c.read(.mode, "native") == "unified" ? "unified" : "native"
+            let way: String = c.read(.mode, "native")
+            mode = way == "unified" ? "unified" : "native"
             writes = c.read(.writes, false)
             area = c.read(.area, "project")
             tests = c.read(.tests, false)
@@ -142,8 +141,9 @@ public struct OrchRun: Decodable, Equatable, Sendable {
     public static let maxTasks = 12
     /// More than a run can hold at its limits. A larger one is not kept.
     public static let maxSize = 1 << 20
-    /// The file an agent writes when it stops.
-    public static let reportFile = "OKKUTSU-REPORT.md"
+    /// The file a task's agent writes when it stops. Named after the task, so two agents that
+    /// read the project's folder at the same time each have their own.
+    public static func reportFile(_ task: String) -> String { "OKKUTSU-REPORT-\(task).md" }
 
     public var id = ""
     public var root = ""
@@ -225,11 +225,13 @@ public struct OrchArea: Codable, Equatable, Sendable {
     public var branch: String
     /// The commit it started from.
     public var base: String
-    /// "made", "integrated" (its changes were staged in the project's folder) or "removed".
+    /// "made", or "removed" once the folder is gone and only its branch is left.
     public var state: String
+    /// The commit its branch was on when its changes were last staged in the project's folder.
+    public var integrated: String?
 
-    public init(run: String, task: String, path: String, branch: String, base: String, state: String = "made") {
-        self.run = run; self.task = task; self.path = path; self.branch = branch; self.base = base; self.state = state
+    public init(run: String, task: String, path: String, branch: String, base: String, state: String = "made", integrated: String? = nil) {
+        self.run = run; self.task = task; self.path = path; self.branch = branch; self.base = base; self.state = state; self.integrated = integrated
     }
 
     public var key: String { "\(run)/\(task)" }
@@ -244,10 +246,15 @@ public struct OrchRecord: Equatable {
     public var areas: [OrchArea] = []
     /// Run → task → sessions started for it.
     public var starts: [String: [String: Int]] = [:]
+    /// Run → task → the commit its working copy was on when its last attempt began.
+    public var marks: [String: [String: String]] = [:]
+    /// The project's test command as the person last typed it, offered again for the next run.
+    public var testCommand = ""
 
     public init() {}
 
     public func started(_ run: String, _ task: String) -> Int { starts[run]?[task] ?? 0 }
+    /// The working copy made for a task, while its folder is there.
     public func area(_ run: String, _ task: String) -> OrchArea? { areas.first { $0.run == run && $0.task == task && $0.state != "removed" } }
 }
 
@@ -276,6 +283,8 @@ public final class OrchestrationStore {
                 record.areas = areas.filter { OrchRun.validRun($0.run) && OrchRun.validTask($0.task) && OrchRun.ownBranch($0.branch) }
             }
             if let starts = top["starts"] as? [String: [String: Int]] { record.starts = starts }
+            if let marks = top["marks"] as? [String: [String: String]] { record.marks = marks }
+            if let line = top["testCommand"] as? String { record.testCommand = HandoffDraft.flat(String(line.prefix(300))) }
         }
         cache[root] = record
         return record
@@ -285,7 +294,11 @@ public final class OrchestrationStore {
     @discardableResult
     public func keep(run json: Data, root: String) -> Bool {
         guard let read = OrchRun.decode(json), read.root == root else { return false }
-        update(root) { r in r.runJSON = json; r.run = read }
+        update(root) { r in
+            r.runJSON = json
+            r.run = read
+            if !read.testCommand.isEmpty { r.testCommand = read.testCommand }
+        }
         return true
     }
 
@@ -299,6 +312,7 @@ public final class OrchestrationStore {
         // Counts of runs that are neither the one kept nor have a working copy are dropped.
         let live = Set(r.areas.filter { $0.state != "removed" }.map(\.run)).union(r.run.map { [$0.id] } ?? [])
         r.starts = r.starts.filter { live.contains($0.key) }
+        r.marks = r.marks.filter { live.contains($0.key) }
         cache[root] = r
         writeFailed = !save(root, r)
         return r
@@ -306,11 +320,11 @@ public final class OrchestrationStore {
 
     private func save(_ root: String, _ r: OrchRecord) -> Bool {
         guard let directory, let url = url(root) else { return true }
-        if r.runJSON == nil && r.areas.isEmpty {
+        if r.runJSON == nil && r.areas.isEmpty && r.testCommand.isEmpty {
             try? FileManager.default.removeItem(at: url)
             return !FileManager.default.fileExists(atPath: url.path)
         }
-        var top: [String: Any] = ["version": 1, "root": root, "starts": r.starts]
+        var top: [String: Any] = ["version": 1, "root": root, "starts": r.starts, "marks": r.marks, "testCommand": r.testCommand]
         if let json = r.runJSON, let run = try? JSONSerialization.jsonObject(with: json) { top["run"] = run }
         if let json = try? JSONEncoder().encode(r.areas), let list = try? JSONSerialization.jsonObject(with: json) { top["areas"] = list }
         guard let data = try? JSONSerialization.data(withJSONObject: top, options: [.prettyPrinted, .sortedKeys]) else { return false }
@@ -398,8 +412,12 @@ public enum TaskBrief {
             var facts = [String]()
             if !r.files.isEmpty {
                 let names = r.files.prefix(HandoffDraft.maxListed).map { GitState.display($0.path) }.joined(separator: ", ")
-                facts.append("changed \(r.files.count) \(r.files.count == 1 ? "file" : "files") according to git (\(names)\(r.files.count > HandoffDraft.maxListed ? ", …" : ""))")
-            } else if t.writes { facts.append("changed no file according to git") }
+                facts.append("its last attempt changed \(r.files.count) \(r.files.count == 1 ? "file" : "files") according to git (\(names)\(r.files.count > HandoffDraft.maxListed ? ", …" : ""))")
+            } else if t.writes { facts.append("its last attempt changed no file according to git") }
+            if !r.outside.isEmpty {
+                let names = r.outside.prefix(12).map { GitState.display($0) }.joined(separator: ", ")
+                facts.append("it was asked to change no file, but these changed while it worked: \(names)")
+            }
             if let test = r.test {
                 facts.append("the project's test command (`\(HandoffDraft.flat(test.command))`) ended with exit status \(test.exit) when Okkutsu Terminal ran it")
             }
@@ -436,7 +454,7 @@ public enum TaskBrief {
             sections.append(.init(id: "judge", title: "How to judge", kind: "ask", text: how))
         }
 
-        let form = "When you have finished, or cannot go on, write a file named \(OrchRun.reportFile) at the top of this folder, in this form:\n\n"
+        let form = "When you have finished, or cannot go on, write a file named \(OrchRun.reportFile(task.id)) at the top of this folder, in this form:\n\n"
             + reportForm(review: review)
             + "\n\nKeep it short and true: it is passed on to the person and to the agents after you, marked as something nobody checked. "
             + "Do not commit that file. Writing it is how Okkutsu Terminal learns that you have stopped."
