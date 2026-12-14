@@ -283,23 +283,36 @@ function privacy() {
       ['Workspaces', 'Which folders and sessions were open, and how they were split, so they can be restored.'],
       ['Resumable sessions', 'Which agent ran in which folder, the last title it gave its terminal, and when it stopped.'],
       ['Model choices', 'The models you marked as favourites, and the agent, mode, model and reasoning level you last started sessions with.'],
+      ['Project context', 'For each project: your notes and tasks, which agent sessions worked there, and every handoff you approved. From a Unified conversation, also your last few messages and its last reply, with anything that looks like a secret taken out. Only while it is switched on below.'],
       ['Stage website data', 'Sign-ins and storage of the sites you watch, in the Stage\'s own store.'],
     ])),
     group(`What ${app} does not keep`, null, kv([
       ['Terminal contents', 'What programs print stays in memory and is gone when the session closes.'],
       ['Source code', 'Never read or copied.'],
-      ['Agent conversations', 'In Native Mode, never read or kept. A Unified conversation is held in memory while its session is open, and is gone when it closes; the agent keeps its own record.'],
+      ['Agent conversations', 'In Native Mode, never read or kept. A Unified conversation is held in memory while its session is open, and is gone when it closes, apart from what project context keeps of it. The agent keeps its own record.'],
       ['Credentials', 'No passwords or tokens for other services. Sign-in happens on the site\'s own page.'],
       ['Telemetry', 'None. Nothing is sent anywhere.'],
     ])),
+    group('Project context', `What lets you move from one agent to another without explaining a project again. It stays on this Mac, and an agent only sees what you approve in a handoff. Read and edit a project's context with ${keyLabel('continuity.open')} in its workspace.`,
+      switchRow('continuity.enabled', 'Keep project context on this Mac', 'Off: nothing more is kept. What is already there stays until you clear it.')),
     group('Forget', null,
       h('div.list-rows', {},
+        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Project context of every project'), h('span', {}, 'Notes, tasks, lists of agent sessions and handoffs. The agents\' own records and your files are not touched.')),
+          small('Clear', () => confirmDialog({ title: 'Clear all project context?', text: 'Your notes and tasks, the lists of agent sessions and the handoffs of every project are removed from this Mac. This cannot be undone.', ok: 'Clear', run: () => native('continuity.clearAll') }))),
         h('div.lr', {}, h('div.t', {}, h('div', {}, 'Recent projects, resumable sessions and recent model choices'), h('span', {}, 'Clears the Launchpad lists and what the Switch remembers of your last choices. Favourites and open workspaces stay.')),
           small('Forget', () => confirmDialog({ title: 'Forget recent projects?', text: 'The Launchpad and the palette will no longer list recent projects or sessions to resume, and the Switch will forget your last choices. This cannot be undone.', ok: 'Forget',
             run: async () => { const r = await native('history.forget'); if (r && r.switch) S.switch = r.switch; await refreshHistory(); } }))),
         h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs the Stage out of every site and clears their storage.')),
           small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'The Stage will be signed out of every site, and their storage removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
   ];
+}
+
+/// A command's shortcut in words, for a sentence: "Shift Command K".
+function keyLabel(id) {
+  const names = { cmd: 'Command', shift: 'Shift', alt: 'Option', ctrl: 'Control' };
+  const combo = keyFor(id);
+  const title = (S.commands.find((c) => c.id === id) || {}).title || id;
+  return combo ? combo.split('+').map((k) => names[k] || k.toUpperCase()).join(' ') : `"${title}" in the command palette`;
 }
 
 const BUILD = { general, appearance, terminal, stage, smartFocus, agents, shortcuts, privacy };

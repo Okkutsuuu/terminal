@@ -9,6 +9,10 @@
   const H = window.__host = {
     launch: 'launchpad', workspaces: null, live: [], replay: {}, agents: [], agentsAll: null, recents: [], selfTest: false,
     switch: { favorites: [], recents: [] }, talks: {},
+    // Project context: what git "says", the kept context by root, and how agents behave when started.
+    git: { branch: 'main', head: 'abc123def456', upstream: null, ahead: 0, behind: 0, worktree: false, count: 2, truncated: false,
+      changes: [{ path: 'src/retry.ts', code: ' M' }, { path: 'notes.txt', code: '??' }] },
+    contexts: {}, handoffs: {}, moved: [], startAs: {}, nativeUp: true,
     a11y: { reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false },
     echo: true, nextID: 1, sessions: {}, log: [], acked: {}, sent: {}, settings: { ...C.settings },
     ...JSON.parse(sessionStorage.getItem('okk-host') || '{}'),
@@ -45,6 +49,33 @@
     for (const piece of [text.slice(0, 5), text.slice(5)]) { if (!piece) continue; item.text += piece; emit(t, { op: 'text', id, add: piece }); }
   };
   const endTurn = (t) => { setPhase(t, 'ready'); presence(t, 'idle'); };
+
+  // ----- Project context and handoffs: a small stand-in for ContinuityHost -----
+  const SECTIONS = [['objectives', 'What this project is for'], ['requirements', 'What you asked for'], ['decisions', 'Decisions'],
+    ['instructions', 'Instructions for agents'], ['defects', 'Known problems'], ['tests', 'Tests and what was verified']];
+  const rootOf = (m) => (m.id !== undefined && H.sessions[m.id] && H.sessions[m.id].cwd) || m.cwd || '/Users/you';
+  const context = (root) => (H.contexts[root] = H.contexts[root] || { root, name: root.split('/').pop() || root, enabled: true, notes: {}, tasks: [], sessions: [], handoffs: [] });
+  const on = () => H.settings['continuity.enabled'] !== false;
+  const record = (id, agent, name, mode, m) => {
+    if (!on()) return;
+    const c = context(m.cwd);
+    if (!c.enabled) return;
+    const sid = m.resumeSession || m.resume || (mode === 'native' ? 'native-' + id : null);
+    const old = sid && typeof sid === 'string' ? c.sessions.find((x) => x.agent === agent && x.agentSession === sid) : null;
+    const rec = old || { key: 'k' + id, agent, agentName: name, mode, agentSession: typeof sid === 'string' ? sid : null, model: m.model || '', effort: m.effort || '',
+      folder: m.cwd, started: new Date().toISOString(), asked: [], said: '', files: [] };
+    if (!old) c.sessions.push(rec);
+    H.sessions[id].record = rec.key;
+  };
+  const sessionState = (id) => {
+    const t = H.talks[id];
+    if (t) return t.asking ? 'needs' : t.phase === 'working' ? 'working' : 'resting';
+    const ss = H.sessions[id];
+    if (!ss) return 'none';
+    return ss.state || (ss.agent ? 'resting' : 'resting');
+  };
+  const secret = /\bsk-[A-Za-z0-9_-]{20,}/g;
+  const compose = (d) => [d.intro, ...d.sections.filter((x) => x.on && x.text.trim()).map((x) => `## ${x.title}\n${x.text.trim()}`), d.closing].join('\n\n');
   const talkPrompt = (t, text) => {
     putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
     setPhase(t, 'working'); presence(t, 'working');
@@ -97,10 +128,15 @@
         const a = AGENTS().find((x) => x.id === m.agent);
         if (!a || !a.unified) throw new Error('That agent cannot be used in Unified Mode on this Mac.');
         const id = H.nextID++;
-        const t = H.talks[id] = { id, agent: a.id, name: a.name, cwd: m.cwd, phase: m.asleep ? 'asleep' : 'ready', items: [], seq: 0, n: 0,
+        // `startAs` lets a test make an agent fail to start, or ask for a sign-in.
+        const first = m.asleep ? 'asleep' : (H.startAs[a.id] || 'ready');
+        const t = H.talks[id] = { id, agent: a.id, name: a.name, cwd: m.cwd, phase: first === 'ready' || first === 'asleep' ? first : 'starting', items: [], seq: 0, n: 0,
           model: m.model || 'm-large', effort: m.effort || 'high', web: false, agentSession: m.resume || (m.asleep ? null : 'talk-' + id) };
         H.sessions[id] = { cwd: m.cwd, agent: a.id, kind: 'unified' };
-        if (!m.asleep) emit(t, { op: 'state', state: talkState(t) });
+        record(id, a.id, a.name, 'unified', { ...m, resumeSession: t.agentSession });
+        if (first === 'failed') { t.problem = `${a.name} stopped while starting.`; setTimeout(() => setPhase(t, 'failed'), 30); }
+        else if (first === 'signIn') setTimeout(() => setPhase(t, 'signIn'), 30);
+        else if (!m.asleep) emit(t, { op: 'state', state: talkState(t) });
         return { id, shell: a.name, cwd: m.cwd };
       }
       case 'unified.snapshot': { const t = H.talks[m.id]; return t ? { state: talkState(t), items: JSON.parse(JSON.stringify(t.items)), seq: t.seq, cwd: t.cwd } : {}; }
@@ -113,7 +149,16 @@
         setPhase(t, 'ready'); presence(t, 'idle');
         return null;
       }
-      case 'unified.prompt': { const t = H.talks[m.id]; if (!t || t.phase !== 'ready') return { ok: false }; talkPrompt(t, m.text); return { ok: true }; }
+      case 'unified.prompt': {
+        const t = H.talks[m.id];
+        if (!t || t.phase !== 'ready') return { ok: false };
+        const rec = on() && context(t.cwd).sessions.find((x) => x.key === (H.sessions[m.id] || {}).record);
+        if (rec && !m.handoff) rec.asked = [...rec.asked, m.text].slice(-5);
+        // A handoff is taken as a message like any other; the stand-in just says it has it.
+        talkPrompt(t, m.handoff ? 'say I have the handoff.' : m.text);
+        if (m.handoff) t.items.find((x) => x.kind === 'user').text = m.text;
+        return { ok: true };
+      }
       case 'unified.cancel': {
         const t = H.talks[m.id];
         if (!t || t.phase !== 'working') return null;
@@ -150,9 +195,17 @@
         };
       case 'spawn': {
         const id = H.nextID++;
-        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent };
+        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: m.prompt || null };
         setTimeout(() => H.output(id, `you@mac ${m.cwd || '~'} % `), 0);
-        return { id, shell: 'zsh' };
+        const out = { id, shell: 'zsh', cwd: m.cwd };
+        if (m.agent) {
+          const a = AGENTS().find((x) => x.id === m.agent) || { name: m.agent };
+          out.agentSession = m.resumeSession || 'native-' + id;
+          record(id, m.agent, a.name, 'native', { ...m, resumeSession: out.agentSession });
+          // The agent's program comes to the front of its terminal, unless a test says it fails.
+          if (H.nativeUp) setTimeout(() => window.okk.program(id, a.name), 20);
+        }
+        return out;
       }
       case 'input':
         if (H.echo && H.sessions[m.id]) setTimeout(() => H.output(m.id, m.data.replace(/\r/g, '\r\n')), 0);
@@ -167,6 +220,76 @@
       case 'history': case 'project.opened': return { recents: H.recents, resumables: [] };
       case 'history.forget': H.switch.recents = []; return { recents: [], resumables: [], switch: H.switch };
       case 'project.choose': return { path: H.choose || null };
+      case 'continuity.get': {
+        const root = rootOf(m);
+        const open = {};
+        for (const [id, ss] of Object.entries(H.sessions)) if (ss.record && ss.cwd === root) open[ss.record] = Number(id);
+        return { on: on(), root, folder: root, git: H.git, files: ['AGENTS.md'], context: JSON.parse(JSON.stringify(context(root))), open,
+          sections: SECTIONS.map(([id, title]) => ({ id, title, hint: `About: ${title.toLowerCase()}.` })) };
+      }
+      case 'continuity.save': {
+        const c = context(m.root);
+        if (m.enabled !== undefined) c.enabled = m.enabled;
+        if (m.notes) Object.assign(c.notes, m.notes);
+        if (m.tasks) c.tasks = m.tasks.filter((t) => t.text.trim());
+        return { context: JSON.parse(JSON.stringify(c)) };
+      }
+      case 'continuity.clear': { const off = !context(m.root).enabled; delete H.contexts[m.root]; if (off) context(m.root).enabled = false; return { context: context(m.root) }; }
+      case 'continuity.clearAll': H.contexts = {}; return null;
+      case 'continuity.export': return { path: `/Users/you/Documents/${context(m.root).name} context.md` };
+      case 'handoff.state': return { state: sessionState(m.from) };
+      case 'handoff.prepare': {
+        const root = (m.from !== undefined && H.sessions[m.from] && H.sessions[m.from].cwd) || m.cwd || '/Users/you';
+        const c = on() ? context(root) : null;
+        const kept = !!(c && c.enabled);
+        let removed = 0;
+        const clean = (text) => text.replace(secret, () => { removed++; return '[removed]'; });
+        const sections = [{ id: 'git', title: 'The repository now', kind: 'checked', on: true,
+          text: `Branch: ${H.git.branch}\nLast commit: ${H.git.head}\nUncommitted changes (${H.git.count}), as git status prints them:\n${H.git.changes.map((x) => `  ${x.code} ${x.path}`).join('\n')}` },
+        { id: 'files', title: 'Instructions in the repository', kind: 'checked', on: true, text: 'The top folder holds AGENTS.md. Read it before you start.' }];
+        if (kept) {
+          for (const [id, title] of SECTIONS) if ((c.notes[id] || '').trim()) sections.push({ id, title, kind: 'yours', on: true, text: clean(c.notes[id].trim()) });
+          if (c.tasks.length) sections.push({ id: 'tasks', title: 'Tasks', kind: c.tasks.every((t) => t.by === 'you') ? 'yours' : 'reported', on: true,
+            text: c.tasks.map((t) => `- [${t.state === 'done' ? 'x' : ' '}] ${t.text}`).join('\n') });
+        }
+        const rec = kept && m.from !== undefined ? c.sessions.find((x) => x.key === (H.sessions[m.from] || {}).record) : null;
+        if (m.fromName) {
+          const lines = [`${m.fromName} worked here before you, in ${m.fromMode === 'unified' ? 'a conversation in Okkutsu' : 'its own terminal interface'}.`];
+          if (rec && rec.asked.length) lines.push('The person\'s last messages to it:', ...rec.asked.slice(-3).map((x) => `> ${x}`));
+          sections.push({ id: 'session', title: 'The earlier session', kind: 'reported', on: true, text: clean(lines.join('\n')) });
+        }
+        sections.push({ id: 'next', title: 'What to do next', kind: 'yours', on: true, text: rec && rec.asked.length ? 'Continue the task described above.' : 'Tell me in a few lines what you found, then wait for my next message.' });
+        const token = 'tok' + (H.nextID++);
+        H.handoffs[token] = { root, from: m.from, intro: m.fromName ? `You are taking over work in this folder from ${m.fromName}. Okkutsu Terminal put this note together.` : 'Here is the background of the project in this folder.',
+          closing: 'Before you change anything, look at the repository yourself.', sections };
+        const d = H.handoffs[token];
+        return { token, intro: d.intro, closing: d.closing, removed, folder: root, sections: JSON.parse(JSON.stringify(sections)), git: H.git,
+          state: m.from === undefined ? 'none' : sessionState(m.from), kept, limit: H.limit || 48000 };
+      }
+      case 'handoff.compose': {
+        const d = H.handoffs[m.token];
+        if (!d) throw new Error('This handoff is no longer open.');
+        for (const e of m.sections || []) { const x = d.sections.find((y) => y.id === e.id); if (x) { x.on = e.on; x.text = e.text; } }
+        d.text = compose(d);
+        const moved = H.moved; H.moved = [];
+        return { text: d.text, length: d.text.length, tooLong: d.text.length > (H.limit || 48000), secrets: (d.text.match(secret) || []).length, moved,
+          state: d.from === undefined ? 'none' : sessionState(d.from) };
+      }
+      case 'handoff.done': {
+        const d = H.handoffs[m.token];
+        if (!d) throw new Error('This handoff is no longer open.');
+        delete H.handoffs[m.token];
+        const changed = H.changedDuring || [];
+        const check = changed.length ? `These changed during the switch: ${changed.join(', ')}.` : 'The working folder was the same after the switch as before it.';
+        if (on() && context(d.root).enabled) {
+          const c = context(d.root);
+          const rec = d.from !== undefined ? c.sessions.find((x) => x.key === (H.sessions[d.from] || {}).record) : null;
+          if (rec && m.ok) rec.handedTo = m.to;
+          c.handoffs.push({ at: new Date().toISOString(), from: m.fromName || undefined, to: m.to, provider: m.provider, billing: m.billing, mode: m.mode, text: d.text,
+            outcome: m.ok ? 'delivered' : (m.error || 'not delivered'), check });
+        }
+        return { changed, check, compared: true };
+      }
       case 'stage.cover': return { snapshot: null };
       case 'notifications.authorize': return { granted: false };
       default: return null;

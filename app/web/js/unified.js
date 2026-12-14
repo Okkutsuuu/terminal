@@ -20,8 +20,9 @@ export function optionSummary(options) {
 export class UnifiedView {
   /// `shorten(path)` gives a path as it is shown: inside the project, from the project's folder.
   /// `attach` says whether images can be attached here at all (the host's part of it exists).
-  constructor({ id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten, attach = false, attachments }) {
-    Object.assign(this, { id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten: shorten || ((p) => p), canAttach: attach });
+  /// `caution()` gives a sentence when sending now deserves a second thought, or ''.
+  constructor({ id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten, caution, attach = false, attachments }) {
+    Object.assign(this, { id, name, native, onTouch, onLink, onOptions, onSignIn, onNative, shorten: shorten || ((p) => p), caution: caution || (() => ''), canAttach: attach });
     this.kind = 'unified';
     this.opened = true;
     this.cell = null;
@@ -41,7 +42,8 @@ export class UnifiedView {
     this.optionsBtn = h('button.opt', { 'aria-haspopup': 'dialog', onclick: () => this.onOptions(this) });
     this.attachBtn = h('button.ibtn', { 'aria-label': 'Attach an image', title: 'Attach an image', onclick: () => this.native('attach.choose', { id }) }, frag(ico('attach')));
     this.sendBtn = h('button.send', { onclick: () => (this.state.phase === 'working' ? this.stop() : this.send()) });
-    this.composer = h('div.composer', {}, this.tray, this.input, h('div.crow', {}, this.attachBtn, this.optionsBtn, h('div.grow'), this.sendBtn));
+    this.cautionEl = h('div.caution', { role: 'status' });
+    this.composer = h('div.composer', {}, this.cautionEl, this.tray, this.input, h('div.crow', {}, this.attachBtn, this.optionsBtn, h('div.grow'), this.sendBtn));
     this.el = h('div.conv', {}, this.scroll, h('div.conv-foot', {}, this.composer));
 
     this.input.addEventListener('input', () => this.grow());
@@ -319,6 +321,10 @@ export class UnifiedView {
     const text = this.input.value;
     const images = this.pending.map((a) => a.id);
     if (!text.trim() && !images.length) return;
+    // Said once; sending again, with nothing changed, goes ahead. The choice is the person's.
+    const warn = this.caution();
+    if (warn && this.warned !== warn) { this.warned = warn; this.cautionEl.textContent = `${warn} Press return again to send anyway.`; return; }
+    this.calm();
     this.sending = true;
     let r = null;
     try { r = await this.native('unified.prompt', { id: this.id, text, images }); } catch (e) { r = null; }
@@ -331,6 +337,8 @@ export class UnifiedView {
       this.toEnd(true);
     }
   }
+
+  calm() { if (this.warned) { this.warned = null; this.cautionEl.textContent = ''; } }
 
   stop() { this.native('unified.cancel', { id: this.id }); }
 }

@@ -2,6 +2,7 @@
   { "id": "palette", "title": "Command palette", "group": "Workspace", "key": "shift+cmd+p", "menu": "View" },
   { "id": "session.new", "title": "New session", "group": "Sessions", "key": "cmd+t", "menu": "Shell" },
   { "id": "switch.open", "title": "Switch agent or model", "group": "Sessions", "key": "shift+cmd+a", "menu": "Shell" },
+  { "id": "continuity.open", "title": "Project context", "group": "Sessions", "key": "shift+cmd+k", "menu": "Shell" },
   { "id": "session.close", "title": "Close session", "group": "Sessions", "key": "cmd+w", "menu": "Shell" },
   { "id": "session.next", "title": "Next session", "group": "Sessions", "key": "shift+cmd+]", "menu": "Window" },
   { "id": "session.prev", "title": "Previous session", "group": "Sessions", "key": "shift+cmd+[", "menu": "Window" },

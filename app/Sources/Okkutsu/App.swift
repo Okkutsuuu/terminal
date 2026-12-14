@@ -55,6 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private(set) var sessions: SessionHost!
     private(set) var catalog = AgentCatalog(specs: [])
     let unified = UnifiedHost()
+    private(set) var continuity: ContinuityHost!
     private var agentStatus: [String: AgentStatus] = [:]
     private var unifiedPending: [[String: Any]] = []
     private var unifiedFlushScheduled = false
@@ -101,6 +102,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             if let fake = SelfTest.fakeAgent(script: script, state: state) { catalog = catalog.adding(fake) }
         }
         sessions = SessionHost(settings: settings, appState: appState, catalog: catalog)
+        // A self-test keeps project context in memory only, never in the person's own files.
+        continuity = ContinuityHost(store: ContinuityStore(directory: test ? nil : Storage.continuity), settings: settings)
+        continuity.exportFolder = test ? options.results : nil
         smartFocus = SmartFocus(settings: settings) { [weak self] in self?.stageController }
         smartFocus.nameOf = { [weak self] id in self?.sessionName(id) ?? "A session" }
         smartFocus.onChange = { [weak self] in self?.pushStage() }
@@ -117,6 +121,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
         settings.onChange = { [weak self] key in self?.settingChanged(key) }
         buildWindow()
+        continuity.window = window
         applyAppearanceSetting()
         if test {
             // The self-test drives the app without anyone at the keyboard: keep it from being napped.
@@ -242,6 +247,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             if let testNode, catalog.spec("fake") != nil, FileManager.default.isExecutableFile(atPath: testNode) { detected["fake"] = testNode }
             let found = detected
             DispatchQueue.main.async {
+                if !path.isEmpty { self.continuity.searchPath = path }
                 self.agents = found
                 self.agentsDetected = true
                 self.sessions.agentPaths = found
@@ -309,6 +315,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             self.carry[id] = nil
             self.detached.remove(id)
             self.smartFocus.sessionClosed(id)
+            self.continuity.sessionEnded(id)
             self.js("okk.exit(id, code)", ["id": id, "code": Int(code)])
         }
         sessions.onPresence = { [weak self] id, before, after in
@@ -321,6 +328,40 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         unified.onPresence = sessions.onPresence
         unified.executable = { [weak self] agent in self?.agents[agent] }
         unified.onEvent = { [weak self] id, event, seq in self?.enqueueUnified(id, event, seq) }
+        unified.onSessionID = { [weak self] id, sid in
+            self?.continuity.sessionID(id, sid)
+            self?.js("okk.agentSession(id, sid)", ["id": id, "sid": sid])
+        }
+        unified.onTurn = { [weak self] id, turn in
+            guard let self, let e = self.unified.entries[id] else { return }
+            self.continuity.turn(id, agentName: e.name, turn)
+        }
+        continuity.sessionFolder = { [weak self] id in
+            guard let self else { return nil }
+            if let e = self.unified.entries[id] { return e.launch.directory }
+            if let e = self.sessions.entries[id] { return e.pty.currentDirectory ?? e.startedIn }
+            return nil
+        }
+        continuity.sessionState = { [weak self] id in self?.agentState(id) ?? "none" }
+    }
+
+    /// What an agent session is doing, as far as it says: "working", "needs" (it waits for the
+    /// person), "resting", or "unknown" for a program that does not report.
+    private func agentState(_ id: Int) -> String {
+        if let e = unified.entries[id] {
+            guard let s = e.session else { return "resting" }
+            if s.waitingForAnswer { return "needs" }
+            return s.phase == .working || s.phase == .starting ? "working" : "resting"
+        }
+        guard let e = sessions.entries[id] else { return "none" }
+        if e.pty.foregroundIsShell { return "resting" }
+        let p = e.machine.presence
+        guard p.reporting else { return "unknown" }
+        switch p.state {
+        case .working: return "working"
+        case .needs: return "needs"
+        default: return "resting"
+        }
     }
 
     /// Changes to Unified conversations go to the interface once per turn of the run loop: a
@@ -492,6 +533,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                          resume: (b["resume"] as? String).flatMap { AgentCatalog.validSessionID($0) ? $0 : nil },
                          speaking: sessions.speaking(), asleep: asleep)
             if b["project"] as? Bool == true { appState.opened(dir) }
+            continuity.sessionStarted(id: new, agent: agent, agentName: spec.name, mode: "unified", agentSession: unified.entries[new]?.agentSession,
+                                      model: Self.choiceWord(b["model"]) ?? "", effort: Self.choiceWord(b["effort"]) ?? "", folder: dir)
             reply(["id": new, "shell": spec.name, "cwd": dir], nil)
         case "unified.start":
             unified.start(id)
@@ -500,7 +543,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(unified.snapshot(id), nil)
         case "unified.prompt":
             let text = String((b["text"] as? String ?? "").prefix(1 << 20))
-            reply(["ok": unified.prompt(id, text: text, images: [])], nil)
+            let sent = unified.prompt(id, text: text, images: [])
+            // A handoff is not something the person "asked": it is not kept as that.
+            if sent, b["handoff"] as? Bool == true { continuity.handoffComes(id) }
+            reply(["ok": sent], nil)
         case "unified.cancel":
             unified.cancel(id)
             reply(nil, nil)
@@ -539,6 +585,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             if unified.entries[id] != nil {
                 unified.close(id)
                 smartFocus.sessionClosed(id)
+                continuity.sessionEnded(id)
                 js("okk.exit(id, code)", ["id": id, "code": 0])
             } else {
                 sessions.close(id)
@@ -621,7 +668,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             NSSound.beep()
             reply(nil, nil)
         default:
-            if type.hasPrefix("test.") { selfTest?.message(type, b, reply) } else { reply(nil, "unknown") }
+            if type.hasPrefix("continuity.") || type.hasPrefix("handoff.") { continuity.message(type, b, reply) }
+            else if type.hasPrefix("test.") { selfTest?.message(type, b, reply) } else { reply(nil, "unknown") }
         }
     }
 
@@ -652,7 +700,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                                        agent: agent, choice: choice)
             if let cwd = b["cwd"] as? String, b["project"] as? Bool == true { appState.opened(cwd) }
             var out: [String: Any] = ["id": r.id, "shell": r.shell, "dropped": r.dropped]
-            if let sid = sessions.entries[r.id]?.agentSession { out["agentSession"] = sid }
+            let e = sessions.entries[r.id]
+            if let sid = e?.agentSession { out["agentSession"] = sid }
+            if let dir = e?.startedIn { out["cwd"] = dir }
+            if let agent, let spec = catalog.spec(agent), let e {
+                continuity.sessionStarted(id: r.id, agent: agent, agentName: spec.name, mode: "native", agentSession: e.agentSession,
+                                          model: choice.model ?? "", effort: choice.effort ?? "", folder: e.startedIn)
+            }
             reply(out, nil)
         } catch SessionHost.SpawnError.noAgent {
             reply(nil, "That agent was not found on this Mac.")
@@ -763,7 +817,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         switch id {
         case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown",
-             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close":
+             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close", "continuity.open":
             return inWorkspace && !overlay
         case "terminal.find", "terminal.clear":
             // These act on a terminal; a Unified conversation has neither.

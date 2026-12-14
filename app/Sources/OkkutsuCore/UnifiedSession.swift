@@ -51,6 +51,10 @@ public final class UnifiedSession {
         /// The agent's plan as it stood at the end: (text, status).
         public var plan: [(String, String)]
         public var stopReason: String
+        /// What the person wrote to start the turn.
+        public var asked = ""
+        /// The agent's last message of the turn, as it wrote it.
+        public var said = ""
     }
 
     /// Changes for the interface: see `snapshot` for the shapes.
@@ -67,6 +71,8 @@ public final class UnifiedSession {
     public private(set) var sessionID: String?
     public private(set) var acceptsImages = false
     public private(set) var options: [[String: Any]] = []
+    /// The agent has asked for a permission and the person has not answered yet.
+    public var waitingForAnswer: Bool { !permissions.isEmpty }
 
     private let launch: Launch
     private var connection: ACPConnection?
@@ -296,7 +302,12 @@ public final class UnifiedSession {
                 report(.failed)
             }
         }
-        onTurn?(Turn(files: turnFiles, plan: plan, stopReason: reason))
+        var done = Turn(files: turnFiles, plan: plan, stopReason: reason)
+        if let at = position(user) {
+            done.asked = items[at]["text"] as? String ?? ""
+            if let reply = items[(at + 1)...].last(where: { ($0["kind"] as? String) == "agent" }) { done.said = reply["text"] as? String ?? "" }
+        }
+        onTurn?(done)
     }
 
     /// The agent has taken the message: anything sent with it has arrived.

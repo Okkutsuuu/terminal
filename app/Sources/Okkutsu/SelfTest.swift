@@ -143,12 +143,47 @@ final class SelfTest {
             }
         case "test.sites":
             Task { reply(await self.sites(), nil) }
+        case "test.git":
+            reply(Self.makeRepository(dir.appendingPathComponent("repo")), nil)
+        case "test.fakeNext":
+            // How the stand-in agent's next start goes: "fail" (it stops at once), "signIn" (its
+            // saved sign-in is refused), anything else for a normal start.
+            let state = dir.appendingPathComponent("fake-state")
+            try? FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+            let how = b["how"] as? String ?? ""
+            for (name, wanted) in [("fail-next-start", how == "fail"), ("sign-in-expired", how == "signIn")] {
+                let file = state.appendingPathComponent(name)
+                if wanted { try? Data().write(to: file) } else { try? FileManager.default.removeItem(at: file) }
+            }
+            reply(nil, nil)
         case "test.done":
             finish()
             reply(nil, nil)
         default:
             reply(nil, "unknown test message")
         }
+    }
+
+    // MARK: A repository for the project context checks
+
+    /// A git repository of the run's own: one commit, then one changed file and one new one.
+    nonisolated static func makeRepository(_ url: URL) -> [String: Any] {
+        let fm = FileManager.default
+        try? fm.removeItem(at: url)
+        let path = (ProcessInfo.processInfo.environment["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin"
+        guard let git = Git.locate(path: path) else { return ["ok": false, "why": "git was not found"] }
+        guard (try? fm.createDirectory(at: url, withIntermediateDirectories: true)) != nil else { return ["ok": false, "why": "no folder"] }
+        func write(_ name: String, _ text: String) { try? Data(text.utf8).write(to: url.appendingPathComponent(name)) }
+        func run(_ arguments: [String]) -> Bool {
+            let own = ["-c", "user.name=Okkutsu self-test", "-c", "user.email=none", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+            return Git.run(git, in: url.path, own + arguments) != nil
+        }
+        write("tracked.txt", "one\n")
+        write("AGENTS.md", "# A project made for the self-test\n")
+        let made = run(["init", "-q", "-b", "okk-main"]) && run(["add", "."]) && run(["commit", "-q", "-m", "first"])
+        write("tracked.txt", "one\ntwo\n")
+        write("notes.txt", "new\n")
+        return ["ok": made, "path": url.path]
     }
 
     // MARK: Snapshots

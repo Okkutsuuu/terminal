@@ -52,6 +52,8 @@ public final class SettingsStore {
         "smartFocus.onFinish": (false, .bool),
         "smartFocus.systemNotifications": (false, .bool),
 
+        "continuity.enabled": (true, .bool),
+
         "shortcuts": ([String: String](), .shortcuts),
     ]
 

@@ -158,6 +158,8 @@ final class UnifiedSessionTests: XCTestCase {
         XCTAssertTrue(w.events.contains { ($0["op"] as? String) == "text" }, "later pieces arrive as additions")
         XCTAssertEqual(w.activity.suffix(2), [.working, .done])
         XCTAssertEqual(w.turns.last?.stopReason, "end_turn")
+        XCTAssertEqual(w.turns.last?.asked, "say hello wide world", "the turn says what was asked")
+        XCTAssertEqual(w.turns.last?.said, "hello wide world", "and what the agent answered last")
     }
 
     func testAThoughtAndAReplyAreSeparateItems() throws {

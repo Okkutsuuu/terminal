@@ -48,4 +48,6 @@ enum Storage {
     }
     static var settings: URL { directory.appendingPathComponent("settings.json") }
     static var state: URL { directory.appendingPathComponent("state.json") }
+    /// One small file per project (CONTINUITY.md).
+    static var continuity: URL { directory.appendingPathComponent("continuity", isDirectory: true) }
 }

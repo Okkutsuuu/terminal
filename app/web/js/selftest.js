@@ -523,6 +523,146 @@ export async function run(ctx) {
     check('unified_closed', await until(() => !sessions.has(U.id), 5000));
   });
 
+  // ---------- project context and a handoff, in a git repository of the run's own ----------
+  if (A && opts.fakeAgent) await step('continuity', async () => {
+    const poll = async (fn, ms = 6000) => { const t0 = performance.now(); for (;;) { const v = await fn(); if (v || performance.now() - t0 > ms) return v; await sleep(100); } };
+    const repo = await native('test.git');
+    check('context_repository_made', !!repo && repo.ok, repo);
+    if (!repo || !repo.ok) return;
+    const get = (extra = {}) => native('continuity.get', { cwd: repo.path, ...extra });
+    const first = await get();
+    check('context_reads_what_git_says', !!first.git && first.git.branch === 'okk-main' && first.git.count === 2
+      && first.git.changes.map((c) => c.code + c.path).sort().join() === ' Mtracked.txt,??notes.txt', first.git);
+    check('context_finds_the_instruction_file', first.files.join() === 'AGENTS.md', first.files);
+    check('context_starts_empty', first.on === true && first.context.sessions.length === 0 && first.context.handoffs.length === 0 && first.root.endsWith('/repo'), first.root);
+
+    // An agent works there. What it was asked, its last reply and its plan are kept.
+    const U = await startAgent({ agent: 'fake', mode: 'unified', model: '', effort: '' }, { dir: repo.path });
+    check('context_agent_started_in_the_repository', !!U && await until(() => phase(U) === 'ready', 15000), U && phase(U));
+    if (!U) return;
+    await ask(U, 'say the retry test is fixed');
+    await until(() => said(U).includes('the retry test is fixed') && phase(U) === 'ready', 8000);
+    await ask(U, 'plan');
+    await until(() => said(U).includes('Plan finished.') && phase(U) === 'ready', 8000);
+    const kept = await poll(async () => { const g = await get({ id: U.id }); const k = g.context.sessions[0]; return k && k.asked.length === 2 && k.said === 'Plan finished.' && g.context.tasks.length === 3 ? g : null; });
+    const k0 = kept ? kept.context.sessions[0] : {};
+    check('context_records_the_session', !!kept && k0.agentName === 'Fake Agent' && k0.mode === 'unified' && !!k0.agentSession, kept ? kept.context.sessions : (await get()).context);
+    check('context_keeps_what_was_asked_and_the_last_reply', !!kept && k0.asked.join('|') === 'say the retry test is fixed|plan' && k0.said === 'Plan finished.');
+    check('context_keeps_the_agents_plan_as_tasks', !!kept && kept.context.tasks.every((t) => t.by === 'Fake Agent' && t.state === 'done'), kept && kept.context.tasks);
+
+    // The panel, with the real controls.
+    command('session.focus', { id: U.id });
+    command('continuity.open');
+    check('context_panel_opens', await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel textarea.notes'), 6000));
+    const panel = () => (document.querySelector('.context-panel .body') || {}).textContent || '';
+    check('context_panel_shows_what_git_says', /okk-main/.test(panel()) && document.querySelectorAll('.context-panel .chg').length === 2, panel().slice(0, 300));
+    const note = document.querySelector('.context-panel textarea.notes');
+    if (note) { note.value = 'A retry library.'; note.dispatchEvent(new Event('input', { bubbles: true })); }
+    check('context_note_kept_as_typed', await poll(async () => (await get()).context.notes.objectives === 'A retry library.', 5000));
+    clickText('.context-panel nav button', 'Tasks');
+    check('context_panel_lists_the_plan', await until(() => document.querySelectorAll('.context-panel .trow').length === 3, 3000), document.querySelectorAll('.context-panel .trow').length);
+    await snap('context');
+    clickText('.context-panel .ctx-foot .small-btn', 'Export');
+    const footText = () => (document.querySelector('.context-panel .ctx-foot') || {}).textContent || '';
+    check('context_export_written', await until(() => /Saved to .*repo context\.md/.test(footText()), 5000), footText());
+    if (overlays.open) overlays.close();
+
+    // Leaving the agent for another. Nothing starts and nothing is sent before the text is approved.
+    const toHandoff = async (from) => {
+      command('session.focus', { id: from.id });
+      command('switch.open');
+      await until(() => overlays.kind === 'switch', 3000);
+      clickText('.switch-panel nav button', 'Fake Agent'); await sleep(120);
+      clickText('.switch-panel .modes button', 'Unified'); await sleep(120);
+      const go = document.querySelector('.sw-foot .pill.primary');
+      const label = go ? go.textContent : '';
+      if (go) go.click();
+      await until(() => overlays.kind === 'handoff' && document.querySelector('.handoff .part'), 8000);
+      return label;
+    };
+    const sheetText = () => (document.querySelector('.handoff') || {}).textContent || '';
+    const sheetGo = () => document.querySelector('.handoff .sw-foot .pill.primary');
+    const partText = (id) => { const t = document.querySelector(`.handoff .part[data-id="${id}"] textarea`); return t ? t.value : ''; };
+    const before = sessions.size;
+    const label = await toHandoff(U);
+    check('handoff_offered_when_leaving_an_agent', /Review the handoff/.test(label), label);
+    check('handoff_sheet_opens', !!document.querySelector('.handoff .part'));
+    check('handoff_says_what_git_says_now', /Branch: okk-main/.test(partText('git')) && /tracked\.txt/.test(partText('git')) && /notes\.txt/.test(partText('git')), partText('git'));
+    check('handoff_names_the_instruction_file', /AGENTS\.md/.test(partText('files')), partText('files'));
+    check('handoff_holds_the_note_the_plan_and_the_earlier_session', partText('objectives') === 'A retry library.' && /Run the tests/.test(partText('tasks'))
+      && /> plan/.test(partText('session')) && /Plan finished\./.test(partText('session')), [partText('objectives'), partText('tasks'), partText('session')]);
+    check('handoff_says_who_gets_it_and_who_pays', /Goes to/.test(sheetText()) && /Billing/.test(sheetText()) && /Fake Agent\. Its session stays open/.test(sheetText()));
+    check('handoff_nothing_started_before_approval', sessions.size === before, sessions.size);
+    await snap('handoff');
+    const nextArea = document.querySelector('.handoff .part[data-id="next"] textarea');
+    if (nextArea) { nextArea.value = 'Run the tests, then stop.'; nextArea.dispatchEvent(new Event('input', { bubbles: true })); }
+    const tasksSwitch = document.querySelector('.handoff .part[data-id="tasks"] .switch');
+    if (tasksSwitch) tasksSwitch.click();
+    if (sheetGo()) sheetGo().click();
+    const V = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused() !== U && focused(), 25000);
+    check('handoff_new_agent_gets_its_tab_once_ready', !!V && ['ready', 'working'].includes(phase(V)), V ? phase(V) : sheetText().slice(-300));
+    check('handoff_earlier_agent_stays_open', sessions.has(U.id) && phase(U) === 'ready', phase(U));
+    if (!V) return;
+    const rec = await poll(async () => { const g = await get(); return g.context.handoffs.length === 1 ? g : null; });
+    const hand = rec ? rec.context.handoffs[0] : null;
+    check('handoff_recorded_as_delivered', !!hand && hand.outcome === 'delivered' && hand.from === 'Fake Agent' && hand.to === 'Fake Agent' && /same after the switch/.test(hand.check), hand && [hand.outcome, hand.check]);
+    check('handoff_text_is_what_was_approved', !!hand && hand.text.includes('Run the tests, then stop.') && !hand.text.includes('## Tasks')
+      && hand.text.includes('## The repository now\nBranch: okk-main') && hand.text.includes('## What this project is for\nA retry library.'), hand && hand.text.slice(0, 600));
+    check('handoff_delivered_whole', !!hand && await until(() => said(V).includes(`Received ${hand.text.length} characters.`), 8000), said(V));
+    check('handoff_marks_the_earlier_session', !!rec && rec.context.sessions.some((x) => x.handedTo === 'Fake Agent'), rec && rec.context.sessions.map((x) => x.handedTo));
+    check('handoff_is_not_kept_as_something_asked', await poll(async () => { const g = await get(); const x = g.context.sessions[g.context.sessions.length - 1]; return !!x && x.said.startsWith('Received') && x.asked.length === 0; }, 5000));
+
+    // The new agent stops as it starts: the workspace is as it was, and the failure is on record.
+    await native('test.fakeNext', { how: 'fail' });
+    const tabs = ws().ids.join();
+    const count = sessions.size;
+    await toHandoff(V);
+    if (sheetGo()) sheetGo().click();
+    check('handoff_failed_start_is_said', await until(() => /did not go through/.test(sheetText()), 25000), sheetText().slice(-400));
+    check('handoff_failed_start_leaves_the_workspace', ws().ids.join() === tabs && focused() === V, ws().ids);
+    await snap('handoff-failed');
+    const failed = await poll(async () => { const g = await get(); return g.context.handoffs.length === 2 ? g.context.handoffs[1] : null; });
+    check('handoff_failure_recorded', !!failed && failed.outcome !== 'delivered', failed && failed.outcome);
+    clickText('.handoff .sw-foot .pill.primary', 'Try again');
+    check('handoff_try_again_reads_the_project_again', await until(() => document.querySelector('.handoff .part') && sheetGo() && !sheetGo().disabled, 8000));
+    check('handoff_what_failed_was_ended', await until(() => sessions.size === count, 6000), sessions.size);
+
+    // Its saved sign-in has run out: said plainly, and nothing was sent.
+    await native('test.fakeNext', { how: 'signIn' });
+    if (sheetGo()) sheetGo().click();
+    check('handoff_expired_sign_in_is_said', await until(() => /needs you to sign in again/.test(sheetText()), 25000), sheetText().slice(-400));
+    check('handoff_expired_sign_in_leaves_the_workspace', ws().ids.join() === tabs, ws().ids);
+    await native('test.fakeNext', { how: '' });
+    clickText('.handoff .sw-foot .pill.primary', 'Try again');
+    await until(() => document.querySelector('.handoff .part') && sheetGo() && !sheetGo().disabled, 8000);
+    if (sheetGo()) sheetGo().click();
+    const W = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused() !== V && focused() !== U && focused(), 25000);
+    check('handoff_goes_through_after_the_failures', !!W && await until(() => /Received \d+ characters\./.test(said(W)), 8000), W ? said(W) : sheetText().slice(-300));
+    check('handoff_only_the_new_agent_was_added', sessions.size === count + 1 && sessions.has(U.id) && sessions.has(V.id), sessions.size);
+
+    // Switched off, nothing is kept; cleared, the project is forgotten.
+    await setSetting('continuity.enabled', false);
+    check('context_off_is_said', (await get()).on === false);
+    await setSetting('continuity.enabled', true);
+    if (W) command('session.focus', { id: W.id });
+    command('continuity.open');
+    await until(() => overlays.kind === 'continuity' && document.querySelector('.context-panel .ctx-foot'), 6000);
+    clickText('.context-panel .ctx-foot .small-btn', 'Clear');
+    if (await until(() => overlays.kind === 'dialog', 3000)) document.querySelector('.dialog .pill.primary').click();
+    check('context_clear_forgets_the_project', await poll(async () => { const g = await get(); return g.context.sessions.length === 0 && g.context.handoffs.length === 0 && !g.context.notes.objectives && g.context.tasks.length === 0; }, 5000));
+    await sleep(200);
+    if (overlays.open) overlays.close();
+    for (const x of [U, V, W]) {
+      if (!x || !sessions.has(x.id)) continue;
+      command('session.focus', { id: x.id }); await sleep(80);
+      command('session.close');
+      if (await until(() => overlays.kind === 'dialog', 600)) document.querySelector('.dialog .pill.primary').click();
+      await until(() => !sessions.has(x.id), 5000);
+    }
+    check('context_conversations_closed', ![...sessions.values()].some((x) => x.kind === 'unified'), sessions.size);
+    check('context_nothing_recorded_after_clearing', (await get()).context.sessions.length === 0);
+  });
+
   // ---------- agents (optional): their own status reports reach the tab ----------
   if (opts.testAgents && A) await step('agents', async () => {
     const res = {};

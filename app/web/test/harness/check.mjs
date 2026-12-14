@@ -436,6 +436,217 @@ try {
   check('changes already in what was loaded are not drawn twice', t.agent.length === 2 && t.agent[1] === 'a new change', t.agent);
   await page.context().close();
 
+  // ---------- project context and handing over to another agent ----------
+  page = await open({ agents: found, agentsAll });
+  const post = (page, m) => page.evaluate((m) => window.webkit.messageHandlers.okkutsu.postMessage(m), m);
+  const tabs = (page) => page.evaluate(() => [...document.querySelectorAll('.bar .tab')].map((t) => t.textContent.trim()));
+  const ready = (page) => page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); const s = focused(); return s && s.kind === 'unified' && s.view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  const startVia = async (agent, mode) => {
+    await page.evaluate((agent) => window.okk.command('switch.open', { prefer: agent }), agent);
+    await page.waitForSelector('.switch-panel');
+    await clickText(page, '.switch-panel .modes button', mode);
+    await tick(page);
+  };
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await startVia('grok', 'Unified');
+  const row = () => page.evaluate(() => { const b = document.querySelector('.switch-panel .switch-row .switch'); return b ? b.getAttribute('aria-checked') : null; });
+  check('from a shell a handoff is offered but not switched on', (await row()) === 'false' && /^Start/.test(await page.locator('.sw-foot .pill.primary').textContent()));
+  await page.locator('.sw-foot .pill.primary').click();
+  await ready(page);
+  await page.locator('.composer textarea').fill('say the retry test is fixed');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.col.textContent.includes('retry test is fixed') && focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+
+  // The panel: read, edit, export.
+  await page.evaluate(() => window.okk.command('continuity.open'));
+  await page.waitForSelector('.context-panel textarea.notes');
+  const panelText = () => page.locator('.context-panel .body').textContent();
+  check('project context shows the project and what git says now', /api/.test(await panelText()) && /On the branch main, 2 uncommitted changes\./.test(await panelText()) && (await page.locator('.context-panel .chg').count()) === 2, await panelText());
+  check('it has a part for each kind of note', (await page.locator('.context-panel textarea.notes').count()) === 6);
+  // Made-up strings shaped like keys, put together here so no scanner takes this file for a leak.
+  const fakeKey = ['sk', 'abcdefghijklmnopqrstuvwxyz123456'].join('-'), fakeKey2 = ['sk', 'zyxwvutsrqponmlkjihgfedcba987654'].join('-');
+  await page.locator('.context-panel textarea.notes').first().fill(`A retry library. Key for the demo: ${fakeKey}`);
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'continuity.save' && m.notes), null, { timeout: 4000 });
+  check('a note is kept as it is typed', (await logged(page, 'continuity.save')).pop().notes.objectives.startsWith('A retry library.'));
+  await tick(page, 260);
+  await shot(page, 'context-notes');
+  await clickText(page, '.context-panel nav button', 'Tasks');
+  await page.locator('.context-panel input[aria-label="Add a task"]').fill('Add a test for the timeout');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.context-panel .trow').length === 1, null, { timeout: 4000 });
+  await page.locator('.context-panel .tmark').click();
+  await page.waitForFunction(() => document.querySelector('.context-panel .tmark.current'), null, { timeout: 4000 });
+  check('a task can be added and marked in progress', (await page.evaluate(() => window.__host.contexts['/Users/you/api'].tasks)).map((t) => `${t.text}:${t.state}:${t.by}`).join() === 'Add a test for the timeout:current:you');
+  check('the panel is still open after return in a field', (await page.locator('.context-panel').count()) === 1);
+  await shot(page, 'context-tasks');
+  await clickText(page, '.context-panel nav button', 'Agent sessions');
+  check('the agent session is listed, with a way to its tab', /Grok Build/.test(await panelText()) && /Unified Mode/.test(await panelText()) && (await page.locator('.context-panel .lr .small-btn').textContent()) === 'Go to its tab', await panelText());
+  await clickText(page, '.context-panel nav button', 'Handoffs');
+  check('no handoff yet', /Nothing has been handed over/.test(await panelText()));
+  await clickText(page, '.context-panel .ctx-foot .small-btn', 'Export');
+  await page.waitForFunction(() => /Saved to/.test(document.querySelector('.context-panel .ctx-foot').textContent), null, { timeout: 4000 });
+  check('export says where the file went', /Saved to ~\/Documents\/api context\.md/.test(await page.locator('.context-panel .ctx-foot').textContent()));
+  await page.keyboard.press('Escape');
+
+  // Leaving an agent: the handoff is on, and nothing starts before it is approved.
+  await startVia('claude', 'Native');
+  check('leaving an agent, the handoff is switched on and the button says so', (await row()) === 'true' && /Review the handoff/.test(await page.locator('.sw-foot .pill.primary').textContent()));
+  const spawnsBefore = (await logged(page, 'spawn')).length;
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  const sheet = () => page.locator('.handoff').textContent();
+  const parts = () => page.evaluate(() => [...document.querySelectorAll('.handoff .part')].map((p) => ({ id: p.dataset.id, on: p.querySelector('.switch').getAttribute('aria-checked') === 'true', text: p.querySelector('textarea').value })));
+  let ps = await parts();
+  check('the sheet says where the text goes and who pays', /Anthropic, through Claude Code/.test(await sheet()) && /Subscription/.test(await sheet()) && /Grok Build\. Its session stays open/.test(await sheet()), await sheet());
+  check('it shows every part that would be sent', ps.map((x) => x.id).join() === 'git,files,objectives,tasks,session,next' && ps.every((x) => x.on), ps.map((x) => x.id));
+  check('what git says and the earlier session are in it', /Branch: main/.test(ps[0].text) && /src\/retry\.ts/.test(ps[0].text) && /> say the retry test is fixed/.test(ps[4].text), ps);
+  check('a secret in a note is taken out, and the sheet says so', /\[removed\]/.test(ps[2].text) && !/sk-abcdef/.test(ps[2].text) && /took out one thing that looked like a secret/.test(await sheet()), ps[2]);
+  check('nothing has started or been sent yet', (await logged(page, 'spawn')).length === spawnsBefore && (await logged(page, 'handoff.compose')).length === 0);
+  await tick(page, 260);
+  await shot(page, 'handoff-sheet');
+  // Switch the tasks off, change what to do next, and put a secret in by hand.
+  await page.locator('.handoff .part[data-id="tasks"] .switch').click();
+  await page.locator('.handoff .part[data-id="next"] textarea').fill(`Run the tests, then stop. Token ${fakeKey2}`);
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => /Hand over anyway/.test(document.querySelector('.handoff .sw-foot .pill.primary').textContent), null, { timeout: 4000 });
+  check('a secret typed into the text is pointed out before anything is sent', /still holds 1 thing that looks like a secret/.test(await page.locator('.handoff .why').textContent()) && (await logged(page, 'spawn')).length === spawnsBefore);
+  await page.locator('.handoff .part[data-id="next"] textarea').fill('Run the tests, then stop.');
+  await page.evaluate(() => { window.__host.moved = ['src/retry.ts']; });
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => /Something changed in the folder/.test(document.querySelector('.handoff .why').textContent), null, { timeout: 4000 });
+  check('files that changed while reading are pointed out', /src\/retry\.ts/.test(await page.locator('.handoff .why').textContent()) && (await logged(page, 'spawn')).length === spawnsBefore);
+  const tabsBefore = await tabs(page);
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'spawn').length === n + 1, spawnsBefore, { timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('.handoff'), null, { timeout: 8000 });
+  const sp = (await logged(page, 'spawn')).pop();
+  check('the agent is started with exactly the approved text as its first message',
+    sp.agent === 'claude' && sp.prompt.startsWith('You are taking over work in this folder from Grok Build.') && sp.prompt.includes('## What to do next\nRun the tests, then stop.')
+    && !sp.prompt.includes('## Tasks') && !sp.prompt.includes('sk-') && sp.prompt.endsWith('look at the repository yourself.'), sp.prompt);
+  const doneMsg = (await logged(page, 'handoff.done')).pop();
+  check('the outcome is recorded with who it went to', doneMsg.ok === true && doneMsg.to === 'Claude Code' && doneMsg.provider === 'Anthropic' && doneMsg.billing === 'Subscription' && doneMsg.mode === 'native', doneMsg);
+  const tabsAfter = await tabs(page);
+  check('the new agent gets its tab only after it is up, and the one left stays open', tabsAfter.length === tabsBefore.length + 1 && tabsAfter.includes('Grok Build') && (await page.locator('.bar .tab.focused').textContent()).trim() === 'Claude Code', { tabsBefore, tabsAfter });
+  check('the switch is said for a screen reader', /Claude Code has the handoff\. Grok Build stays open in its tab\./.test(await page.locator('#live').textContent()));
+  await page.evaluate(() => window.okk.command('continuity.open'));
+  await page.waitForSelector('.context-panel');
+  await clickText(page, '.context-panel nav button', 'Handoffs');
+  await page.waitForSelector('.context-panel .hand');
+  await clickText(page, '.context-panel .hand .fold', 'What was sent');
+  check('the handoff is kept with what was sent and what the check found', /Grok Build to Claude Code/.test(await panelText()) && /Delivered/.test(await panelText()) && /same after the switch/.test(await panelText())
+    && (await page.locator('.context-panel pre.sent').textContent()).includes('Run the tests, then stop.'), await panelText());
+  await tick(page, 260);
+  await shot(page, 'context-handoffs');
+  await clickText(page, '.context-panel nav button', 'Agent sessions');
+  check('the session that was left says where the project went', /handed over to Claude Code/.test(await panelText()), await panelText());
+  await page.keyboard.press('Escape');
+
+  // A switch that fails leaves the workspace as it was.
+  await page.evaluate(() => { window.__host.startAs = { grok: 'failed' }; });
+  const before = { tabs: await tabs(page), focused: (await page.locator('.bar .tab.focused').textContent()).trim(), closes: (await logged(page, 'close')).length };
+  await startVia('grok', 'Unified');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  check('from an agent in its own terminal, the sheet says what Okkutsu cannot see', (await parts()).some((x) => x.id === 'session' && /its own terminal interface/.test(x.text)));
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => /did not go through/.test((document.querySelector('.handoff') || {}).textContent || ''), null, { timeout: 8000 });
+  check('a failed start is said, with the agent\'s own reason', /Grok Build stopped while starting\./.test(await sheet()) && /Your workspace is as it was, and Claude Code is untouched/.test(await sheet()), await sheet());
+  check('the workspace did not change', JSON.stringify(await tabs(page)) === JSON.stringify(before.tabs) && (await page.locator('.bar .tab.focused').textContent()).trim() === before.focused);
+  await tick(page, 260);
+  await shot(page, 'handoff-failed');
+  const failedDone = (await logged(page, 'handoff.done')).pop();
+  await clickText(page, '.handoff .sw-foot .small-btn', 'Close');
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'close').length === n + 1, before.closes, { timeout: 4000 });
+  check('what was started for the switch is ended again, and the failure is recorded', failedDone.ok === false && /stopped while starting/.test(failedDone.error) && JSON.stringify(await tabs(page)) === JSON.stringify(before.tabs), failedDone);
+  // An expired sign-in: the agent's own sign-in is offered.
+  await page.evaluate(() => { window.__host.startAs = { grok: 'signIn' }; });
+  await startVia('grok', 'Unified');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => /needs you to sign in again/.test((document.querySelector('.handoff') || {}).textContent || ''), null, { timeout: 8000 });
+  const signIns = (await logged(page, 'agent.signIn')).length;
+  await clickText(page, '.handoff .sw-foot .small-btn', 'Sign in with Grok Build');
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'agent.signIn').length === n + 1, signIns, { timeout: 4000 });
+  check('an expired sign-in leads to the agent\'s own sign-in, in a terminal', (await logged(page, 'agent.signIn')).pop().agent === 'grok');
+  await page.evaluate(() => { window.__host.startAs = {}; });
+  await page.context().close();
+
+  // An agent that is still working, or waiting for an answer, is not handed over from.
+  page = await open({ agents: found, agentsAll });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await startVia('grok', 'Unified');
+  await page.locator('.sw-foot .pill.primary').click();
+  await ready(page);
+  const firstTalk = (await talk(page)).id;
+  await page.locator('.composer textarea').fill('slow');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.send.stop');
+  await startVia('claude', 'Native');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  check('while the agent works the handoff waits, and says why', /Grok Build is still working/.test(await page.locator('.handoff .why').textContent()) && await page.locator('.handoff .sw-foot .pill.primary').isDisabled());
+  await post(page, { type: 'unified.cancel', id: firstTalk });
+  await page.waitForFunction(() => !document.querySelector('.handoff .sw-foot .pill.primary').disabled, null, { timeout: 5000 });
+  check('once it is at rest the handoff can go ahead', /characters\./.test(await page.locator('.handoff .why').textContent()));
+  await page.keyboard.press('Escape');
+  await page.locator('.composer textarea').fill('edit notes.txt');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.item.permission .ask');
+  await startVia('claude', 'Native');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  check('a waiting permission request is never answered by a switch', /waiting for your answer/.test(await page.locator('.handoff .why').textContent()) && await page.locator('.handoff .sw-foot .pill.primary').isDisabled() && (await logged(page, 'unified.answer')).length === 0);
+  await page.keyboard.press('Escape');
+  await clickText(page, '.item.permission .ask-row .pill', 'Reject');
+  await ready(page);
+
+  // A second agent in the same folder: said where the person is about to start it.
+  await page.locator('.composer textarea').fill('slow');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.send.stop');
+  await startVia('grok', 'Unified');
+  check('the Switch says when another agent is at work in the folder', /Grok Build is working in this folder now\. Two agents in one folder/.test(await page.locator('.switch-panel .sw-scroll').textContent()));
+  await page.locator('.switch-panel .switch-row .switch').click();
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForFunction((id) => import('/js/main.js').then(({ focused }) => { const s = focused(); return s && s.kind === 'unified' && s.id !== id && s.view.state.phase === 'ready'; }), firstTalk, { timeout: 5000 });
+  const prompts = (await logged(page, 'unified.prompt')).length;
+  await page.locator('.sheet.talk:not([style*="display: none"]) .composer textarea').last().fill('say hi');
+  await page.keyboard.press('Enter');
+  await tick(page, 200);
+  const caution = await page.evaluate(async () => { const { focused } = await import('/js/main.js'); return focused().view.cautionEl.textContent; });
+  check('a message to a second agent in the folder is held for a second thought', /is working in this folder too/.test(caution) && /Press return again/.test(caution) && (await logged(page, 'unified.prompt')).length === prompts, caution);
+  await shot(page, 'conversation-caution');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((n) => window.__host.log.filter((m) => m.type === 'unified.prompt').length === n + 1, prompts, { timeout: 4000 });
+  check('pressing return again sends it: the choice is the person\'s', (await page.evaluate(async () => { const { focused } = await import('/js/main.js'); return focused().view.cautionEl.textContent; })) === '');
+
+  // A Native Mode agent that stops right after starting: its terminal is offered, nothing is opened by itself.
+  await page.evaluate(() => { window.__host.nativeUp = false; });
+  const tabsNow = await tabs(page);
+  await startVia('claude', 'Native');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForSelector('.handoff .part');
+  await page.locator('.handoff .sw-foot .pill.primary').click();
+  await page.waitForFunction(() => window.__host.log.filter((m) => m.type === 'spawn' && m.agent === 'claude').length === 1, null, { timeout: 5000 });
+  const heldID = await page.evaluate(() => window.__host.nextID - 1);
+  await page.evaluate((id) => { window.okk.program(id, 'Claude Code'); setTimeout(() => window.okk.program(id, null), 300); }, heldID);
+  await page.waitForFunction(() => /did not go through/.test((document.querySelector('.handoff') || {}).textContent || ''), null, { timeout: 8000 });
+  check('an agent that stops right after starting is not given a tab by itself', /stopped right after it started/.test(await sheet()) && JSON.stringify(await tabs(page)) === JSON.stringify(tabsNow), await sheet());
+  await clickText(page, '.handoff .sw-foot .small-btn', 'Show Claude Code');
+  await page.waitForFunction((n) => document.querySelectorAll('.bar .tab').length === n + 1, tabsNow.length, { timeout: 4000 });
+  check('its terminal can be looked at, when the person asks', (await tabs(page)).length === tabsNow.length + 1 && !(await page.locator('.handoff').count()));
+
+  // Switched off: nothing is kept, and the panel says so.
+  await page.evaluate(() => { window.__host.settings['continuity.enabled'] = false; window.okk.settings(window.__host.settings); });
+  await page.evaluate(() => window.okk.command('continuity.open'));
+  await page.waitForSelector('.context-panel .group');
+  check('with project context off the panel says so and shows no notes', /Project context is switched off/.test(await page.locator('.context-panel .body').textContent()) && (await page.locator('.context-panel textarea.notes').count()) === 0);
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
 } finally {
   await browser.close();

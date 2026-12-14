@@ -19,15 +19,26 @@
 // Environment: FAKE_ACP_AUTH=required makes session/new fail until `authenticate` is called;
 // FAKE_ACP_STATE=<folder> (or the arguments `--state <folder>`) keeps sessions there so
 // session/load can replay them; FAKE_ACP_PROTOCOL=<n> answers initialize with that protocol version.
+//
+// Two files in the state folder let a test ask for a start that goes wrong, without restarting
+// whatever starts the agent: `fail-next-start` (the agent stops at once; the file is removed
+// first, so the start after it is a normal one) and `sign-in-expired` (the saved sign-in is
+// refused for as long as the file is there).
 import { createInterface } from 'node:readline';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 const env = process.env;
 const stateArg = process.argv.indexOf('--state');
 const stateDir = env.FAKE_ACP_STATE || (stateArg > 0 ? process.argv[stateArg + 1] || '' : '');
 const sessions = new Map();
-let authenticated = env.FAKE_ACP_AUTH !== 'required';
+const told = (name) => !!stateDir && existsSync(join(stateDir, name));
+if (told('fail-next-start')) {
+  rmSync(join(stateDir, 'fail-next-start'), { force: true });
+  process.stderr.write('fake agent: told to stop at the start\n');
+  process.exit(3);
+}
+let authenticated = env.FAKE_ACP_AUTH !== 'required' && !told('sign-in-expired');
 let nextSession = 1;
 let nextRequest = 1000;
 const waiting = new Map();
@@ -175,6 +186,7 @@ function handle(m) {
     }
     case 'authenticate':
       if (p.methodId !== 'fake-token') return fail(id, -32602, 'Unknown sign-in method');
+      if (told('sign-in-expired')) return fail(id, -32000, 'The saved sign-in has expired');
       authenticated = true;
       return reply(id, {});
     case 'session/new': {

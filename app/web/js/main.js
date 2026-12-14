@@ -12,6 +12,8 @@ import { openPalette } from './palette.js';
 import { openSettings } from './settings.js';
 import { UnifiedView } from './unified.js';
 import { openSwitch, openOptions } from './switch.js';
+import { openContinuity, openHandoff } from './continuity.js';
+import { billing as billingOf } from './switchmodel.js';
 
 export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
 
@@ -315,6 +317,7 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh', kind = 'terminal' 
       onNative: () => newSession({ agent }),
       onSignIn: () => signIn(agent),
       shorten: (p) => (s.cwd && p.startsWith(s.cwd + '/') ? p.slice(s.cwd.length + 1) : shortPath(p)),
+      caution: () => { const o = busyHere(s.cwd, s); return o ? `${label(o)} is working in this folder too. ${TOGETHER}` : ''; },
     });
   } else {
     s.view = new TerminalView({
@@ -376,7 +379,7 @@ function estimateGrid(tree, id) {
 /// `signIn` runs an agent's own sign-in command in a terminal instead. `asleep` brings a
 /// conversation back without starting its agent.
 async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, prompt = null,
-  project = false, signIn = null, asleep = false, quiet = false, place }) {
+  project = false, signIn = null, asleep = false, quiet = false, hold = false, place }) {
   let s;
   try {
     if (agent && mode === 'unified') {
@@ -392,6 +395,7 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
         : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, prompt });
       s = makeSession(r.id, w.id, { agent, shell: r.shell });
       s.agentSession = r.agentSession || null;
+      s.cwd = r.cwd || cwd;
       s.signIn = signIn;
       // A choice the agent has no way to take is said, not dropped in silence.
       if (r.dropped && r.dropped.length) live.textContent = `${agentName(agent)} was started without your choice of ${r.dropped.join(' and ')}: it has no option for it.`;
@@ -401,11 +405,48 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
     return null;
   }
   if (agent) s.choice = { mode: mode === 'unified' ? 'unified' : 'native', model, effort };
+  if (s.kind === 'unified') loadConversation(s);
+  // A held session runs out of sight: it has no tab until `attachHeld` gives it one.
+  if (hold) { s.held = true; return s; }
   w.ids.push(s.id);
   w.tree = place(w.tree, s.id);
   w.focused = s.id;
-  if (s.kind === 'unified') loadConversation(s);
   return s;
+}
+
+/// Give a held session its tab, in the focused session's place on screen.
+function attachHeld(w, s, { focus = true } = {}) {
+  if (!s || !s.held || !sessions.has(s.id)) return;
+  if (!S.workspaces.includes(w)) { dropHeld(s); return; }
+  s.held = false;
+  w.ids.push(s.id);
+  if (focus || !w.tree) {
+    w.tree = placeReplace(w)(w.tree, s.id);
+    w.focused = s.id;
+    if (w === ws()) { renderNow(); focusSession(s.id); }
+  } else if (w === ws()) renderBar();
+  save();
+}
+
+/// End a held session that is not wanted after all. Only that session's own program is ended.
+function dropHeld(s) {
+  if (!s || !s.held || !sessions.has(s.id)) return;
+  if (s.exited !== null) { removeSession(s.id); return; }
+  s.closing = true;
+  native('close', { id: s.id });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/// Waits until `test` gives something, `alive` says no ('cancelled'), or time is up ('timeout').
+async function until(test, ms, alive = () => true) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = test();
+    if (v) return v;
+    if (!alive()) return 'cancelled';
+    if (Date.now() > end) return 'timeout';
+    await sleep(80);
+  }
 }
 
 const placeReplace = (w) => (tree, id) => (!tree ? L.leaf(id) : L.replaceLeaf(tree, w.focused, id));
@@ -462,10 +503,105 @@ async function newSession({ dir, ...start } = {}) {
 function openSwitcher({ prefer = null, dir = null } = {}) {
   const from = S.screen === 'workspace' ? focused() : null;
   openSwitch({
-    from, prefer: prefer || (from && from.agent) || null, canHandoff: false,
-    onStart: (choice) => startAgent(choice, { dir }),
+    // A handoff is offered in a workspace. It starts switched on when an agent is being left.
+    from, prefer: prefer || (from && from.agent) || null, canHandoff: !!from, handoff: !!(from && from.agent && from.exited === null),
+    busy: () => { const o = from ? busyHere(dir || from.cwd || ws().root) : null; return o ? `${label(o)} is working in this folder now. ${TOGETHER}` : ''; },
+    onStart: (choice, { handoff } = {}) => (handoff ? handover(choice, { from, dir }) : startAgent(choice, { dir })),
     onSignIn: (agent) => signIn(agent),
   });
+}
+
+/// Switching agents with a handoff, as one transaction (CONTINUITY.md). The person reads and
+/// approves the text first. The new agent is then started out of sight; the workspace changes
+/// only once it is ready and has the text. If anything fails, the workspace is as it was, and
+/// the session being left is never touched.
+async function handover(choice, { from = null, dir = null } = {}) {
+  const w = ws();
+  const a = (S.agentsAll || []).find((x) => x.id === choice.agent);
+  if (!w || !a) return;
+  const src = from && from.agent && from.exited === null && sessions.has(from.id) ? from : null;
+  const fromName = src ? agentName(src.agent) : null;
+  const cwd = dir || (from && sessions.has(from.id) && (await native('info', { id: from.id })).cwd) || w.root;
+  const sheet = openHandoff({
+    agent: a, choice, cwd, from: src, fromName,
+    onPlain: () => startAgent(choice, { dir: cwd }),
+    onSignIn: () => signIn(a.id),
+    onApprove: async (token, text) => {
+      const r = await runHandover(w, choice, cwd, text, sheet);
+      const s = r.session || null;
+      sheet.step('check', 'now');
+      const rec = await native('handoff.done', { token, ok: !!r.ok, error: r.error || '', to: a.name, provider: a.vendor,
+        billing: billingOf(a).word, mode: choice.mode, fromName: fromName || undefined }).catch(() => null);
+      sheet.step('check', 'done');
+      if (r.ok) {
+        sheet.step('open', 'done');
+        attachHeld(w, s);
+        sheet.close();
+        const said = `${a.name} has the handoff.${fromName ? ` ${fromName} stays open in its tab.` : ''}`;
+        // Quietly when all is well. Files that changed during the switch are worth a pause.
+        if (rec && rec.changed && rec.changed.length) notice(`${said} These changed in the folder during the switch: ${rec.changed.slice(0, 4).join(', ')}.`);
+        else live.textContent = said;
+        native('switch.used', { agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '' })
+          .then((u) => { if (u && u.switch) S.switch = u.switch; }, () => {});
+        return;
+      }
+      // What was started is ended again, unless it is a terminal that says why it stopped.
+      const terminal = !!(s && r.terminal && s.exited === null);
+      if (!sheet.alive()) {
+        if (terminal) { attachHeld(w, s, { focus: false }); notice(`${a.name} did not start. Its terminal is in a new tab.`); } else dropHeld(s);
+        return;
+      }
+      sheet.fail(r, { show: terminal ? () => attachHeld(w, s) : null, drop: () => dropHeld(s) });
+    },
+  });
+}
+
+/// Start the chosen agent out of sight and give it the approved text. Says how far it got.
+async function runHandover(w, choice, cwd, text, sheet) {
+  const name = agentName(choice.agent);
+  const start = { cwd, agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '', hold: true, quiet: true, place: placeReplace(w) };
+  sheet.step('start', 'now');
+  if (choice.mode === 'unified') {
+    const s = await spawn(w, start);
+    if (!s) return { ok: false, error: `${name} could not be started.` };
+    const phase = await until(() => { const p = s.view.state && s.view.state.phase; return p && p !== 'starting' ? p : null; }, 90000, sheet.alive);
+    if (phase !== 'ready') {
+      const st = s.view.state || {};
+      return { ok: false, session: s, signIn: phase === 'signIn',
+        error: phase === 'signIn' ? `${name} needs you to sign in again.` : phase === 'timeout' ? `${name} did not become ready in time.`
+          : phase === 'cancelled' ? 'The switch was stopped.' : [st.problem, st.detail].filter(Boolean).join(' ') || `${name} could not start.` };
+    }
+    sheet.step('start', 'done');
+    sheet.step('send', 'now');
+    const r = await native('unified.prompt', { id: s.id, text, handoff: true }).catch(() => null);
+    if (!r || !r.ok) return { ok: false, session: s, error: `${name} did not take the handoff.` };
+    sheet.step('send', 'done');
+    return { ok: true, session: s };
+  }
+  // Native Mode: the agent's own command takes the text as its first message. It counts as up
+  // when its program is in front in its terminal, or reports, and is still there a moment later.
+  const s = await spawn(w, { ...start, prompt: text });
+  if (!s) return { ok: false, error: `${name} could not be started.` };
+  const up = () => s.exited === null && !!(s.program || s.presence.reporting);
+  await until(() => (s.exited !== null ? 'ended' : up() ? 'up' : null), 12000);
+  if (up()) await sleep(1500);
+  if (!up()) return { ok: false, session: s, terminal: true, error: `${name} stopped right after it started.` };
+  sheet.step('start', 'done');
+  sheet.step('send', 'done');
+  return { ok: true, session: s };
+}
+
+/// Return to an earlier agent session through the agent's own resume.
+function returnToSession(rec, how) {
+  const start = { agent: rec.agent, mode: rec.mode === 'unified' ? 'unified' : 'native', dir: rec.folder };
+  return how === 'last' ? newSession({ ...start, resume: true }) : newSession({ ...start, resumeSession: rec.agentSession });
+}
+
+function openContext() {
+  const s = S.screen === 'workspace' ? focused() : null;
+  const w = ws();
+  if (!s || !w) return;
+  openContinuity({ id: s.id, cwd: w.root, onFocus: (id) => focusSession(id), onReturn: returnToSession });
 }
 
 /// Start what was chosen in the Switch: in this workspace, or from the Launchpad in a folder
@@ -611,6 +747,31 @@ function moveFocus(dir) {
 export function needsYou() {
   for (const w of S.workspaces) for (const id of w.ids) { const s = sessions.get(id); if (s && s.presence.notice) return s; }
   for (const w of S.workspaces) for (const id of w.ids) { const s = sessions.get(id); if (s && s.presence.state === 'needs') return s; }
+  return null;
+}
+
+/// Two agents at work in one folder can overwrite each other's changes. Okkutsu stops neither:
+/// it says so, once, when the second one starts working. (Version 0.3 gives each its own
+/// working folder.)
+function together(s) {
+  if (!s.agent || !s.cwd || s.held) return;
+  const other = busyHere(s.cwd, s);
+  if (!other) { s.saidTogether = null; return; }
+  if (s.saidTogether === other.id) return;
+  s.saidTogether = other.id;
+  live.textContent = `${label(s)} and ${label(other)} are both working in ${shortPath(s.cwd)}. ${TOGETHER}`;
+}
+
+const TOGETHER = 'Two agents in one folder can overwrite each other\'s changes.';
+
+/// Another agent session at work in a folder, if there is one. Where the person is about to
+/// put a second agent to work there, they are told first (the Switch, a conversation's message).
+function busyHere(cwd, except = null) {
+  if (!cwd) return null;
+  for (const o of sessions.values()) {
+    if (o === except || !o.agent || o.held || o.exited !== null || o.cwd !== cwd) continue;
+    if (o.kind === 'unified' ? o.view.state.phase === 'working' : o.presence.state === 'working') return o;
+  }
   return null;
 }
 
@@ -801,6 +962,7 @@ export function command(id, args) {
     case 'terminal.find': if (inWs) openFind(); break;
     case 'terminal.clear': if (focused()) focused().view.clear(); break;
     case 'switch.open': openSwitcher(args || {}); break;
+    case 'continuity.open': if (inWs) openContext(); break;
     case 'terminal.bigger': setSetting('terminal.fontSize', Math.min(32, S.settings['terminal.fontSize'] + 1)); break;
     case 'terminal.smaller': setSetting('terminal.fontSize', Math.max(9, S.settings['terminal.fontSize'] - 1)); break;
     case 'terminal.actualSize': setSetting('terminal.fontSize', 14); break;
@@ -974,8 +1136,12 @@ window.okk = {
       live.textContent = `${label(s)} needs you. ${p.reason}.`;
     }
     if (S.screen === 'workspace' && ws() && ws().ids.includes(id)) renderBar(); else if (S.screen === 'launchpad') render();
+    if (p.state === 'working' && was.state !== 'working') together(s);
+    if (S.handoffRefresh) S.handoffRefresh();
     uiState();
   },
+  /// A conversation's agent gave it an id of its own.
+  agentSession(id, sid) { const s = sessions.get(id); if (s) s.agentSession = sid; },
   program(id, name) {
     const s = sessions.get(id);
     if (!s) return;
@@ -1003,6 +1169,7 @@ window.okk = {
   /// Changes to Unified conversations, each with its number in that conversation.
   unified(list) {
     for (const { id, seq, e } of list) { const s = sessions.get(id); if (s && s.kind === 'unified') s.view.event(seq, e); }
+    if (S.handoffRefresh && list.some((x) => x.e && x.e.op === 'state')) S.handoffRefresh();
   },
   settings(all) { applySettings(all); },
   a11y(f) {

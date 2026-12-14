@@ -82,13 +82,14 @@ function effortSeg({ rows, selected, onPick, ownLabel }) {
 }
 
 /// The Switch. `ctx`: { from: the session being switched from (or null), prefer: agent id,
-/// onStart(choice, { handoff }) }.
+/// canHandoff: a handoff can be offered, handoff: it starts switched on, busy(): a sentence when
+/// another agent is at work in the folder, onStart(choice, { handoff }) }.
 export function openSwitch(ctx = {}) {
   const agents = S.agentsAll || [];
   let choice = M.initial(agents, recents(), ctx.prefer || null);
   if (!choice) return;
   let query = '';
-  let handoff = !!ctx.from && !!ctx.canHandoff;
+  let handoff = !!ctx.canHandoff && !!ctx.handoff;
   let capsOpen = false;
   let api = null;
   // What the agents say about themselves may have changed since the app started.
@@ -187,6 +188,7 @@ export function openSwitch(ctx = {}) {
       note.textContent = !choice.mode ? '' : [
         !c.model && !c.effort ? `${a.name} chooses its model itself. Change it inside ${a.name}.` : '',
         ctx.from ? 'This starts a new session. The one you have stays open in its tab.' : '',
+        ctx.busy ? ctx.busy() : '',
       ].filter(Boolean).join(' ');
     }
 
@@ -206,7 +208,7 @@ export function openSwitch(ctx = {}) {
       caps.append(table, h('div.gd', {}, a.checkedWith ? `Checked with ${a.name} ${a.checkedWith}.` : `Not checked on a Mac yet.`));
     }
 
-    const handoffRow = ctx.from && ctx.canHandoff ? h('div.switch-row', {},
+    const handoffRow = ctx.canHandoff ? h('div.switch-row', {},
       h('div.sw-text', {}, h('div', {}, 'Hand over this project\'s context'), h('span', {}, 'You read and approve exactly what is sent before anything starts.')),
       h('button.switch', { role: 'switch', 'aria-checked': String(handoff), 'aria-label': 'Hand over this project\'s context',
         onclick: (e) => { handoff = !handoff; e.currentTarget.setAttribute('aria-checked', String(handoff)); drawChoice(); } })) : null;
