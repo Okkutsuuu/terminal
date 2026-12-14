@@ -3,14 +3,18 @@
 What changed in each version, in plain words. Engineering detail is in DECISIONS.md and, for
 v0.1.1, AUDIT-V0.1.md.
 
-## 0.3 — in progress, December 2026 (Orchestration, not yet released)
+## 0.3.0 — 14 December 2026 (Orchestration, not yet released)
 
-Several agents on one project, each given a task by you, each in a working copy of its own.
-Built and tested on macOS with a stand-in agent, and run once on the development Mac with
-the real Claude Code and Grok Build: Claude Code built, Okkutsu ran the tests, Grok Build
-reviewed, the work was staged (26 of 26 checks). The build is labeled `0.3.0-rc.1`: a
-candidate that holds 0.2, 0.2.1 and 0.3 (below), not a release, because 0.2's own run with
-the real agents has not passed whole yet.
+What 0.3.0 gives you: everything of 0.2 Unification and 0.2.1 Orbital Motion (their sections
+below; neither was built as a number of its own, D-052), and Orchestration: several agents on
+one project, each given a task by you, each in a working copy of its own.
+
+All three passed their gates on the development Mac, the agents signed in with the owner's
+own plans: 0.2's acceptance run with Grok Build and Claude Code, 62 of 62 checks; 0.2.1's
+working arc measured again, 3.1 % of a core in all; and a run of two tasks in which Claude
+Code built, Okkutsu ran the tests, Grok Build reviewed and the work was staged, 26 of 26. The
+disk image is `Okkutsu-0.3.0.dmg`, signed ad hoc and not notarized, so its first launch needs
+the steps in TESTING.md A-1. Nothing is merged or released until the owner says so.
 ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and what is open.
 
 **New**
@@ -47,6 +51,11 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
 - **Without git** a run works one agent at a time in the folder itself, and says what it
   cannot do there.
 
+**Changed**
+
+- In the Switch, Grok Build's Stop in a conversation now says "partly": Stop asks Grok Build
+  to end the turn, and no run has tried that with the real program yet.
+
 **What it never does**
 
 - Answer an agent's question, or type into one.
@@ -62,6 +71,21 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
   agent could have written; a report could be written by the wrong agent; a file git ignores
   in your folder could be overwritten; a repository's filter programs were not accounted
   for. All repaired, each with a test (TESTING.md, A-8).
+- A second working copy was refused when the place for working copies was named through
+  `/private`, as `/tmp` and `/var` are on a Mac. The check failed closed, so nothing went
+  anywhere it should not, and a person's own working copies, under `~/.okkutsu/worktrees`,
+  were never affected. Found on the development Mac in the last round before release and
+  repaired, with a test (`0ca4dca`).
+
+**Known issues**
+
+- Not notarized: macOS warns at the first launch, and asks with every new build whether
+  Okkutsu may read a protected folder (Downloads, Documents, Desktop) when a project is in one.
+- Shown with the real agents once each, not many times: the two runs above. Not yet shown with
+  a real agent: a repair loop, two agents at work at once, Codex in a run, Stop in a Grok
+  Build conversation. In the Stage only YouTube's watch page has controls, and nothing was
+  tried signed in. The whole list is in RELEASE-READINESS.md ("Known limits", "Not verified
+  yet").
 
 **For developers**
 
@@ -83,11 +107,12 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
   checks such a picture on every run.
 - Decisions D-047 to D-052; D-033 and D-044 amended.
 
-## 0.2.1 — in progress, December 2026 (Orbital Motion, not yet released)
+## 0.2.1 — 14 December 2026 (Orbital Motion, in 0.3.0)
 
 Motion only: nothing was redesigned and nothing new was added to do. Built, tested and
-measured on macOS; RELEASE-READINESS.md has the numbers and what is still open. The rules are
-DESIGN.md 12; the reasons are D-046.
+measured on macOS, and its gate passed on the development Mac. It ships inside 0.3.0, never
+as a number of its own (D-052). RELEASE-READINESS.md has the numbers and what is still open.
+The rules are DESIGN.md 12; the reasons are D-046.
 
 **New**
 
@@ -143,14 +168,15 @@ DESIGN.md 12; the reasons are D-046.
   change as a cut (TESTING.md A-2, "Motion").
 - 207 Swift tests, 76 interface tests and 235 browser checks.
 
-## 0.2.0 — in progress, December 2026 (Unification, not yet released)
+## 0.2.0 — 14 December 2026 (Unification, in 0.3.0)
 
-Built and passing on macOS in CI with a stand-in agent, and on the development Mac. Run there
-three times with the real Grok Build and Claude Code: the Switch, a real task, the handoff
-and a picture work with the real programs (55 of 58 checks at the last try); returning to a
-closed conversation has not been shown with the real program yet, so this is not called
-done. Not yet tried with a screenshot from the real clipboard or signed in on real sites.
-RELEASE-READINESS.md says exactly what was checked where.
+Built and passing on macOS in CI with a stand-in agent, and on the development Mac. Its
+acceptance run there with the real Grok Build and Claude Code passed whole at the fourth try,
+62 of 62 checks: the Switch, a real task, the handoff, a picture, returning to a closed
+conversation, Smart Focus notices from both agents, and two failures on purpose recovered
+from. It ships inside 0.3.0, never as a number of its own (D-052). Not yet tried with a
+screenshot from the real clipboard or signed in on real sites. RELEASE-READINESS.md says
+exactly what was checked where.
 
 **New**
 
@@ -222,7 +248,8 @@ RELEASE-READINESS.md says exactly what was checked where.
 - Returning to a Grok Build conversation within a few seconds of closing it started a new
   conversation in its place: Grok Build will not reopen one while the process that had it is
   still ending. Okkutsu now asks again for up to ten seconds first. Found by the acceptance
-  run with the real Grok Build.
+  run with the real Grok Build; its fourth try returned to such a conversation with the real
+  program, loaded from Grok Build's own record.
 
 **For developers**
 

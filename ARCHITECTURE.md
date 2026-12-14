@@ -1,8 +1,9 @@
 # Architecture
 
-Status: built in `app/` (DECISIONS.md D-003 to D-043); this describes v0.2 as it stands on the
-working branch. Parts marked verified in [FEASIBILITY.md](FEASIBILITY.md) and
-[TESTING.md](TESTING.md) ran on a Mac. Last updated 14 December 2026.
+Status: built in `app/` (DECISIONS.md D-003 to D-052); this describes 0.3.0 (v0.2, v0.2.1 and
+v0.3) as it stands on the working branch. Parts marked verified in
+[FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md) ran on a Mac. Last updated 14
+December 2026.
 
 ## Shape
 

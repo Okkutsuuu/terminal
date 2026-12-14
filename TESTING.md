@@ -11,10 +11,18 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Last round, commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 once with the real agents (55 of 58: not a pass) | 14 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface) | 14 Dec 2026 |
+| Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 with the real agents (55 of 58: not a pass). Commit `b898598`: A-1 with the disk image, A-3 (114 interface), A-2 (311 of 311, the window in front, nothing "not checked"), and A-7 with the real agents, 62 of 62: v0.2's gate, the last of the three. Commits `8cdc859` and `0ca4dca`, labeled 0.3.0: A-1 with the disk image, A-3, and A-2 of the copy installed from the disk image (below) | 14 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface); commit `985286e`: A-1 with the disk image, A-2 (302 of 302), the crash run (17 of 17), A-3 (231 Swift, 114 interface); commit `0ca4dca`, the code of 0.3.0: the same, with 232 Swift tests | 14 Dec 2026 |
 | CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
+
+**The release, 14 December.** The development Mac built `0.3.0` twice, and each time checked
+the app as a person gets it, copied out of the disk image into a temporary folder: at commit
+`8cdc859`, A-1 with the disk image, A-3 (231 Swift, 114 interface) and A-2 of the installed
+copy (311 of 311); at commit `0ca4dca`, the same with 232 Swift tests, and the installed
+copy's self-test twice (311 of 311 each). The first of those rounds found that a second
+working copy was refused in a place named through `/private`; `0ca4dca` repairs it, with a
+test (RELEASE-READINESS.md, v0.3, "Verified").
 
 ## The v0.1 app
 
@@ -304,6 +312,17 @@ the next push: 302 of 302, the check passing. The check now waits up to three se
 key, so a late one has its real time, and says which of the six changes was slow and how
 long the display went without a frame in it; what fails is as before.
 
+**The acceptance run (A-7), fourth try, commit `b898598`: 62 of 62 in 64 seconds. The gate.** It
+ran on the build of the seventh round, and started once the Mac had been left alone for 60
+seconds with the screen unlocked, the display awake and nothing in full screen. Okkutsu was in
+front for the whole run, no key or click reached the Mac, and all 15 pictures are of a visible
+window. Returning to the closed Grok Build conversation, never reached before, worked with the
+real program: it was loaded from Grok Build's own record and the agent said what it had added.
+The picture the run sent was 2880 by 1800 and drawn all over; Grok Build read seven of its
+code's eight characters exactly and took a W for an M, which counts as read under the run's
+one-character rule and is written down as `near`. RELEASE-READINESS.md has the account, and what
+the run still does not show.
+
 **Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
 the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
 you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
@@ -395,7 +414,9 @@ cd app && scripts/acceptance.sh
 ```
 
 The gate for v0.2 (RELEASE-READINESS.md), on a Mac where Grok Build and Claude Code are signed
-in. It makes a throwaway git repository with a three-line calculator and a test, opens it as a
+in. **Passed whole on the development Mac, 14 Dec 2026, commit `b898598`, at the fourth try:
+62 of 62 in 64 seconds** (RELEASE-READINESS.md, "The acceptance run", has every try). It
+makes a throwaway git repository with a three-line calculator and a test, opens it as a
 project, and then drives the real app as a person would (D-044 says exactly what it may press):
 
 1. Both agents are found, signed in on the owner's own plans, with no billing variable set.
@@ -436,9 +457,10 @@ project, and then drives the real app as a person would (D-044 says exactly what
    history must be as they were.
 
 It takes about three minutes when all goes well (the second run took 2 minutes 17 seconds,
-the third 73 seconds without the return), longer when an agent is slow, and uses a little of
-both plans. Three tries so far, none a whole pass: RELEASE-READINESS.md ("The acceptance
-run") has each, with what failed and why. Results:
+the third 73 seconds without the return, the fourth 64 seconds with it), longer when an agent
+is slow, and uses a little of both plans. Four tries: the first three did not pass whole, and
+the fourth, 62 of 62, is v0.2's gate; RELEASE-READINESS.md ("The acceptance run") has each,
+with what failed and why. Results:
 `app/results/accept/results.json`, with pictures. Not run in CI: there are no agents there.
 Leave the Mac alone while it runs: a key that reaches the app is a key in the run (Escape
 stops an agent's turn), and quitting the app ends it. A run that is quit still writes what
@@ -501,7 +523,7 @@ script, not of the app, and not macOS verification.
 
 Four layers, from the rules to the real app. None of them starts a real agent: the self-test
 uses only the stand-in (`Tests/fixtures/fake-acp-agent.mjs`), so it costs nothing of the
-owner's plans. A run with the real agents is still to do on a Mac (RELEASE-READINESS.md).
+owner's plans. A run with the real agents is A-9, done once on the development Mac (26 of 26).
 
 **The rules** (`web/test/orchmodel.test.mjs`, 32 tests, part of `npm test`). A run is data
 and its rules are plain functions, so every rule is tried without a host or a page: tasks
@@ -513,13 +535,14 @@ person; what the person decides is said as theirs; closing Okkutsu leaves the ru
 kept run is read back as known fields only; the two words read from a report and nothing
 else; characters that cannot be seen are written out.
 
-**Git, with the real git** (`OrchestrationTests`, 22 XCTest cases; `ContinuityTests` for the
+**Git, with the real git** (`OrchestrationTests`, 23 XCTest cases; `ContinuityTests` for the
 filter rules). Each makes a throwaway repository with an uncommitted change and an untracked
 file of "the person's", and checks afterwards that both are as they were.
 
 | What must hold | Test |
 |---|---|
 | A working copy is made without touching the person's folder; a copy that could not be made leaves no branch | `testAWorkingCopyIsMadeWithoutTouchingThePersonsFolder`, `testACopyThatCouldNotBeMadeLeavesNoBranch` |
+| A second working copy is made in a place named through `/private`, and a path that climbs out of the place is still refused | `testASecondWorkingCopyIsMadeUnderAPlaceSpelledWithPrivate` |
 | The repository's hooks never run for Okkutsu's calls | `testTheRepositorysHooksDoNotRunForOkkutsusCommands` |
 | Work is committed to the copy's own branch and nowhere else, whatever else shares its name, and not from a folder the copy's settings point at | `testWorkIsCommittedToItsOwnBranchAndNowhereElse`, `testANameThatReadsLikeTheBranchDoesNotChangeWhatIsCommittedOrStaged`, `testACopyThatPointsAtAnotherFolderIsNotCommitted` |
 | Bringing in leaves the changes staged and uncommitted; git refuses to overwrite the person's work, and nothing moves | `testStagingLeavesTheChangesUncommittedAndGitRefusesToOverwriteThePersonsWork` |
@@ -603,6 +626,12 @@ on its own for security and for correctness (SECURITY.md, "Orchestration").
 - Pictures, from the real clipboard and the real Finder (the acceptance run uses a pasteboard
   of its own): a screenshot taken to the clipboard and pasted with `⌘V` into a conversation
   and into a terminal; a picture file dragged in from Finder; "Copy Image" in Safari or Chrome.
+- Stop in a Grok Build conversation while it works: the turn ends and the conversation stays
+  usable. No run presses it, so the Switch says "partly" for Grok Build's cancel until it has
+  been seen to work (`app/config/agents.json`, PROVIDERS.md).
+- `@path` in a first message, and a pasted picture's path, with Claude Code, Codex and Grok
+  Build each: whether the agent reads the file as text, attaches it, or ignores it
+  (SECURITY.md, "Known risks to watch"). No acceptance run checks this.
 
 ## Phase 0 spike
 

@@ -32,7 +32,7 @@ the last row hold. Okkutsu never scrapes terminal text to fake structured events
 
 ## Summary
 
-What v0.2 offers:
+What 0.3.0 offers (the same as v0.2: v0.3 changed nothing about how an agent is run):
 
 | Agent | Installed on the dev Mac | Native Mode | Unified Mode in v0.2 | Why |
 |---|---|---|---|---|
@@ -96,7 +96,7 @@ Environment variables are looked at by name only.
 | Agent | Version and identity | Signed in, and who pays | Models |
 |---|---|---|---|
 | Claude Code | `claude --version` (must contain "Claude Code") | `claude auth status --json`: `loggedIn`, `authMethod`, `apiProvider`, `subscriptionType` [mac] | The catalog's short names (`fable`, `opus`, `sonnet`, `haiku`); it has no command that lists models |
-| Codex | `codex --version` | `codex login status`: "Not logged in" [ran]; the signed-in wording is [unverified] on the Mac, so an unrecognised answer shows as "billing not known" | `codex debug models --bundled`: the catalog built into that copy, with each model's reasoning levels [mac] |
+| Codex | `codex --version` | `codex login status`: "Not logged in" [ran]; "Logged in using ChatGPT" when signed in with a ChatGPT plan [mac, 0.177.1]; an answer it does not recognise shows as "billing not known" | `codex debug models --bundled`: the catalog built into that copy, with each model's reasoning levels [mac] |
 | Grok Build | `grok --version`; `grok --help` must contain "Grok Build" | `grok models` prints "You are not authenticated." when signed out [mac] | `grok models`: "Available models", the default marked [mac] |
 | OpenCode | `opencode --version` | Not asked | Not asked |
 
@@ -143,13 +143,13 @@ Environment variables are looked at by name only.
   first message is read. In 2.1.346 its two answers have no numbers and its pointer starts on
   "No, exit" [mac, 14 Dec 2026]; earlier versions numbered them with "Yes" first. Okkutsu
   never answers it (the tab says "needs you: asks to trust this folder"). Only the acceptance
-  run does, in its own throwaway folder, and it reads the layout instead of assuming one
+  runs do, in their own throwaway folders, and they read the layout instead of assuming one
   (D-044). In a git worktree the plain answer reads "Yes, I trust this folder and its
   repository" [mac, the run of 14 Dec 2026]: the question comes for a run's working copy
   too, once per copy.
 - **What it does without asking is its own setting.** On the development Mac it runs in its
-  "auto mode" (the owner's setting there): it asked nothing before its edits in either
-  acceptance run, and in one it said it had run `git status`, `git diff` and `cat` although
+  "auto mode" (the owner's setting there): it asked nothing before its edits in any of the
+  acceptance runs, and in one it said it had run `git status`, `git diff` and `cat` although
   its message asked for no command [mac, 14 Dec 2026]. Okkutsu passes no permission flag and
   changes no setting, so a brief's "run no command" is a request to the agent, not a control.
 - **A brief as its first message, and its report** [mac, the run of 14 Dec 2026]: a brief of
@@ -239,8 +239,10 @@ Environment variables are looked at by name only.
   the resume failed at "attach", `held_by_other_process`). Two seconds after Okkutsu closed the
   conversation that was still so. Okkutsu asks again, a second apart, for up to ten seconds
   after it closed a conversation itself, and only then starts a new one and says so. A
-  conversation Okkutsu did not just close is not waited for. Not yet shown to work with the
-  real program: the third acceptance run never reached it.
+  conversation Okkutsu did not just close is not waited for. Shown to work with the real
+  program in the fourth acceptance run [mac, commit `b898598`, 14 Dec 2026]: Okkutsu returned to
+  the closed conversation, Grok Build loaded it from its own record, and asked what it had
+  added, it answered `multiply`. Whether that return needed a second asking was not recorded.
 - **Its requests, 2.0.21** [mac, the runs of 14 Dec 2026]: before each edit and before
   writing a new file it sends `session/request_permission` naming the file by its whole
   path ("Edit" or "Write", then the path), with the answers "Yes" (allow once), one that
@@ -259,7 +261,9 @@ Environment variables are looked at by name only.
   A full turn with a real picture inside the app [mac, the acceptance runs of 14 Dec 2026]:
   the picture is taken and the turn answered from it. Off a picture of the whole window
   with one pixel to a point (letters 11 pixels tall) it read seven of eight characters of a
-  code right; small text in a picture is read as well as the model reads it.
+  code right; off one with every pixel the display has (2880 by 1800, capitals 21 pixels
+  tall) it again read seven of eight, a `W` taken for an `M` [mac, the fourth run]. Small text
+  in a picture is read as well as the model reads it.
 - **Status** OSC 7501 only if the terminal answers the support query (Okkutsu does), else
   OSC 9 / 99 / 777 or BEL by terminal.
 
@@ -334,7 +338,7 @@ A run (ORCHESTRATION.md) changes nothing about how an agent is run: each task's 
 started exactly as the Switch would start it, in the mode its provider allows, with the
 person's own sign-in. What a run adds, per mode:
 
-| | Native Mode (Claude Code, Codex; Grok Build and OpenCode if chosen so) | Unified Mode (Grok Build, OpenCode 2) |
+| | Native Mode (Claude Code, Codex, OpenCode; Grok Build if chosen so) | Unified Mode (Grok Build) |
 |---|---|---|
 | How the brief reaches the agent | As the first message, on the agent's own command line, the same way an approved handoff does (D-037) | As the first turn of the conversation |
 | The agent's questions | Its own, in its terminal. Okkutsu never answers one | `session/request_permission`, answered by the person |
@@ -368,14 +372,15 @@ length whole, in one run on the development Mac (above, under each agent; RELEAS
 Kept here so nobody mistakes them for facts.
 
 1. Grok Build in Unified Mode inside the app. Done on the Mac, 14 Dec 2026: streaming, a
-   permission request allowed once, an image. Still open: cancel by the person, and loading
-   a closed conversation again (asked again for up to ten seconds; never reached with the
-   real program).
-2. The agent checks (`AgentProbe`) against the three installed agents, inside the app. Their
-   commands were run by hand on the Mac on 14 Dec 2026 and answer as the checks expect
+   permission request allowed once, an image, and (fourth acceptance run, commit `b898598`)
+   loading a closed conversation again from Grok Build's own record. Still open: cancel by
+   the person. No run has pressed Stop with the real program, so the Switch shows Grok
+   Build's Unified cancel as "partly" (`app/config/agents.json`, since 0.3.0).
+2. Done: the agent checks (`AgentProbe`) against the three installed agents, inside the app.
+   Their commands were run by hand on the Mac on 14 Dec 2026 and answer as the checks expect
    (Claude Code: signed in, claude.ai plan; Codex: "Logged in using ChatGPT"; Grok Build: 56
-   models, default `grok-4.7`; none of the billing variables set). Inside the app they are
-   part of the acceptance run.
+   models, default `grok-4.7`; none of the billing variables set), and inside the app the
+   acceptance runs found all three installed, signed in and billed to their plans.
 3. Done: `codex login status` wording when signed in (above).
 4. Native image attach by pasted path, per agent, inside Okkutsu: does Claude Code, Codex and
    Grok Build each show its own image mark for a pasted path, with and without spaces in it.

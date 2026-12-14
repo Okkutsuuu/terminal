@@ -6,13 +6,12 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 ## What this is
 
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
-Smart Focus. Version in the tree: `0.3.0-rc.1`, a candidate and labeled as one (D-052). v0.1.1
-(v0.1 Foundation, audited and stabilized) is done. v0.2 Unification is built and its
-acceptance run with real agents on a Mac has not passed whole yet (55 of 58); v0.2.1 Orbital
-Motion is built on top of it and measured there, and has met its own gate; v0.3
-Orchestration is built on top of both, reviewed, passing on macOS with a stand-in agent, and
-run once on a Mac with real agents (26 of 26): its own gate is met too. The label stays a
-candidate until v0.2's gate passes. The app is in `app/`. Work follows ROADMAP.md. Read
+Smart Focus. Version in the tree: `0.3.0` (D-052). v0.1.1 (v0.1 Foundation, audited and
+stabilized) is done. v0.2 Unification, v0.2.1 Orbital Motion and v0.3 Orchestration are built
+on top of it, reviewed, passing on macOS with a stand-in agent, and each has met its gate on
+a Mac: v0.2's acceptance run with real agents passed 62 of 62, v0.2.1's working arc was
+measured again, and v0.3 was run once with real agents (26 of 26). Nothing is merged or
+released until the owner says so. The app is in `app/`. Work follows ROADMAP.md. Read
 [CURRENT_STATE.md](CURRENT_STATE.md) for where things stand right now.
 
 ## Documents

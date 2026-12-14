@@ -1,9 +1,9 @@
 # Okkutsu Terminal: product
 
 Status: v0.1 Foundation built and stabilized (v0.1.1). v0.2 Unification, v0.2.1 Orbital Motion
-and v0.3 Orchestration are built on top of it as one candidate (`0.3.0-rc.1`), each waiting for
-its last checks on a Mac ([ROADMAP.md](ROADMAP.md), [RELEASE-READINESS.md](RELEASE-READINESS.md)).
-Last updated 14 December 2026.
+and v0.3 Orchestration are built on top of it and have met their gates on a Mac: the tree is
+`0.3.0`, not merged or released until the owner says so ([ROADMAP.md](ROADMAP.md),
+[RELEASE-READINESS.md](RELEASE-READINESS.md)). Last updated 14 December 2026.
 
 Okkutsu Terminal is a standalone macOS terminal for people who work with coding agents. The
 terminal is the product: real pseudo-terminals, a native shell, and the agents people already use
@@ -83,8 +83,8 @@ Targeted improvements, not a redesign:
 
 ## v0.2 Unification: what it adds
 
-Built on the working branch; it is called done after its acceptance run on a real Mac
-([RELEASE-READINESS.md](RELEASE-READINESS.md)).
+Built on the working branch, and done: its acceptance run with the real Grok Build and Claude
+Code passed on the development Mac, 62 of 62 ([RELEASE-READINESS.md](RELEASE-READINESS.md)).
 
 | Area | Requirement |
 |---|---|
@@ -100,9 +100,9 @@ Unchanged from v0.1: no account, no backend, no telemetry; agents unmodified; Ze
 
 ## v0.3 Orchestration: what it adds
 
-Built on the working branch; it is called done after a round on a real Mac and a run with the
-real agents ([RELEASE-READINESS.md](RELEASE-READINESS.md)). How it works:
-[ORCHESTRATION.md](ORCHESTRATION.md).
+Built on the working branch, and done: a round on the development Mac, and a run there with
+the real Claude Code and Grok Build, 26 of 26 ([RELEASE-READINESS.md](RELEASE-READINESS.md)).
+How it works: [ORCHESTRATION.md](ORCHESTRATION.md).
 
 | Area | Requirement |
 |---|---|

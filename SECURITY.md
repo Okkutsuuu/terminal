@@ -1,9 +1,10 @@
 # Security
 
-Last updated 14 December 2026. Applies to v0.1.1 and to the v0.2 work in progress (agents in two
-modes, project context, handoffs, pictures). The audit behind the v0.1.1 changes is
-[AUDIT-V0.1.md](AUDIT-V0.1.md). Verification status of each control is in
-[FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md).
+Last updated 14 December 2026. Applies to 0.3.0: v0.1.1, v0.2 (agents in two modes, project
+context, handoffs, pictures, the Stage's sites and profiles), v0.2.1 (motion) and v0.3
+(orchestration). The audit behind the v0.1.1 changes is [AUDIT-V0.1.md](AUDIT-V0.1.md); what
+each later review found is under "Independent reviews" below. Verification status of each
+control is in [FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md).
 
 Okkutsu runs privileged local terminals and authenticated internet content in one app. The line
 between them is the most important boundary in the product.
@@ -367,6 +368,91 @@ overwritten; a repository's filter or Git LFS extension could be run or bypassed
 could take a session by its number alone. All are repaired (commits `348ee93`, `433c18d`),
 each with a test: TESTING.md lists them under A-8.
 
+## Independent reviews
+
+Each part that crosses a boundary was reviewed before anyone used it, by a reviewer who had not
+written it, and repaired before it was handed over. This is what each found, as recorded where
+it was repaired. Where that record gives no severity, or does not list the findings one by one,
+this says so rather than guess.
+
+- **v0.1**, before v0.1.1: [AUDIT-V0.1.md](AUDIT-V0.1.md), "Findings". No critical finding.
+- **Continuity: project context and handoffs** (v0.2; repaired in `2309a09`; D-033, D-034,
+  D-035 and D-037 amended or new). Two high and fourteen medium findings. None let anything be
+  sent before the person approved it. Which two were high is not recorded, and the repair
+  records the findings by area rather than one by one:
+  - A handoff was quoted into a command line that the person's login shell reads, with one
+    quoting rule for every shell; fish reads a backslash inside single quotes, so a file name
+    in a handoff was a path to a command. The text now waits in the new session's environment
+    and reaches the agent as one argument (D-037).
+  - The interface passed the approved text back to the host to start an agent with. The host
+    now keeps it, names it by a token, and gives it once to the agent it was prepared for
+    (D-034).
+  - A part of the sent text could pass for another, or for the person's words. Each part now
+    says where it comes from and whether the person changed it; names are on one line, odd
+    file names quoted, an agent's words quoted line by line (D-034).
+  - "Delivered" was said too easily. A switch now ends in one of six outcomes, each said in its
+    own words (D-035).
+  - Reading a repository (D-033): filter programs that only the repository names are now
+    switched off for a read; a bare repository lying in a folder, and a top folder that does
+    not hold the folder asked about, are refused; the network is off; and when git gives no
+    answer, nothing is shown, offered or recorded under a guess.
+  - The secret filter's rules were rewritten for Apple's pattern engine (no `\b`), unseen
+    characters are dropped first, and text is filtered before it is shortened.
+  - The record on disk: tolerant reading, an unreadable file moved aside, limits on every
+    read, written whole with mode 0600 from the start and never through a link, a failed
+    write said, and "forget everything" keeps the off switches.
+- **Vision: pictures** (v0.2; repaired in `e6c8cbd`; D-038 and D-039 amended). No critical
+  finding; one high, three medium and eight low. The repair commit records the high one only
+  as "one serious defect" and lists the repairs in nine groups:
+  - A picture that arrived late pulled the keyboard into a conversation's message box, out of
+    another session or an open panel, so the next words and a Return could send a message the
+    person was not looking at. The keyboard now stays where the person is (D-039).
+  - The helper wrote the PNG and the host checked only its first bytes, so a helper taken over
+    by a bad picture could hand bad bytes on to the interface. The helper now gives back
+    pixels only and the host writes every file (D-038).
+  - Looking at a saved picture read its file again; it is now shown from the bytes the host
+    wrote, and a saved file is never read back.
+  - "Attach an image" redraws for a terminal too; a file dropped on a terminal is still typed
+    as its own path, and the strip says so.
+  - "Received" needs the agent's own work on the turn; a message on its way when the agent
+    stops is said to be unknown.
+  - The clipboard is read only once a session takes a picture, and only kinds it lists; files
+    count only when listed as files.
+  - Limits apply before reading (waiting, kept per session, declared pixels); files are read
+    from one opening, never a pipe; names with unseen characters are not typed.
+  - The helper is let go after each picture, its page load has a deadline, and its data store
+    is given a proxy that leads nowhere (the proxy's effect is still unverified on a Mac).
+  - The Stage takes no file drops, and cut, copy and paste go to the Stage only when the
+    keyboard is there.
+- **The Stage: sites, profiles and windows** (v0.2; repaired in `928aaa3`; D-045). It found no
+  way from a page to the terminal side and no mixing of profiles' stores. No severities were
+  recorded. Found and repaired:
+  - A page could make the Stage show another site's name over its own content, because
+    WebKit names a load as soon as it starts. The Stage now names the page that has arrived.
+  - A platform's name and controls also went to a page at its host over `http://` or on
+    another port. Now only over https on the usual port; every other page is named by its
+    address.
+  - A web view that was let go had no delegate, so WebKit could hand an address it cannot load
+    to macOS to open in another app. It now keeps one that refuses every load, window and
+    capture.
+  - Signing out left the open page open, able to write back what was being removed. The web
+    view is now closed first.
+  - A removed profile could be called removed while its emptied store was still on the Mac;
+    the address the Stage showed could be opened again under another profile; a damaged
+    `state.json` could stop the app or be written over. Each is repaired as D-045 says.
+  - What a page reports is now cut to known fields, one line each, at most ten a second.
+- **Motion** (v0.2.1; repaired in the commit that brought it in, `5fb0aed`; D-046). An
+  independent review of the whole motion work, not of security alone; no severities were
+  recorded. Found and repaired, each with a check: terminal text travelled with a pane whose
+  corner moved (592 px with the Stage on the left) and faded with a new pane; a tab change
+  counted as a layout change; the regions that tell a click from a window drag were measured
+  while a tab was still growing; a conversation wrapped its text again on every frame of an
+  eased layout (frames of up to 48 ms with 1,200 items); a menu near the window's edge was
+  placed from its size while growing; and the Stage, shown within a moment of a panel
+  closing, could be covered again.
+- **Orchestration** (v0.3): two reviews at `50ddb21`, 18 and 28 findings, 2 critical and 10
+  high; see "The reviews" under "Orchestration" above, and TESTING.md A-8 for the test of each.
+
 ## Known risks to watch
 
 | Risk | Mitigation |
@@ -399,7 +485,7 @@ each with a test: TESTING.md lists them under A-8.
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
 | In Native Mode a handoff is the agent's command-line argument (and, until the agent starts, in the session's environment), visible to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
 | A login shell Okkutsu does not know how to write a command line for | Only zsh, bash, sh, dash, ksh and fish get a first message; with any other, a Native Mode handoff is not offered (D-037) |
-| An agent treats `@path` inside a first message as "attach this file" | Not yet checked on a Mac for Claude Code, Codex and Grok Build. The text names files only as git prints them and says file names are data; the agent runs as the person and could read the file anyway. To verify in the v0.2 acceptance run |
+| An agent treats `@path` inside a first message as "attach this file" | Not yet checked on a Mac for Claude Code, Codex and Grok Build, and the acceptance runs do not check it: it is still to try by hand. The text names files only as git prints them and says file names are data; the agent runs as the person and could read the file anyway |
 | A git older than 2.31 does not take settings from the environment, so a repository's filter program would run | The reader checks that git took the settings and reads nothing if it did not |
 | The secret filter misses a secret of an unknown shape | The person reads the whole text before it is sent, and can edit or switch off any part |
 | An agent's reply or plan, or a file's name, carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent earlier; nobody checked it" on the sheet and in the sent text, are quoted or written on one line so they cannot pass for a part of their own, can be switched off, and the opening and closing tell the new agent that they are data and to trust the repository over the note. This lowers the risk; it cannot remove it |
@@ -413,7 +499,7 @@ each with a test: TESTING.md lists them under A-8.
 | A picture saved for a terminal can be read by the person's other programs while it exists | It holds only what the person chose to give an agent. It is removed with the picture, the session or the run |
 | An agent given a path has read the picture before the person removes it | Removing takes the file away, not what was read. The strip says only that the file was removed |
 | A file's name is made to type something into the terminal when dropped | Every character a shell of the sh family or fish could read is escaped (as Terminal does); names with control characters, or with characters that are read but not seen, are left out and the person is told. A shell with other rules (PowerShell, nushell) reads such a line its own way, as it would in Terminal |
-| A picture in a browser is copied together with its address, and the address was what the person meant to paste | In a session the picture is taken. The rule is narrow (no text, or text that is exactly the picture's address) and to be checked with Safari and Chrome in the v0.2 acceptance run |
+| A picture in a browser is copied together with its address, and the address was what the person meant to paste | In a session the picture is taken. The rule is narrow (no text, or text that is exactly the picture's address). Still to check by hand with Safari and Chrome (TESTING.md A-4): the acceptance runs use a pasteboard of their own |
 | A web page offers a link to a file on the Mac; the person copies it and pastes | It is pasted as the text it is. Files count as files only when the clipboard lists them as files, as the Finder does |
 | A file meant for a terminal is dropped on the Stage beside it | The Stage takes no file drops |
 | The keyboard is in the Stage and the person pastes | The paste goes to the Stage's page, as in a browser, and not into a terminal. Until v0.2 it went to the session in front. Not checked automatically: to try on the Mac |

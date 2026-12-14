@@ -53,7 +53,7 @@ terminal descriptor is closed exactly once, a paste cannot end itself, the Launc
 is gone (D-024), the Stage refuses capture, CI builds and tests every push on macOS (D-025).
 What was verified where is in [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
-## v0.2 Unification
+## v0.2 Unification (gate met 14 Dec 2026, in 0.3.0)
 
 One place to choose who does the work, a memory that belongs to the project and not to an agent,
 and pictures in prompts. Detail in [PROVIDERS.md](PROVIDERS.md) and
@@ -73,13 +73,16 @@ and pictures in prompts. Detail in [PROVIDERS.md](PROVIDERS.md) and
   documented attachment path only; raw image bytes are never written into a terminal.
 - **Stage.** Better behaved media and clearer controls, within each platform's rules.
 - **Gate.** Two agent integrations verified end to end on a real Mac in a throwaway git
-  repository, all v0.1.1 checks still passing, no measurable slowdown.
+  repository, all v0.1.1 checks still passing, no measurable slowdown. Met on 14 Dec 2026:
+  the acceptance run with Grok Build and Claude Code passed 62 of 62 at its fourth try
+  (RELEASE-READINESS.md).
 
-## v0.2.1 Orbital Motion
+## v0.2.1 Orbital Motion (gate met 14 Dec 2026, in 0.3.0)
 
-The motion system: DESIGN.md 12, decided in D-046. Written, reviewed independently and
-repaired; its checks pass in a browser with a stand-in host. Its build, its measurements on a
-Mac and its disk image are what is left (RELEASE-READINESS.md).
+The motion system: DESIGN.md 12, decided in D-046. Built, reviewed independently and
+repaired, then built, tested and measured on the development Mac. The one thing found there,
+the working arc's cost, is repaired and was measured again: it costs what an idle shell costs
+(RELEASE-READINESS.md).
 
 An orbit that answers the pointer and the agent being chosen, the Launchpad leaving above a
 workspace that is already in use, layout that eases (the Stage shown, hidden, docked, floated;
@@ -94,13 +97,13 @@ AUDIT-V0.1.md A-04).
   nothing slower to answer, no measurable cost to the terminal, everything that worked still
   working, and a disk image built.
 
-## v0.3 Orchestration
+## v0.3 Orchestration (gate met 14 Dec 2026, in 0.3.0)
 
 Several agents on one project without stepping on each other. How it works is in
 [ORCHESTRATION.md](ORCHESTRATION.md), decided in D-047 to D-051. Built, reviewed twice
-independently and repaired; two whole runs pass in the real app on macOS in CI with a stand-in
-agent. A round on the development Mac and a run with the real agents are what is left
-(RELEASE-READINESS.md).
+independently and repaired; two whole runs pass in the real app on macOS with a stand-in
+agent, in CI and on the development Mac, and a run there with the real Claude Code and Grok
+Build passed 26 of 26 (RELEASE-READINESS.md).
 
 - An Agents panel that shows every task of a run: its agent, model and provider, where it
   works, its state, what it waits for, what it changed and how its tests ended.
@@ -131,15 +134,17 @@ on the Launchpad's resume card, attachments as a palette command.
 Nothing here is planned work until the owner says so. In the order that would do most for a
 person using it:
 
-1. **Finish what only a Mac and the owner can finish.** v0.2's acceptance run once more
-   (the last gate still open), the target M3 with 16 GB, and the signed-in checks of the
-   Stage's sites (RELEASE-READINESS.md, "Needs the owner"). Then more runs of v0.3 with the
-   real agents than the one that passed: a repair loop, two agents at once, Codex.
+1. **Finish what only a Mac and the owner can finish.** The target M3 with 16 GB, the checks
+   by hand (TESTING.md A-4, P-3) and the signed-in checks of the Stage's sites (TESTING.md
+   P-4; RELEASE-READINESS.md, "Needs the owner"). Then more runs with the real agents than
+   the ones that passed: a repair loop, two agents at once, Codex, Stop in a Grok Build
+   conversation.
 2. **Signing and notarization** with a Developer ID, so the disk image opens on another Mac
    without the Gatekeeper warning and macOS stops asking about a protected folder with
    every new build, and CI's actions pinned to commit hashes.
-3. **Merge order.** Pull requests #1, #2 and #3 are stacked; `main` holds only the design
-   commit and GitHub's default branch is still the design branch.
+3. **Merge order.** Pull requests #1, #2 and #4 (which supersedes #3) are
+   stacked; `main` holds only the design commit and GitHub's default branch is still the
+   design branch.
 4. **A run with real agents, grown from what the first one shows**: how each agent writes
    its report, how long briefs fare as a first message, and whether two attempts is the right
    default.

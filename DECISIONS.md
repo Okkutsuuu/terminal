@@ -1173,3 +1173,10 @@ holds Orchestration is mislabeled too.
 
 Rejected: staying at 0.1.1 (says less than is there); calling it 0.3.0 (says more than is
 verified).
+
+Closed on 14 Dec 2026. The third gate passed that day: v0.2's acceptance run, at its fourth
+try, 62 of 62 checks with the real Grok Build and Claude Code on the development Mac
+(RELEASE-READINESS.md). v0.2.1's and v0.3's gates had passed earlier the same day. The tree
+was labeled **0.3.0** in commit `8cdc859`: the app's Settings, the disk image's name
+(`Okkutsu-0.3.0.dmg`) and `TERM_PROGRAM_VERSION` say so. 0.2.0 and 0.2.1 stay unbuilt as
+numbers of their own, as above. No candidate had been handed over, so there was no `rc.2`.

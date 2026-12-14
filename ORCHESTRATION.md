@@ -4,11 +4,13 @@ How several agents work on one project in Okkutsu Terminal (v0.3): what a run is
 agent works, how a task ends, how work comes back into the project, and what Okkutsu never
 does. Decisions are D-047 to D-051. The security rules are in SECURITY.md ("Orchestration").
 
-**State: built on the working branch.** The rules, the git path, the host and the Agents panel
-are written, reviewed twice on their own (once for security, once for correctness) and
-repaired. A whole run with a stand-in agent passes on macOS in CI. It has not yet been run
-with the real agents on a Mac, and it is in no released version. RELEASE-READINESS.md says
-what was verified where.
+**State: done, in 0.3.0.** The rules, the git path, the host and the Agents panel are written,
+reviewed twice on their own (once for security, once for correctness) and repaired. Two whole
+runs with a stand-in agent pass in the self-test on macOS, in CI and on the development Mac.
+A run with the real Claude Code and Grok Build was made once on the development Mac (commit
+`d8215bf`, `scripts/acceptance.sh run`): 26 of 26 checks. 0.3.0 waits for the owner's word
+before it is merged or published. RELEASE-READINESS.md says what was verified where, and what
+that one run does not show.
 
 ## In one paragraph
 

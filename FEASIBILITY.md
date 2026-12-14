@@ -1,6 +1,7 @@
 # Feasibility
 
-Last updated 13 December 2026. Phase 0 on branch `phase0/feasibility`; app findings on `feat/v0.1-app`.
+Last updated 14 December 2026. Phase 0 on branch `phase0/feasibility`; what building the app
+found since is added below (v0.1 on `feat/v0.1-app`, v0.2 to v0.3 on the working branch).
 
 Everything marked **verified** ran on a real Mac through the spikes in `spikes/`. Everything else
 is marked **not verified**, with the reason. Raw results stay local (`spikes/host/results/`,
