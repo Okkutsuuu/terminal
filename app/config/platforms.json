@@ -9,12 +9,76 @@
     "tested": { "playback": true, "pause": true, "mute": true, "signedIn": false }
   },
   {
+    "id": "youtube-shorts",
+    "name": "YouTube Shorts",
+    "home": "https://www.youtube.com/shorts/",
+    "hosts": ["youtube.com"],
+    "paths": ["/shorts"],
+    "shape": "vertical",
+    "titleSuffix": " - YouTube",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
     "id": "instagram",
     "name": "Instagram",
-    "home": "https://www.instagram.com/reels/",
+    "home": "https://www.instagram.com/",
     "hosts": ["instagram.com"],
     "shape": "vertical",
     "titleSuffix": " • Instagram",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "instagram-reels",
+    "name": "Instagram Reels",
+    "home": "https://www.instagram.com/reels/",
+    "hosts": ["instagram.com"],
+    "paths": ["/reels", "/reel"],
+    "shape": "vertical",
+    "titleSuffix": " • Instagram",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "tiktok",
+    "name": "TikTok",
+    "home": "https://www.tiktok.com/",
+    "hosts": ["tiktok.com"],
+    "shape": "vertical",
+    "titleSuffix": " | TikTok",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "twitch",
+    "name": "Twitch",
+    "home": "https://www.twitch.tv/",
+    "hosts": ["twitch.tv"],
+    "shape": "landscape",
+    "titleSuffix": " - Twitch",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "x",
+    "name": "X",
+    "home": "https://x.com/",
+    "hosts": ["x.com", "twitter.com"],
+    "shape": "vertical",
+    "titleSuffix": " / X",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "reddit",
+    "name": "Reddit",
+    "home": "https://www.reddit.com/",
+    "hosts": ["reddit.com"],
+    "shape": "vertical",
+    "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
+  },
+  {
+    "id": "spotify",
+    "name": "Spotify",
+    "home": "https://open.spotify.com/",
+    "hosts": ["open.spotify.com"],
+    "shape": "landscape",
+    "titleSuffix": " | Spotify",
     "tested": { "playback": false, "pause": false, "mute": false, "signedIn": false }
   }
 ]

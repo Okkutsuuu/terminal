@@ -394,7 +394,10 @@ something.
 - **No agents found.** The orbit has no pills and the line below it reads "No coding agents
   found on this Mac. A plain shell works too."
 - **Motion.** The orbit turns slowly while the Launchpad is the front window, and stops
-  otherwise. Under reduced motion it is still.
+  otherwise. It gives way to the pointer, gathers at the agent under it, and sends a ripple
+  when one is chosen (section 12). Under reduced motion it is still. Opening a project never
+  waits for any of it: the Launchpad only fades above the workspace, which already has the
+  keys.
 
 ### 8.2 Sessions and tabs
 
@@ -738,30 +741,82 @@ veil is a flat tint.
 
 ## 12. Motion
 
+Since v0.2.1 this is **Orbital Motion** (D-046): the same durations and curves as approved,
+carried through everything that arrives, changes and leaves, and an orbit that answers. It is
+one system with four rules, and every part below follows them.
+
+1. **Nothing waits for it.** What arrives can be used from its first frame. What leaves is
+   out of reach of keys, pointer and assistive technology at once, and only fades after that.
+   No animation is queued behind another; a change made while one runs takes effect at once
+   and the motion carries on from where things are.
+2. **Terminal text does not move.** It appears as the program writes it, at its new size and
+   place at once, and reflows without easing. Nothing behind it animates. Only a sheet's far
+   edge moves over it.
+3. **It follows state.** Motion shows that something changed: a tab that is new, the tab now
+   in front, an agent starting to work, a choice that moved. Drawing the same state again
+   shows nothing.
+4. **It costs next to nothing when nothing is happening**, and is off under reduced motion.
+
 | Duration | Used for |
 |---|---|
-| 120 ms | Hover and press, hiding the Stage, closing a panel |
-| 180 ms | Things arriving: palette, menus, Settings, a tab turning into a notice, a change of appearance |
-| 240 ms | Layout changing: the Stage docking or changing shape, a split opening |
+| 120 ms | Hover and press, hiding the Stage, closing a panel, a choice changing in the Switch |
+| 180 ms | Things arriving: palette, menus, Settings, a new tab, a tab coming to the front or turning into a notice, another project's name and tabs, a change of appearance, the Launchpad leaving |
+| 240 ms | Layout changing: the Stage docking or changing shape, a split opening or closing |
+| 260 ms | A state landing with a little overshoot: an agent's glyph when its state turns, a handoff step when it is done |
+| 320 ms | The Launchpad arriving: its column, line by line 26 ms apart, and the agents' pills |
 
 - Arriving and moving use `cubic-bezier(0.2, 0, 0, 1)`. Leaving uses `cubic-bezier(0.4, 0, 1, 1)`.
-- **What moves.** The sheet's edge and the media when the Stage is shown, hidden, docked or
-  floated. A tab's fill when it becomes a notice. A panel's opacity and a 2 percent scale when it
-  opens. The working arc in a tab, one turn in 2.2 s, which is the only looping motion in the
-  working window and is 16 px across.
-- **What does not move.** Terminal text. It appears as the program writes it and reflows without
-  easing. During a drag the sheet follows the pointer directly. Easing is for discrete changes
-  only. Nothing animates behind terminal output.
-- **The orbit.** Eleven rings of short dashes on a tilted disc. Each ring turns at its own pace,
-  the inner ones faster, with periods from 170 s to 1129 s that grow with radius to the power
-  1.5, as real orbits do. The motion advances ten times a second, not at the display's rate, to
-  keep its cost low. It runs only on the Launchpad and only while that window is in front.
+  The two that land (260 ms, and the pills) use `cubic-bezier(0.2, 1.3, 0.3, 1)`, which passes
+  its mark by a few percent and settles.
+- **Panels and menus.** A panel arrives with its opacity and a rise of 6 px (the palette comes
+  down 6 px, from where it hangs); a menu grows from the corner it hangs from, from 96
+  percent. Closed, it is taken out of the page at that moment and fades for 120 ms in a place
+  nothing can reach. A panel that another replaces does not fade under it.
+- **Tabs.** A new tab arrives from 92 percent. The tab that comes to the front, and a tab that
+  turns into a notice, cross to their fill. The tabs of a project that was just opened do not
+  arrive one by one: the project's name and its tabs come in together, 3 px.
+- **The working arc**, one turn in 2.2 s, is still the only looping motion in the working
+  window and is 16 px across. It gathers speed and eases off once a turn, and a tab drawn
+  again carries the turn on. It is a layer of its own over its ring, so turning it paints
+  nothing. When an agent's state turns, its glyph lands at its new shape.
+- **Layout.** A change made in one step eases: the Stage shown, hidden, docked, floated, its
+  shape or side changing, a split opening or closing. A sheet eases its width and height and
+  never its corner; a sheet whose corner has to move goes there at once. A new sheet is
+  uncovered from its own corner. A conversation is not eased, because it would wrap its text
+  again at every width on the way. The Stage's column comes in 16 px from its side and its
+  own view fades in where it lands (240 ms docked, 180 ms floating); neither is moved or
+  resized in steps. A drag, a window being resized, another tab into the same pane and
+  another project are not changes in one step: those follow directly.
+- **Appearance.** Light to dark and back, the window's own colours cross over in 180 ms. The
+  terminal's change at once.
+- **The orbit.** Eleven rings of short dashes on a tilted disc, the approved picture, now a
+  little alive. Each ring is slightly out of round and turns its long axis slowly; each dash
+  keeps its own pace, faster when nearer, with periods that grow with radius to the power
+  1.5 as real orbits do (170 s to 1129 s); a slow ripple runs along each ring. Left alone it
+  is drawn ten times a second, never at the display's rate. It answers, and is drawn with the
+  display (sixty times a second at most) only while it does:
+  - the pointer: dashes within 130 px give way by up to 16 px and are carried a little round
+    it; a pointer that rests for 1.6 s lets them close in again;
+  - an agent: the dashes gather at the pill under the pointer or holding the keyboard, and
+    the pointer on that pill pushes nothing;
+  - choosing an agent: a ripple leaves its pill across the orbit, for 0.9 s;
+  - arriving: it opens out over 0.9 s; leaving: it opens further and fades with the Launchpad,
+    above a workspace that is already in use.
+  It runs only on the Launchpad and only while that window is in front. Its canvas covers the
+  orbit, about two fifths of the window, and not the window.
 - **Reduced motion.** With the system setting on, or Motion set to reduced in Settings,
-  transitions become cuts or cross-fades of 120 ms at most, the orbit is still, and the working
-  glyph is a still arc. Its shape still tells it apart from the other three states.
+  transitions become cuts or cross-fades of 120 ms at most, nothing is eased or carried, the
+  orbit is the approved still picture and answers nothing, and the working glyph is a still
+  arc. Its shape still tells it apart from the other three states.
+- **Low Power Mode.** The orbit keeps to its ten drawings a second and answers nothing.
+  Everything else is as usual: it is short and happens once.
+- **A window that is not in front** has a still orbit, as before, and starts no transition.
 - **Cost.** No transition may delay a keystroke reaching the terminal or the terminal's reply
-  reaching the screen. Typing latency, resize smoothness and video playback during transitions
-  have to be measured on the development Mac. No numbers exist yet.
+  reaching the screen. The self-test measures it on every run (TESTING.md A-2, "Motion"): how
+  often the orbit is drawn left alone and while it answers, what a drawing costs, the gaps
+  between the display's frames meanwhile, what the app's three processes use in each state,
+  and the echo of keys typed while the layout eases against the same change made as a cut.
+  The numbers are in RELEASE-READINESS.md.
 
 ## 13. Window sizes
 

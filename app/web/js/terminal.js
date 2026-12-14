@@ -2,6 +2,7 @@
 // everything the program writes is rendered as written.
 import { sheetGrid } from './layout.js';
 import { xtermTheme } from './tokens.js';
+import { sanitizePaste } from './paste.js';
 
 const FONTS = {
   jetbrains: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',
@@ -10,7 +11,7 @@ const FONTS = {
 };
 
 export class TerminalView {
-  constructor({ id, settings, theme, onInput, onResize, onTouch, onLink }) {
+  constructor({ id, settings, theme, screenReader, onInput, onResize, onTouch, onLink }) {
     this.id = id;
     this.onInput = onInput;
     this.onResize = onResize;
@@ -35,7 +36,8 @@ export class TerminalView {
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 1,
       theme: xtermTheme(theme),
-      screenReaderMode: false,
+      // The text copy of the screen that VoiceOver reads is kept only while VoiceOver is on.
+      screenReaderMode: !!screenReader,
     });
     this.search = new SearchAddon.SearchAddon();
     this.term.loadAddon(this.search);
@@ -67,6 +69,13 @@ export class TerminalView {
       this.renderer = 'webgl';
     } catch (e) { /* the DOM renderer stays */ }
     this.el.addEventListener('mousedown', () => this.onTouch(true));
+    // Every paste goes through paste() below, including one the page starts itself.
+    this.el.addEventListener('paste', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      if (text) this.paste(text);
+    }, true);
     this.calibrate();
   }
 
@@ -112,7 +121,9 @@ export class TerminalView {
     this.grid = g;
   }
 
-  write(data) { this.term.write(data); }
+  /// `done` runs once the terminal engine has taken the data in.
+  write(data, done) { this.term.write(data, done); }
+  setScreenReader(on) { if (this.term.options.screenReaderMode !== !!on) this.term.options.screenReaderMode = !!on; }
   focus() { this.term.focus(); }
   blur() { this.term.blur(); }
   setTheme(t) { this.term.options.theme = xtermTheme(t); }
@@ -137,7 +148,7 @@ export class TerminalView {
   hasSelection() { return this.term.hasSelection(); }
   selection() { return this.term.getSelection(); }
   selectAll() { this.term.selectAll(); }
-  paste(text) { this.term.paste(text); }
+  paste(text) { this.term.paste(sanitizePaste(text, this.term.modes.bracketedPasteMode)); }
   clear() { this.term.clear(); }
   dispose() { this.term.dispose(); this.el.remove(); }
 }

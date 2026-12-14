@@ -32,6 +32,17 @@ const ICONS = {
   down: '<path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/>',
   clear: '<path d="M3 4.5h10M3 8h6M3 11.5h4"/>',
   restart: '<path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.4h2.4"/>',
+  swap: '<path d="M3 5.25h9.5M10.25 3l2.25 2.25L10.25 7.5M13 10.75H3.5M5.75 8.5 3.5 10.75 5.75 13"/>',
+  attach: '<path d="M12.4 7.6 8.1 11.9a2.9 2.9 0 0 1-4.1-4.1l4.6-4.6a1.95 1.95 0 0 1 2.75 2.75L6.8 10.5a1 1 0 0 1-1.4-1.4l3.9-3.9"/>',
+  send: '<path d="M8 12.5v-9M4.25 7.25 8 3.5l3.75 3.75"/>',
+  stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1.75" fill="currentColor" stroke="none"/>',
+  file: '<path d="M4.5 2.5h4.25l3.25 3.25v6.75a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M8.75 2.75V6H12"/>',
+  edit: '<path d="M10.5 3.2a1.55 1.55 0 0 1 2.3 2.1l-6.9 7.2-3.1.8.7-3.1z"/>',
+  globe: '<circle cx="8" cy="8" r="5.25"/><path d="M2.9 8h10.2M8 2.75c1.5 1.4 2.3 3.2 2.3 5.25s-.8 3.85-2.3 5.25C6.5 11.85 5.7 10.05 5.7 8S6.5 4.15 8 2.75z"/>',
+  person: '<circle cx="8" cy="5.6" r="2.4"/><path d="M3.4 13c.5-2.3 2.3-3.6 4.6-3.6s4.1 1.3 4.6 3.6"/>',
+  agents: '<circle cx="8" cy="4.4" r="1.9"/><circle cx="3.9" cy="11.2" r="1.9"/><circle cx="12.1" cy="11.2" r="1.9"/>',
+  star: '<path d="m8 2.7 1.55 3.25 3.55.5-2.6 2.45.65 3.5L8 10.7l-3.15 1.7.65-3.5L2.9 6.45l3.55-.5z"/>',
+  starOn: '<path d="m8 2.7 1.55 3.25 3.55.5-2.6 2.45.65 3.5L8 10.7l-3.15 1.7.65-3.5L2.9 6.45l3.55-.5z" fill="currentColor"/>',
 };
 
 export function ico(name, size = 16, cls = '') {
@@ -72,7 +83,19 @@ export function presence(state, o = {}) {
   const size = o.size || 16;
   let inner = '';
   if (state === 'working') {
-    inner = `<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/><g class="spin"><path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${o.color || 'var(--signal)'}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${o.color || 'var(--signal)'}"/></g>`;
+    // Glyphs are drawn again whenever their bar is. The arc takes up its turn where the clock
+    // says it is, so a new drawing carries on from the last instead of starting over.
+    const turn = Math.round(performance.now() % 2200);
+    const c = o.color || 'var(--signal)';
+    const svg = (cls, body) => `<svg${cls} width="${size}" height="${size}" viewBox="0 0 16 16" fill="none">${body}</svg>`;
+    // The arc is a layer of its own that only turns, so the compositor can turn it: nothing is
+    // painted again while it does (measured: a turning group inside one drawing cost a sixth
+    // of a core).
+    return `<span aria-hidden="true" class="presence work" style="width:${size}px;height:${size}px">`
+      + svg('', '<circle cx="8" cy="8" r="5.25" stroke="var(--line2)" stroke-width="1.5"/>')
+      + `<span class="spin" style="animation-delay:-${turn}ms">`
+      + svg('', `<path d="M8 2.75A5.25 5.25 0 0 1 12.93 9.8" stroke="${c}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12.93" cy="9.8" r="1.7" fill="${c}"/>`)
+      + '</span></span>';
   } else if (state === 'done') {
     const c = o.color || 'var(--ok)';
     inner = `<circle cx="8" cy="8" r="5.25" stroke="${c}" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="${c}"/>`;

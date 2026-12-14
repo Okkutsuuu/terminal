@@ -1,6 +1,6 @@
 // The command palette: commands, sessions and projects, grouped as Sessions, Stage and
 // Workspace, each with its shortcut. It is what lets the bar stay short.
-import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, ws, center, shortPath, resume } from './main.js';
+import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, focused, ws, center, shortPath, resume, useProfile } from './main.js';
 import { h, frag } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
 import { capKeys } from './keys.js';
@@ -12,7 +12,8 @@ const ICON = {
   'session.focusDown': 'focus', 'terminal.find': 'search', 'terminal.clear': 'clear', 'terminal.bigger': 'prompt',
   'terminal.smaller': 'prompt', 'terminal.actualSize': 'prompt', 'stage.toggle': 'stage', 'stage.float': 'float',
   'stage.openLink': 'external', 'stage.openInBrowser': 'window', 'workspace.new': 'plus', 'workspace.open': 'folder',
-  'workspace.close': 'close', 'settings': 'sliders',
+  'workspace.close': 'close', 'settings': 'sliders', 'switch.open': 'swap', 'continuity.open': 'file', 'agents.open': 'agents',
+  'session.attachImage': 'attach',
 };
 const GROUPS = ['Sessions', 'Stage', 'Workspace'];
 
@@ -41,10 +42,13 @@ function lead(c) {
 function available(c, inWs) {
   const st = S.stage.state;
   if (c.id === 'palette' || c.id.startsWith('session.goto') || c.id === 'session.needsYou' || c.id === 'session.new') return false;
+  if (c.id === 'switch.open') return true;
+  // Find and clear act on a terminal; a conversation has neither.
+  if (c.id === 'terminal.find' || c.id === 'terminal.clear') return inWs && !!focused() && focused().kind === 'terminal';
   if (c.group === 'Sessions') return inWs;
   if (c.id === 'stage.playPause') return !!st.url && (st.canPause || !!st.quiet);
   if (c.id === 'stage.mute') return !!st.url && st.canMute;
-  if (c.id === 'stage.openInBrowser') return !!st.url;
+  if (c.id === 'stage.openInBrowser') return !!st.canOpenOutside;
   if (c.id === 'stage.float') return S.stage.visible || inWs;
   if (c.id === 'workspace.close') return inWs;
   if (c.id === 'workspace.launchpad') return inWs;
@@ -81,6 +85,8 @@ function items() {
     const p = S.platforms.find((x) => x.id === id);
     if (p) add('Stage', { title: `Watch ${p.name} in the Stage`, keywords: 'stage platform video', lead: ico('stage'), run: () => command('stage.platform', { id: p.id }) });
   }
+  const prof = S.stage.profiles;
+  if (prof.profiles.length > 1) for (const p of prof.profiles) if (p.id !== prof.current) add('Stage', { title: `Use the Stage profile ${p.name}`, keywords: 'stage profile account sign in', lead: ico('person'), run: () => useProfile(p.id) });
   if (S.workspaces.length > 1) S.workspaces.forEach((w, i) => { if (i !== S.current || !inWs) add('Workspace', { title: `Switch to ${w.name}`, detail: shortPath(w.root), keywords: 'workspace project', lead: ico('folder'), run: () => command('workspace.switch', { index: i }) }); });
   const canResume = new Set(S.agents.filter((a) => a.canResume).map((a) => a.id));
   for (const r of S.resumables) if (canResume.has(r.agent)) add('Workspace', { title: `Resume ${r.name} in ${r.project}`, detail: r.title || '', keywords: 'resume continue agent', lead: presence('idle'), run: () => resume(r) });

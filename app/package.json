@@ -2,8 +2,11 @@
   "name": "okkutsu-terminal",
   "private": true,
   "description": "Okkutsu Terminal: bundled interface dependencies (terminal engine and fonts). The app itself is Swift.",
+  "type": "module",
   "scripts": {
-    "test": "node --test web/test/"
+    "test": "node --test web/test/*.mjs",
+    "check": "node web/test/harness/check.mjs",
+    "harness": "node web/test/harness/serve.mjs"
   },
   "dependencies": {
     "@xterm/xterm": "6.0.0",
