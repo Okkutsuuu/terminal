@@ -20,9 +20,10 @@ renders of the interface are useful for layout, not for terminal, media or windo
 the app as a person gets it, copied out of the disk image into a temporary folder: at commit
 `8cdc859`, A-1 with the disk image, A-3 (231 Swift, 114 interface) and A-2 of the installed
 copy (311 of 311); at commit `0ca4dca`, the same with 232 Swift tests, and the installed
-copy's self-test twice (311 of 311 each). The first of those rounds found that a second
+copy's self-test three times (311 of 311 each). The first of those rounds found that a second
 working copy was refused in a place named through `/private`; `0ca4dca` repairs it, with a
-test (RELEASE-READINESS.md, v0.3, "Verified").
+test, and the last of those self-tests made both working copies in such a place
+(RELEASE-READINESS.md, v0.3, "Verified").
 
 ## The v0.1 app
 

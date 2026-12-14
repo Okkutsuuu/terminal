@@ -140,13 +140,15 @@ from macOS, its 41 pictures all of a visible window. Its measurements: keystroke
 terminal; the prompt back 0.13 s after Control-C in a flood; interface boot 229 ms; one idle
 shell 3.6 % of a core in all (host 1.2, interface 2.0, GPU 0.4), an agent's working arc 3.0 %
 (host 1.2, interface 1.4, GPU 0.4). A second self-test of the same copy, its results under
-`/tmp`: 311 of 311, the run of two agents at once among them. That run named its folders
-through `/tmp`, which the code before the repair took too: the `/private` spelling is proven
-by the Swift test, on the Mac and in CI, and not yet in the real app.
+`/tmp`: 311 of 311. A third, its results named through `/private/tmp` as in the try that
+failed at `8cdc859`, with the Mac in use meanwhile: 311 of 311, its 41 pictures all
+of a visible window, both working copies of the run of two agents made at paths spelled
+through `/private/tmp`, and both gone again when the run ended.
 
-CI at commit `0ca4dca`: the app and its disk image built, 232 of 232 Swift tests, 114 of 114
-interface unit tests, the self-test 302 of 302, the crash run 17 of 17; its Linux job passed
-the browser checks.
+CI at commit `0ca4dca`, and the same again at `bb5db91`, the first commit of documents after
+it: the app and its disk image built, 232 of 232 Swift tests, 114 of 114 interface unit
+tests, the self-test 302 of 302, the crash run 17 of 17; its Linux job passed the browser
+checks.
 
 The development Mac also built `badc210` earlier the same day: no compiler warnings, the
 disk image written (2,561,234 bytes), 108 of 108 interface tests and 231 of 231 Swift tests.

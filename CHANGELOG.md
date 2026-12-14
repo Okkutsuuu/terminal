@@ -75,7 +75,8 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
   `/private`, as `/tmp` and `/var` are on a Mac. The check failed closed, so nothing went
   anywhere it should not, and a person's own working copies, under `~/.okkutsu/worktrees`,
   were never affected. Found on the development Mac in the last round before release and
-  repaired, with a test (`0ca4dca`).
+  repaired, with a test (`0ca4dca`); the app installed from the disk image then made both
+  copies in such a place.
 
 **Known issues**
 
