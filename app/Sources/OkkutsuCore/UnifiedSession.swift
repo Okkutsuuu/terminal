@@ -417,7 +417,9 @@ public final class UnifiedSession {
         // Vendors add their own notifications (`_x.ai/…`); only the protocol's own are read.
         guard method == "session/update", let sid = sessionID, (params["sessionId"] as? String) == sid,
               let u = params["update"] as? [String: Any], let kind = u["sessionUpdate"] as? String else { return }
-        if phase == .working { accepted() }
+        // Only the agent's work on the turn shows that it took the message. Other updates
+        // (usage, its list of commands) can come at any time and say nothing about it.
+        if phase == .working, ["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"].contains(kind) { accepted() }
         switch kind {
         case "agent_message_chunk": text("agent", u)
         case "agent_thought_chunk": text("thought", u)
@@ -577,6 +579,12 @@ public final class UnifiedSession {
 
     private func fail(_ what: String, _ why: String) {
         guard phase != .closed else { return }
+        // A message still on its way when the agent stopped: whether it arrived is not known,
+        // and is not said either way.
+        if !turnAccepted, let id = turnUser, let at = position(id), (items[at]["sent"] as? String) == "pending" {
+            items[at]["sent"] = "unknown"
+            emit(["op": "item", "item": items[at]])
+        }
         tell(false)
         problem = what
         detail = String(why.prefix(2000))

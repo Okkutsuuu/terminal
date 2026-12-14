@@ -59,10 +59,10 @@ between them is the most important boundary in the product.
    permission rules, exactly as it does in its terminal.
 5. **A repository on disk** (untrusted input). Its settings and file names are data. Git is run
    in it read-only, with the programs it can name switched off (D-033).
-6. **The picture helper** (untrusted, holds nothing). A third web view, in no window, with no
-   message handler, no stored data and an empty page that may load nothing. Pictures are opened
-   there and nowhere else. Only one function's return value comes back from it, and the host
-   checks that like a stranger's (D-038).
+6. **The picture helper** (untrusted, holds nothing of Okkutsu's). A third web view, in no
+   window, with no message handler, no stored data and an empty page that may load nothing.
+   Pictures are opened there and nowhere else. Only pixels come back from it, checked like a
+   stranger's, and the host writes every picture file that is used from them (D-038).
 
 ## Rules
 
@@ -182,32 +182,47 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 
 ### Pictures (v0.2, Okkutsu Vision; D-038 to D-040)
 
-- The clipboard is read once, by the host, when the person pastes. Nothing watches it, and
-  nothing is ever written to it by Vision.
+- The clipboard is asked once, by the host, when the person pastes. A picture on it is read
+  only after a session has said it takes it. Nothing watches the clipboard, and Vision never
+  writes to it.
 - A picture stays on the Mac until the person sends it: with their message in a conversation,
   or by pressing Return on a path in a terminal. Okkutsu has no server and uploads nothing.
-- No picture is decoded in the host or in the interface. It is opened in the picture helper
-  (zone 6), drawn afresh as PNG or JPEG, and only that new picture is used. What the helper
-  gives back is checked: kind, plain base64, first bytes, weight, sides. A picture that fails
-  any check, takes too long or ends the helper's process is refused.
-- What a file is, is told from its first bytes. SVG and PDF are never opened as pictures.
-- A picture's bytes never go into a terminal. A terminal gets a path as text, escaped the way
-  Terminal escapes a dropped file. A path with a control character in it is not typed at all:
-  a new line in a file's name would arrive as the Return key.
+- No picture a person gave is decoded in the host. It is opened in the picture helper
+  (zone 6), which gives back plain pixels and nothing else. The host checks that there are
+  exactly as many pixels as the size says, within the bounds, and writes the PNG or JPEG
+  itself. The interface only ever shows pictures the host wrote that way; so does a file an
+  agent reads and an image block an agent is sent. A picture that fails the check, takes too
+  long or ends the helper's process is refused.
+- What a file is, is told from its first bytes. SVG and PDF are never opened as pictures. A
+  picture that says it has more than 100 million pixels is not opened.
+- A picture's bytes never go into a terminal. A terminal gets a path as text, escaped for
+  shells of the sh family and fish, the way Terminal escapes a dropped file. A path with a
+  control character in it is not typed at all (a new line in a file's name would arrive as
+  the Return key), nor one with characters that are read but not seen.
 - The path goes through the terminal's ordinary paste, so a program that asked for bracketed
   paste gets it as one paste, and Okkutsu never presses Return.
-- Okkutsu says "received" only when an agent took the message the picture went with. For a
+- A file dropped on a terminal, or pasted there after being copied in the Finder, is typed as
+  its own path and is not opened, copied or redrawn; when it is a picture, the strip says so.
+  Every other way of giving a picture redraws it.
+- A picture that arrives late never moves the keyboard: what the person types next goes where
+  they are, not into a message box behind a panel or beside another session.
+- Okkutsu says "received" only when an agent showed work on the message the picture went
+  with, or answered it. If the agent stopped first, it says that it is not known. For a
   terminal it says the picture was saved and where its path is, never that it was attached.
-- The interface names pictures by ids the host made. It holds previews, never a path and never
-  a waiting picture's bytes. The files it can cause to be read are only those the person
-  dropped, chose in the system's file panel, or had on the clipboard when they pasted. Dropped
-  paths stay in the host and are given once.
+- The interface cannot name a file to the host. Pictures are named by ids the host made; the
+  files the host can be made to read are only those the person dropped, chose in the system's
+  file panel, or had on the clipboard when they pasted. Dropped paths stay in the host and are
+  used once. The interface is given previews, the path text to put where the person types,
+  and a full picture when the person asks to look at one.
 - Picture files are private (0700 folder, 0600 files, made new, never through a link), named
-  by Okkutsu, and removed with the picture, the session or the run. What a run that was ended
-  without warning left behind is removed at the next launch, and only that (D-040).
+  by Okkutsu, and removed when the person removes the picture, when its session ends and when
+  Okkutsu quits. What a run that was ended without warning left behind is removed at the next
+  launch, and only that (D-040). A saved file is never read back by Okkutsu.
 - The Stage has no part in any of this. Every `images.` message comes through the interface's
   bridge, which takes messages only from the main frame of `okkutsu://app`; a site in the Stage
-  has no handler to call and no way to learn that a picture exists.
+  has no handler to call and no way to learn that a picture exists. The Stage takes no file
+  drops, so a file dragged over the window cannot land on a site. Cut, copy and paste go to
+  the Stage only when the keyboard is in it.
 
 ## Known risks to watch
 
@@ -232,12 +247,17 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
 | An agent's reply or plan, or a file's name, carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent earlier; nobody checked it" on the sheet and in the sent text, are quoted or written on one line so they cannot pass for a part of their own, can be switched off, and the opening and closing tell the new agent that they are data and to trust the repository over the note. This lowers the risk; it cannot remove it |
 | Agents run as the person, with the person's files and network | Okkutsu does not sandbox an agent: that is the agent's own job and its provider's. Okkutsu never answers an agent's permission request (D-029) |
 | A file git ignores changes during a switch and is not noticed | Said in CONTINUITY.md; the comparison covers what git reports as changed |
-| A malformed picture attacks the decoder | It is decoded only in the picture helper, a WebKit process with no bridge, no files and no data of Okkutsu's (D-038). If that process were taken over it would still sit in WebKit's sandbox beside WebKit's network process, holding one picture: keep macOS updated |
-| A picture carries hidden notes (location, device, a thumbnail of the uncropped original) | Only the redrawn picture goes on; nothing but pixels survives the redraw |
+| A malformed picture attacks the decoder | It is decoded only in the picture helper, a WebKit process with no bridge, no files and no data of Okkutsu's (D-038). Only pixels come back from it, and the host writes every file that is used, so a helper that was taken over cannot pass a bad file on to the interface or an agent. It would still sit in WebKit's sandbox beside WebKit's network process, holding the picture it was given, until the giving is done: keep macOS updated |
+| A helper that was taken over sends the picture it holds somewhere | Its page may load nothing and every navigation is refused, but that policy is kept by the helper's own process. Its data store is also given a proxy that leads nowhere, applied by WebKit's network process; the effect of that is unverified until tried on a Mac |
+| A picture carries hidden notes (location, device, a thumbnail of the uncropped original) | Only pixels come back from the helper, so nothing else goes on. Not so for a file dropped on a terminal: its own path is typed and the agent reads the original; the strip says so, and "Attach an image" gives a redrawn copy instead |
+| A small file that claims to be an enormous picture, to use up memory | PNG, JPEG and GIF headers are read first and anything over 100 million pixels is refused. Other kinds are left to the helper, whose process is the one that suffers; it is given 30 seconds |
 | A picture saved for a terminal can be read by the person's other programs while it exists | It holds only what the person chose to give an agent. It is removed with the picture, the session or the run |
 | An agent given a path has read the picture before the person removes it | Removing takes the file away, not what was read. The strip says only that the file was removed |
-| A file's name is made to type something into the terminal when dropped | Every character a shell could read is escaped; names with control characters are left out and the person is told |
-| A picture in a browser is copied together with a link, and the link was what the person meant to paste | In a session the picture is taken. The rule is narrow (text that is empty, or a link beside a picture) and to be checked with Safari and Chrome in the v0.2 acceptance run |
+| A file's name is made to type something into the terminal when dropped | Every character a shell of the sh family or fish could read is escaped (as Terminal does); names with control characters, or with characters that are read but not seen, are left out and the person is told. A shell with other rules (PowerShell, nushell) reads such a line its own way, as it would in Terminal |
+| A picture in a browser is copied together with its address, and the address was what the person meant to paste | In a session the picture is taken. The rule is narrow (no text, or text that is exactly the picture's address) and to be checked with Safari and Chrome in the v0.2 acceptance run |
+| A web page offers a link to a file on the Mac; the person copies it and pastes | It is pasted as the text it is. Files count as files only when the clipboard lists them as files, as the Finder does |
+| A file meant for a terminal is dropped on the Stage beside it | The Stage takes no file drops |
+| The keyboard is in the Stage and the person pastes | The paste goes to the Stage's page, as in a browser, and not into a terminal. Until v0.2 it went to the session in front. Not checked automatically: to try on the Mac |
 | An agent in a terminal treats a pasted path differently than its documents say | The strip never claims the agent took it; the agent's own `[Image #N]` mark is the confirmation. Per agent: PROVIDERS.md, to verify on the Mac |
 
 ## Checked on every self-test run
@@ -250,8 +270,11 @@ A paste containing an end-of-paste marker reaches the program as one paste. Sinc
 that only claim to be a picture are refused; a picture pasted into a terminal arrives there as
 a path and never as bytes; its file is a real picture, private (0700 / 0600), and gone when
 removed or when its session closes; a picture waiting for a conversation is in memory, not in
-a file, and nothing is held after it is sent; "received" appears only after the stand-in agent
-took the message, and a refused message says "Not sent."
+a file, and its bytes are no longer held after it is sent (a small preview stays with the
+message); "received" appears only after the stand-in agent
+took the message, and a refused message says "Not sent." A picture too heavy to send comes
+back smaller, as a JPEG the host wrote; no more than eight wait at a time; a picture chosen
+for a terminal is a private copy, and a dropped one is said to be the file itself.
 
 ## Reporting
 

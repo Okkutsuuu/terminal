@@ -1,6 +1,8 @@
 // Okkutsu Vision's small shared parts: how a picture that waits to be sent, or was saved for a
-// terminal, is shown and described. The pictures themselves are the host's (ImageHost.swift):
-// the interface holds a small preview and an id, never a path and never the bytes.
+// terminal, is shown and described. The pictures themselves are the host's (ImageHost.swift).
+// The interface is given a small preview and an id for each, the path text to put where the
+// person types, and the full picture when the person asks to look at one. It cannot name a
+// file to the host. Every picture it shows was written by the host from plain pixels (D-038).
 import { h, frag } from './dom.js';
 import { ico } from './icons.js';
 

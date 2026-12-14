@@ -34,7 +34,7 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: Self.controlScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         wc.userContentController = ucc
-        webView = WKWebView(frame: .zero, configuration: wc)
+        webView = StageWebView(frame: .zero, configuration: wc)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = false
         super.init()
@@ -356,5 +356,25 @@ final class StageHost {
         guard let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return nil }
         return "data:image/jpeg;base64," + jpeg.base64EncodedString()
+    }
+}
+
+/// The Stage shows other people's pages. A file dragged over the window is never meant for
+/// them: dropped on a page, it would be handed to that site. So the Stage takes no file drops.
+final class StageWebView: WKWebView {
+    private func carriesFiles(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingPasteboard.availableType(from: [.fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType")]) != nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        carriesFiles(sender) ? [] : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        carriesFiles(sender) ? [] : super.draggingUpdated(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        carriesFiles(sender) ? false : super.performDragOperation(sender)
     }
 }

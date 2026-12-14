@@ -159,12 +159,14 @@ final class SelfTest {
             reply(nil, nil)
         case "test.paste":
             // A paste, from a pasteboard of this run's own: the person's clipboard is never
-            // touched. `what`: "picture" (a drawn PNG, as a screenshot is), "text", "junk" (bytes
-            // that claim to be a PNG and are not), "file" (a picture file, as copied in Finder).
+            // touched. `what`: "picture" (a drawn PNG, as a screenshot is), "photo" (a large one
+            // that nothing compresses), "text", "junk" (bytes that claim to be a PNG and are
+            // not), "file" (a picture file, as copied in Finder).
             let pb = NSPasteboard.withUniqueName()
             pb.clearContents()
             switch b["what"] as? String ?? "" {
             case "picture": if let png = Self.picture() { pb.setData(png, forType: .png) }
+            case "photo": if let png = Self.photo() { pb.setData(png, forType: .png) }
             case "junk": pb.setData(Data("this only claims to be a picture".utf8), forType: .png)
             case "file": if let url = pictureFile() { pb.writeObjects([url as NSURL]) }
             default: pb.setString(b["text"] as? String ?? "", forType: .string)
@@ -185,6 +187,14 @@ final class SelfTest {
             }
             app.web.pretendDrop(urls)
             reply(["paths": urls.map { $0.path }], nil)
+        case "test.attach":
+            // As if the person had chosen the picture file in "Attach an Image" for a session.
+            let id = b["id"] as? Int ?? -1
+            if let url = pictureFile() {
+                let app = self.app
+                app.images.give(.files([url]), to: id, redraw: true) { r in app.js("okk.pictures(id, r)", ["id": id, "r": r]) }
+            }
+            reply(nil, nil)
         case "test.images":
             reply(app.images.report(), nil)
         case "test.done":
@@ -212,6 +222,21 @@ final class SelfTest {
         NSRect(x: 0, y: 0, width: 40, height: 40).fill(using: .copy)
         context.flushGraphics()
         NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// A 3072 by 2048 picture of noise, as PNG. Nothing compresses it, as with a photograph, so
+    /// it has to come out smaller and as a JPEG. It is also about as many pixels as the helper
+    /// ever gives back at once.
+    static func photo() -> Data? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3072, pixelsHigh: 2048, bitsPerSample: 8, samplesPerPixel: 3,
+                                         hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let bytes = rep.bitmapData else { return nil }
+        var x: UInt32 = 12345
+        for i in 0..<(rep.bytesPerRow * rep.pixelsHigh) {
+            x = x &* 1_103_515_245 &+ 12345
+            bytes[i] = UInt8(truncatingIfNeeded: x >> 16)
+        }
         return rep.representation(using: .png, properties: [:])
     }
 

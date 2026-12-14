@@ -78,7 +78,9 @@ export class UnifiedView {
   hasSelection() { const s = getSelection(); return !!s && !s.isCollapsed && this.el.contains(s.anchorNode); }
   selection() { return this.hasSelection() ? String(getSelection()) : ''; }
   selectAll() { const r = document.createRange(); r.selectNodeContents(this.col); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-  paste(text) { this.input.setRangeText(text, this.input.selectionStart, this.input.selectionEnd, 'end'); this.grow(); this.input.focus(); }
+  /// `focus` is false for text that arrives later than it was asked for (a picture's path, once
+  /// the picture is opened): the keyboard stays wherever the person has taken it since.
+  paste(text, focus = true) { this.input.setRangeText(text, this.input.selectionStart, this.input.selectionEnd, 'end'); this.grow(); if (focus) this.input.focus(); }
   dispose() { clearTimeout(this.timer); this.el.remove(); }
 
   // ----- from the host -----
@@ -165,7 +167,7 @@ export class UnifiedView {
           for (const im of d.images) row.append(im.thumb ? h('img', { src: im.thumb, alt: im.name || 'Image' }) : h('span.chipname', {}, im.name || 'Image'));
           el.append(row);
           const word = d.sent === 'yes' ? `${this.name} received ${d.images.length === 1 ? 'the image' : `${d.images.length} images`}.`
-            : d.sent === 'no' ? 'Not sent.' : 'Sending…';
+            : d.sent === 'no' ? 'Not sent.' : d.sent === 'unknown' ? `${this.name} stopped before it answered. Whether it took this is not known.` : 'Sending…';
           el.append(h('div.sent-note', {}, word));
         }
         if (d.text) el.append(h('div.bubble', {}, d.text));
@@ -300,10 +302,10 @@ export class UnifiedView {
     for (const a of this.pending) this.tray.append(thumb(a, { look: (p) => this.onInspect(p), remove: (p) => this.removeAttachment(p.id) }));
   }
 
-  addAttachments(list) {
+  addAttachments(list, focus = true) {
     for (const a of list) if (!this.pending.some((p) => p.id === a.id)) this.pending.push(a);
     this.drawTray();
-    this.focus();
+    if (focus) this.focus();
   }
 
   /// The pictures the host holds for this conversation, after the interface started over.
@@ -342,7 +344,9 @@ export class UnifiedView {
     this.sending = false;
     if (r && r.ok) {
       this.input.value = '';
-      this.pending = [];
+      // A picture saved as a file is still on the disk after its path was sent: it stays here,
+      // to be looked at or removed, until the conversation ends.
+      this.pending = this.pending.filter((a) => a.file);
       this.note('');
       this.grow();
       this.drawTray();

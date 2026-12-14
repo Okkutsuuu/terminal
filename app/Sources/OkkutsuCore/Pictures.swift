@@ -9,9 +9,14 @@ public enum Pictures {
     public static let edge = 3072
     public static let weight = 3_750_000
     public static let preview = 256
-    /// The largest picture taken in at all, and the most at one time.
+    /// The largest picture taken in at all, the most that wait for one conversation's next
+    /// message, and the most that are kept as files for one session.
     public static let largest = 40_000_000
     public static let most = 8
+    public static let kept = 24
+    /// The most pixels a picture may say it has and still be opened: a small file can claim to
+    /// be enormous, and opening it would take that much memory.
+    public static let area = 100_000_000
 
     /// What kind of picture these bytes are, by how they begin. A name or a type someone
     /// declared is never asked. Nil for anything Okkutsu does not open as a picture, which
@@ -35,21 +40,94 @@ public enum Pictures {
         return nil
     }
 
-    /// The bytes of a `data:` address of exactly this kind, or nil. Used on what the picture
-    /// helper gives back, which is checked like a stranger's: anything but plain base64 after
-    /// the expected beginning is refused, so such an address is safe to show as a picture.
-    public static func dataURL(_ text: String, type: String) -> Data? {
-        let head = "data:\(type);base64,"
-        guard text.hasPrefix(head) else { return nil }
-        return Data(base64Encoded: String(text.dropFirst(head.count)))
+    /// The width and height a PNG, JPEG or GIF says it has, read from its header without
+    /// opening it. Nil for other kinds and for a header that does not say.
+    public static func declared(_ data: Data) -> (width: Int, height: Int)? {
+        data.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> (width: Int, height: Int)? in
+            func be(_ at: Int, _ n: Int) -> Int { (0..<n).reduce(0) { $0 << 8 | Int(b[at + $1]) } }
+            guard let k = Pictures.kind(of: data) else { return nil }
+            switch k.mime {
+            case "image/png":
+                guard b.count >= 24, be(12, 4) == 0x49484452 else { return nil }     // "IHDR"
+                return (be(16, 4), be(20, 4))
+            case "image/gif":
+                guard b.count >= 10 else { return nil }
+                return (Int(b[6]) | Int(b[7]) << 8, Int(b[8]) | Int(b[9]) << 8)
+            case "image/jpeg":
+                // Segment after segment, to the one that describes the frame.
+                var i = 2
+                while i + 9 <= b.count {
+                    guard b[i] == 0xFF else { return nil }
+                    let m = b[i + 1]
+                    if m == 0xFF { i += 1; continue }
+                    if m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) { i += 2; continue }
+                    if m >= 0xC0, m <= 0xCF, m != 0xC4, m != 0xC8, m != 0xCC { return (be(i + 7, 2), be(i + 5, 2)) }
+                    let length = be(i + 2, 2)
+                    guard length >= 2 else { return nil }
+                    i += 2 + length
+                }
+                return nil
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// Whether a picture is small enough, by its own account, to be opened. One that does not
+    /// say is let through: the helper that opens it is the one that pays.
+    public static func fits(_ data: Data) -> Bool {
+        guard let d = declared(data) else { return true }
+        return d.width > 0 && d.height > 0 && d.width <= area / d.height
+    }
+
+    public enum Read {
+        case data(Data)
+        case tooLarge
+        case unreadable
+    }
+
+    /// A file's bytes, from one opening of it: an ordinary file of at most `limit` bytes. What
+    /// was checked is what is read, and a pipe or a device in a file's place is never waited on.
+    public static func read(_ url: URL, limit: Int) -> Read {
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return .unreadable }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size > 0 else { return .unreadable }
+        guard st.st_size <= off_t(limit) else { return .tooLarge }
+        var data = Data(count: Int(st.st_size))
+        let got = data.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> Int in
+            var done = 0
+            while done < raw.count {
+                let n = Darwin.read(fd, raw.baseAddress! + done, raw.count - done)
+                if n > 0 { done += n } else if n < 0 && errno == EINTR { continue } else { break }
+            }
+            return done
+        }
+        return got == data.count ? .data(data) : .unreadable
+    }
+
+    /// Characters that are read but not seen: they can hide words in a file's name or turn a
+    /// sentence around. The same set a handoff drops (`Redactor.plain`).
+    static func unseen(_ v: UInt32) -> Bool {
+        switch v {
+        case 0x200B, 0x2060, 0xFEFF, 0x00AD, 0x202A...0x202E, 0x2066...0x2069, 0xE0000...0xE007F: return true
+        default: return false
+        }
+    }
+
+    /// A control character: in a terminal it is a key (a new line is the Return key).
+    static func control(_ v: UInt32) -> Bool {
+        v < 0x20 || (v >= 0x7F && v <= 0x9F) || v == 0x2028 || v == 0x2029
     }
 
     private static let plainMarks = Set("/._-+:@%,=".unicodeScalars)
 
-    /// A path as it is typed into a terminal: every character a shell could read as something
-    /// else has a backslash before it, the way Terminal writes a dropped file. Nil for what no
-    /// terminal should be given: a path that is not absolute, or that holds a control character
-    /// (a new line in a file's name would otherwise arrive as the Return key).
+    /// A path as it is typed into a terminal: every character a shell of the sh family or fish
+    /// could read as something else has a backslash before it, the way Terminal writes a
+    /// dropped file. Nil for what no terminal should be given: a path that is not absolute, or
+    /// that holds a control character (a new line in a file's name would otherwise arrive as
+    /// the Return key) or a character that is read but not seen.
     public static func typed(_ path: String) -> String? {
         guard let plain = spoken(path) else { return nil }
         var out = ""
@@ -66,13 +144,13 @@ public enum Pictures {
 
     /// A path as it is put into a message to an agent: as it is. Nil on the same grounds as `typed`.
     public static func spoken(_ path: String) -> String? {
-        guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { $0.value < 0x20 || (0x7F...0x9F).contains($0.value) || $0.value == 0x2028 || $0.value == 0x2029 }) else { return nil }
+        guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: { control($0.value) || unseen($0.value) }) else { return nil }
         return path
     }
 
-    /// A file's name as it is shown: one line, no control characters, not too long.
+    /// A file's name as it is shown: one line, nothing that is not seen, not too long.
     public static func shown(_ name: String) -> String {
-        let clean = String(String.UnicodeScalarView(name.unicodeScalars.filter { $0.value >= 0x20 && !(0x7F...0x9F).contains($0.value) && $0.value != 0x2028 && $0.value != 0x2029 }))
+        let clean = String(String.UnicodeScalarView(name.unicodeScalars.filter { !control($0.value) && !unseen($0.value) }))
         let cut = String(clean.prefix(80))
         return cut.isEmpty ? "Image" : cut
     }
@@ -137,11 +215,6 @@ public final class PictureFolder {
         close(fd)
         if !whole { unlink(file.path); return nil }
         return file
-    }
-
-    /// Whether a file is one of this folder's own pictures, still there.
-    public func holds(_ file: URL) -> Bool {
-        file.deletingLastPathComponent().path == url.path && file.lastPathComponent.hasPrefix("image-") && FileManager.default.fileExists(atPath: file.path)
     }
 
     /// Removes one picture. Only a file directly in this folder is ever removed.

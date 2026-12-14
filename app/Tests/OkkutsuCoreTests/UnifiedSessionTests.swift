@@ -269,6 +269,23 @@ final class UnifiedSessionTests: XCTestCase {
         XCTAssertEqual(items(s, "user")[0]["sent"] as? String, "no")
     }
 
+    func testAReportThatIsNotWorkDoesNotCountAsTakingTheMessage() throws {
+        // The agent sends something (its usage) and then refuses: "received" must not have been said.
+        let (s, _) = try make()
+        ready(s)
+        XCTAssertTrue(s.prompt("tease", images: [.init(name: "one.png", mimeType: "image/png", data: Data([0x89, 0x50, 0x4E, 0x47]))]))
+        wait("turn over") { s.phase == .ready }
+        XCTAssertEqual(items(s, "user")[0]["sent"] as? String, "no")
+    }
+
+    func testAMessageOnItsWayWhenTheAgentStopsIsNotSaidToHaveArrivedOrNot() throws {
+        let (s, _) = try make()
+        ready(s)
+        XCTAssertTrue(s.prompt("vanish", images: [.init(name: "one.png", mimeType: "image/png", data: Data([0x89, 0x50, 0x4E, 0x47]))]))
+        wait("failed") { s.phase == .failed }
+        XCTAssertEqual(items(s, "user")[0]["sent"] as? String, "unknown")
+    }
+
     func testASentPictureKeepsItsPreviewAndNothingElse() throws {
         let (s, _) = try make()
         ready(s)

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WebKit
 import OkkutsuCore
 
@@ -7,19 +8,22 @@ import OkkutsuCore
 /// Opening a picture means running a decoder over bytes that came from anywhere, and decoders
 /// are where malformed files do their damage. So no picture is ever opened in this process, nor
 /// in the interface's, which can type into every terminal. It is opened in a web view of its own
-/// that has nothing: no page, no network, no message handler, no files. One function runs there
-/// (web/js/imagework.js); it draws the picture and writes it out again as a new PNG or JPEG. That
-/// result is all that comes back, and it is checked here like a stranger's before it is used.
-/// If the picture breaks its process, the process is gone and the picture is refused.
+/// that has nothing: no page of Okkutsu's, no message handler, no stored data. One function runs
+/// there (web/js/imagework.js); it draws the picture and gives back its pixels. Only that return
+/// value comes back, it is checked here like a stranger's, and the PNG or JPEG that is used from
+/// then on is written by the host from those pixels (`PictureEncoder`). Nothing that process
+/// made is ever read as a picture file again. If the picture breaks its process, the process is
+/// gone and the picture is refused.
 ///
-/// One picture at a time. The web view is made when first needed and let go when idle.
+/// One picture at a time. The web view is made when first needed and let go when the work is
+/// done, so a later picture does not meet a process an earlier one has been through.
 /// Lives on the main thread.
 final class ImageWorker: NSObject, WKNavigationDelegate {
     struct Prepared {
         let data: Data
         /// "image/png" or "image/jpeg".
         let mime: String
-        /// A small JPEG as a `data:` address, checked: safe to show as it is.
+        /// A small JPEG as a `data:` address, written by the host: safe to show as it is.
         let thumb: String
         let width: Int
         let height: Int
@@ -33,13 +37,15 @@ final class ImageWorker: NSObject, WKNavigationDelegate {
         let done: (Prepared?) -> Void
     }
 
+    private static let encoding = DispatchQueue(label: "okkutsu.pictures", qos: .userInitiated)
+
     private let source: String
     private var view: WKWebView?
     private var ready = false
     private var queue: [Job] = []
     private var running: ((Prepared?) -> Void)?
     private var turn = 0
-    private var rest: DispatchWorkItem?
+    private var idle: DispatchWorkItem?
 
     /// `script` is the bundled imagework.js.
     init(script: URL) {
@@ -54,9 +60,16 @@ final class ImageWorker: NSObject, WKNavigationDelegate {
         next()
     }
 
+    /// Nothing more is coming for now: the web view is let go at once.
+    func rest() {
+        guard running == nil, queue.isEmpty else { return }
+        idle?.cancel()
+        discard()
+    }
+
     private func next() {
         guard running == nil, !queue.isEmpty else { return }
-        rest?.cancel()
+        idle?.cancel()
         if source.isEmpty {
             let all = queue
             queue.removeAll()
@@ -75,13 +88,16 @@ final class ImageWorker: NSObject, WKNavigationDelegate {
             self.discard()
             self.finish(mine, nil)
         }
-        let limits: [String: Any] = ["edge": Pictures.edge, "bytes": Pictures.weight, "thumb": Pictures.preview]
+        let limits: [String: Any] = ["edge": Pictures.edge]
         view.callAsyncJavaScript(source + "\nreturn await prepareImage(b64, type, limits);",
                                  arguments: ["b64": job.data.base64EncodedString(), "type": job.mime, "limits": limits],
                                  in: nil, in: .defaultClient) { [weak self] result in
-            var out: Prepared?
-            if case .success(let value) = result, let d = value as? [String: Any] { out = Self.checked(d) }
-            self?.finish(mine, out)
+            guard case .success(let value) = result, let answer = value as? [String: Any] else { self?.finish(mine, nil); return }
+            // Checking the answer and writing the picture out is work: not on the main thread.
+            Self.encoding.async {
+                let made = Self.made(answer)
+                DispatchQueue.main.async { self?.finish(mine, made) }
+            }
         }
     }
 
@@ -90,34 +106,47 @@ final class ImageWorker: NSObject, WKNavigationDelegate {
         running = nil
         done(result)
         next()
-        if running == nil && queue.isEmpty {
+        if running == nil && queue.isEmpty && view != nil {
+            // Whoever gave the work says when it is over (`rest`); this is for when nobody does.
             let item = DispatchWorkItem { [weak self] in
                 guard let self, self.running == nil, self.queue.isEmpty else { return }
                 self.discard()
             }
-            rest = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: item)
+            idle = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: item)
         }
     }
 
-    /// What came back, taken only if it is exactly what was asked for: a PNG or JPEG that begins
-    /// as one, within the bounds, with a preview that is a small JPEG and nothing else.
-    static func checked(_ d: [String: Any]) -> Prepared? {
-        guard let type = d["type"] as? String, type == "image/png" || type == "image/jpeg",
-              let url = d["data"] as? String, let data = Pictures.dataURL(url, type: type),
-              !data.isEmpty, data.count <= Pictures.weight, Pictures.kind(of: data)?.mime == type else { return nil }
-        guard let thumb = d["thumb"] as? String, let small = Pictures.dataURL(thumb, type: "image/jpeg"),
-              !small.isEmpty, small.count <= 200_000, Pictures.kind(of: small)?.mime == "image/jpeg" else { return nil }
+    /// What came back, taken only if it is exactly what was asked for: a size within the bounds
+    /// and that many pixels, no more and no fewer. Nil for anything else.
+    static func pixels(_ d: [String: Any]) -> (data: Data, width: Int, height: Int, sourceWidth: Int, sourceHeight: Int)? {
         guard let w = d["width"] as? Int, let h = d["height"] as? Int, (1...Pictures.edge).contains(w), (1...Pictures.edge).contains(h),
-              let sw = d["sourceWidth"] as? Int, let sh = d["sourceHeight"] as? Int, sw >= w, sh >= h, sw < 1_000_000, sh < 1_000_000 else { return nil }
-        return Prepared(data: data, mime: type, thumb: thumb, width: w, height: h, sourceWidth: sw, sourceHeight: sh)
+              let sw = d["sourceWidth"] as? Int, let sh = d["sourceHeight"] as? Int, sw >= w, sh >= h, sw < 1_000_000, sh < 1_000_000,
+              let text = d["pixels"] as? String, text.utf8.count == (w * h * 4 + 2) / 3 * 4,
+              let data = Data(base64Encoded: text), data.count == w * h * 4 else { return nil }
+        return (data, w, h, sw, sh)
+    }
+
+    /// The picture written out by the host from the pixels that came back.
+    static func made(_ d: [String: Any]) -> Prepared? {
+        guard let p = pixels(d), let e = PictureEncoder.encode(pixels: p.data, width: p.width, height: p.height) else { return nil }
+        return Prepared(data: e.data, mime: e.mime, thumb: "data:image/jpeg;base64," + e.preview.base64EncodedString(),
+                        width: e.width, height: e.height, sourceWidth: p.sourceWidth, sourceHeight: p.sourceHeight)
     }
 
     // MARK: The web view
 
     private func open() {
         let wc = WKWebViewConfiguration()
-        wc.websiteDataStore = .nonPersistent()
+        let store = WKWebsiteDataStore.nonPersistent()
+        // The page may load nothing (its own policy, below). That policy is kept by the very
+        // process a bad picture would take over, so the same is asked of WebKit's network
+        // process, which is another: everything this web view could ask for goes to a proxy
+        // that is not there, and is not tried any other way.
+        var nowhere = ProxyConfiguration(socksv5Proxy: NWEndpoint.hostPort(host: "127.0.0.1", port: 9))
+        nowhere.allowFailover = false
+        store.proxyConfigurations = [nowhere]
+        wc.websiteDataStore = store
         wc.preferences.javaScriptCanOpenWindowsAutomatically = false
         // Not in any window: it must still be let run.
         wc.preferences.inactiveSchedulingPolicy = .none
@@ -127,6 +156,11 @@ final class ImageWorker: NSObject, WKNavigationDelegate {
         ready = false
         // An empty page that may load nothing at all. The function is handed in from here.
         v.loadHTMLString("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\"><title></title>", baseURL: nil)
+        // A page that never finishes loading must not hold pictures up for ever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak v] in
+            guard let self, let v, self.view === v, !self.ready else { return }
+            self.failed(v)
+        }
     }
 
     private func discard() {

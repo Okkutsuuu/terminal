@@ -5,8 +5,8 @@ import OkkutsuCore
 /// Okkutsu Vision's host side (D-038 to D-040): pictures the person pastes, drops or chooses for
 /// a session. Lives on the main thread.
 ///
-/// Every picture is opened by `ImageWorker`, away from this process, and only what it draws
-/// afresh is kept. What happens next depends on who takes it:
+/// Every picture is opened by `ImageWorker`, away from this process, and only what the host
+/// then writes out from its pixels is kept. What happens next depends on who takes it:
 ///
 /// - A conversation whose agent says it takes images: the picture waits here, in memory, and is
 ///   sent with the person's next message through the agent's own protocol.
@@ -14,10 +14,14 @@ import OkkutsuCore
 ///   file and only that file's path is put where the person types. The bytes of a picture never
 ///   go into a terminal.
 ///
-/// Nothing here watches the clipboard: it is read once, when the person pastes. Nothing leaves
-/// the Mac until the person sends. The interface names pictures by ids made here and never
-/// holds a path; the files it can cause to be read are only the ones the person dropped, chose
-/// in the open panel, or had on the clipboard at the paste.
+/// One thing is not opened at all: a file dropped on a terminal, or pasted there after being
+/// copied in the Finder, is typed as its own path, as Terminal does, whatever kind of file it is.
+///
+/// Nothing here watches the clipboard: it is read once, when the person pastes, and a picture on
+/// it only once a session has said it takes it. Nothing leaves the Mac until the person sends.
+/// The interface names pictures by ids made here and can never name a file: the files this can
+/// be made to read are only the ones the person dropped, chose in the file panel, or had on the
+/// clipboard at the paste.
 final class ImageHost {
     /// Who a picture is for.
     enum Taker {
@@ -29,20 +33,24 @@ final class ImageHost {
 
     enum Source {
         case files([URL])
-        case picture(Data)
+        /// A picture on a pasteboard, not read yet: its kind there, and the pasteboard's count
+        /// of changes when it was seen.
+        case clip(NSPasteboard, NSPasteboard.PasteboardType, Int)
     }
 
     private final class Item {
         let id: String
         let session: Int
         let name: String
+        /// The picture as the host wrote it. Kept for as long as the item is, for looking at.
         let shape: ImageWorker.Prepared
-        /// Held until it is sent or removed. Nil for a picture that was saved to a file instead.
-        var data: Data?
-        var file: URL?
+        /// True while it waits to be sent with a message.
+        let waits: Bool
+        /// Where it was saved, for a picture that is given as a path.
+        let file: URL?
 
-        init(id: String, session: Int, name: String, shape: ImageWorker.Prepared, data: Data?, file: URL?) {
-            self.id = id; self.session = session; self.name = name; self.shape = shape; self.data = data; self.file = file
+        init(id: String, session: Int, name: String, shape: ImageWorker.Prepared, waits: Bool, file: URL?) {
+            self.id = id; self.session = session; self.name = name; self.shape = shape; self.waits = waits; self.file = file
         }
 
         var brief: [String: Any] {
@@ -52,10 +60,14 @@ final class ImageHost {
         }
     }
 
+    /// A picture still to be opened: its bytes at hand (pasted), or the file to read them from.
     private struct Raw {
+        enum From {
+            case data(Data, String)
+            case file(URL)
+        }
         let name: String
-        let data: Data
-        let mime: String
+        let from: From
     }
 
     /// What one giving comes to, gathered as its pictures are opened one after another.
@@ -63,9 +75,15 @@ final class ImageHost {
         var added: [[String: Any]] = []
         var texts: [String] = []
         var notes: [String] = []
+        /// In a message, several paths go on lines of their own; in a terminal, side by side.
+        var lines = false
         var answer: [String: Any] {
-            ["added": added, "text": texts.isEmpty ? "" : texts.joined(separator: " ") + " ", "notes": notes]
+            var text = ""
+            if !texts.isEmpty { text = lines && texts.count > 1 ? texts.joined(separator: "\n") + "\n" : texts.joined(separator: " ") + " " }
+            return ["added": added, "text": text, "notes": notes]
         }
+        /// A sentence about something left out, said once.
+        func say(_ note: String) { if !notes.contains(note) { notes.append(note) } }
     }
 
     private var items: [Item] = []
@@ -74,6 +92,10 @@ final class ImageHost {
     private var folder: PictureFolder?
     private var serial = 0
     private var choosing = false
+    /// How many pictures are being opened or wait their turn to be, and how many of those were
+    /// pasted (their bytes are held while they wait).
+    private var opening = 0
+    private var pasted = 0
 
     /// Who a session is, as far as pictures go. Nil for a session that cannot be given any now.
     var taker: ((Int) -> Taker?)?
@@ -96,71 +118,82 @@ final class ImageHost {
         .png, .init("public.jpeg"), .init("public.heic"), .init("org.webmproject.webp"), .init("com.compuserve.gif"), .tiff,
     ]
 
-    /// What the pasteboard holds for a session besides text: files, or a picture. Read once, at
-    /// the person's paste. Text wins over a picture of the same thing (cells copied from a
-    /// spreadsheet come with both); a picture copied in a browser comes with its address as
-    /// text, and there the picture is what was meant.
+    /// What the pasteboard holds for a session besides text: files, or a picture. Asked once, at
+    /// the person's paste; a picture's bytes are not read here, only that one is there.
+    ///
+    /// Files are files copied in the Finder (the pasteboard says so itself), not a link to a
+    /// file that a web page offered. Text wins over a picture of the same thing (cells copied
+    /// from a spreadsheet come with both). A picture copied in a browser comes with its address
+    /// as text, and there the picture is what was meant: it is taken when there is no text, or
+    /// when the text is that address and nothing else.
     static func offer(_ pb: NSPasteboard, text: String) -> (kind: String, source: Source)? {
-        let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        if !urls.isEmpty { return (kind: "files", source: Source.files(urls)) }
-        guard text.isEmpty || pb.availableType(from: [.URL]) != nil else { return nil }
-        for kind in kinds {
-            if let data = pb.data(forType: kind), !data.isEmpty { return (kind: "picture", source: Source.picture(data)) }
+        if pb.availableType(from: [.fileURL]) != nil {
+            let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            if !urls.isEmpty { return (kind: "files", source: Source.files(urls)) }
         }
-        return nil
+        // Only a kind the pasteboard itself lists: nothing is asked to be converted.
+        guard let type = pb.availableType(from: kinds) else { return nil }
+        if !text.isEmpty {
+            guard let link = pb.string(forType: .URL), link == text.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        }
+        return (kind: "picture", source: Source.clip(pb, type, pb.changeCount))
     }
 
     // MARK: Giving a session files or a picture
 
+    private static let busy = "Earlier images are still being opened. Try again in a moment."
+    private static let waitingFull = "\(Pictures.most) images are already waiting, which is the most. Send or remove some to add more."
+    private static let keptFull = "\(Pictures.kept) images are already saved for this session, which is the most. Remove some to save more."
+
     /// `done` gets { added: previews of what is now held for the session, text: what to put where
-    /// the person types, notes: sentences about anything left out }. Called once, on the main thread.
-    func give(_ source: Source, to session: Int, done: @escaping ([String: Any]) -> Void) {
+    /// the person types, notes: sentences about anything left out }. Called once, on the main
+    /// thread. `redraw` is for pictures the person chose to attach: they are opened and written
+    /// afresh for a terminal too, where a dropped file would be typed as its own path.
+    func give(_ source: Source, to session: Int, redraw: Bool = false, done: @escaping ([String: Any]) -> Void) {
         guard let taker = taker?(session) else { done([:]); return }
         let out = Outcome()
+        if case .terminal = taker {} else { out.lines = true }
         switch source {
-        case .picture(let data):
-            guard data.count <= Pictures.largest, let kind = Pictures.kind(of: data) else {
-                out.notes.append(data.count > Pictures.largest ? "The copied image is too large to take." : "What was copied is not an image Okkutsu can open.")
-                done(out.answer); return
+        case .clip(let pb, let type, let count):
+            // A held-down paste key must not pile pictures up in memory: room is made before the
+            // picture is read, and only if the pasteboard still holds what was offered.
+            guard pasted < 2, reserve(1) else { out.say(Self.busy); done(out.answer); return }
+            pasted += 1
+            let finish: ([String: Any]) -> Void = { [weak self] answer in
+                self?.pasted -= 1
+                self?.release(1)
+                done(answer)
             }
-            open([Raw(name: "Pasted image", data: data, mime: kind.mime)], for: session, out, done)
+            guard pb.changeCount == count, let data = pb.data(forType: type), !data.isEmpty else { finish(out.answer); return }
+            guard data.count <= Pictures.largest, Pictures.fits(data) else { out.say("The copied image is too large to take."); finish(out.answer); return }
+            guard let kind = Pictures.kind(of: data) else { out.say("What was copied is not an image Okkutsu can open."); finish(out.answer); return }
+            open([Raw(name: "Pasted image", from: .data(data, kind.mime))], for: session, out, finish)
         case .files(let urls):
-            var pictures: [URL] = []
-            var unwritable = false
+            var pictures: [Raw] = []
+            var unwritable = false, itself = false
             for u in urls {
-                // A terminal is given every file as its own path, as Terminal does: nothing is opened.
-                if case .message = taker, Self.looksLikePicture(u) { pictures.append(u); continue }
+                let picture = Self.looksLikePicture(u)
+                var opened = picture
+                if case .terminal = taker, !redraw { opened = false }
+                if opened { pictures.append(Raw(name: Pictures.shown(u.lastPathComponent), from: .file(u))); continue }
                 let path: String?
                 if case .terminal = taker { path = Pictures.typed(u.path) } else { path = Pictures.spoken(u.path) }
                 if let path { out.texts.append(path) } else { unwritable = true }
+                if case .terminal = taker, picture, path != nil { itself = true }
             }
-            if unwritable { out.notes.append("A file whose name holds characters that cannot be typed safely was left out.") }
-            if case .plain(let agent) = taker, urls.contains(where: Self.looksLikePicture) {
-                out.notes.append("\(agent) does not take images in a conversation. The file's path is in your message instead.")
-            }
-            let room = max(0, Pictures.most - items.filter { $0.session == session && $0.data != nil }.count)
-            if pictures.count > room {
-                pictures = Array(pictures.prefix(room))
-                out.notes.append("Only \(Pictures.most) images can wait at a time. The rest were left out.")
+            if unwritable { out.say("A file whose name holds characters that cannot be typed safely was left out.") }
+            if itself { out.say("The path is the file's own: the file was not copied or redrawn. To give a private redrawn copy, use Attach an Image.") }
+            // No more are taken on than can be kept.
+            if let sentence = full(session, taker, adding: pictures.count) {
+                pictures = Array(pictures.prefix(room(session, taker)))
+                out.say(sentence)
             }
             guard !pictures.isEmpty else { done(out.answer); return }
-            // Read away from the main thread: a file can be on a slow disk.
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                var raws: [Raw] = [], notes: [String] = []
-                for u in pictures {
-                    let file = u.resolvingSymlinksInPath()
-                    let name = Pictures.shown(u.lastPathComponent)
-                    let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                    guard values?.isRegularFile == true, let size = values?.fileSize, size > 0 else { notes.append("“\(name)” could not be read."); continue }
-                    guard size <= Pictures.largest else { notes.append("“\(name)” is too large to take."); continue }
-                    guard let data = try? Data(contentsOf: file), let kind = Pictures.kind(of: data) else { notes.append("“\(name)” could not be opened as an image."); continue }
-                    raws.append(Raw(name: name, data: data, mime: kind.mime))
-                }
-                DispatchQueue.main.async {
-                    out.notes += notes
-                    guard let self else { done(out.answer); return }
-                    self.open(raws, for: session, out, done)
-                }
+            let count = pictures.count
+            guard reserve(count) else { out.say(Self.busy); done(out.answer); return }
+            open(pictures, for: session, out) { [weak self] answer in
+                self?.release(count)
+                done(answer)
             }
         }
     }
@@ -172,47 +205,106 @@ final class ImageHost {
         return type.conforms(to: .image) && !type.conforms(to: .svg)
     }
 
+    /// How many more pictures can be kept for a session.
+    private func room(_ session: Int, _ taker: Taker) -> Int {
+        if case .message = taker { return max(0, Pictures.most - items.filter { $0.session == session && $0.waits }.count) }
+        return max(0, Pictures.kept - items.filter { $0.session == session && $0.file != nil }.count)
+    }
+
+    /// A sentence when a session cannot keep that many more, or nil.
+    private func full(_ session: Int, _ taker: Taker, adding: Int = 1) -> String? {
+        guard room(session, taker) < adding else { return nil }
+        if case .message = taker { return Self.waitingFull }
+        return Self.keptFull
+    }
+
+    private func reserve(_ n: Int) -> Bool {
+        guard opening + n <= Pictures.most * 2 else { return false }
+        opening += n
+        return true
+    }
+
+    private func release(_ n: Int) {
+        opening = max(0, opening - n)
+        // Nothing more to open: the helper is let go, so the next giving gets a fresh one.
+        if opening == 0 { worker.rest() }
+    }
+
     /// Opens the pictures one after another, and files each where its taker wants it.
     private func open(_ raws: [Raw], at index: Int = 0, for session: Int, _ out: Outcome, _ done: @escaping ([String: Any]) -> Void) {
         guard index < raws.count else { done(out.answer); return }
+        // The session may have stopped taking pictures in the meantime, or have all it can keep.
+        // What was kept for it so far is still told.
+        guard let now = taker?(session) else { done(out.answer); return }
+        if let sentence = full(session, now) { out.say(sentence); done(out.answer); return }
         let raw = raws[index]
-        worker.prepare(raw.data, mime: raw.mime) { [weak self] shape in
+        load(raw, out) { [weak self] loaded in
             guard let self else { done(out.answer); return }
-            // The session may have ended while its picture was being opened.
-            guard let taker = self.taker?(session) else { done([:]); return }
-            if let shape {
-                self.keep(shape, named: raw.name, for: session, taker, out)
-            } else {
-                out.notes.append(raw.name == "Pasted image" ? "The copied image could not be opened." : "“\(raw.name)” could not be opened as an image.")
+            guard let loaded else { self.open(raws, at: index + 1, for: session, out, done); return }
+            self.worker.prepare(loaded.data, mime: loaded.mime) { [weak self] shape in
+                guard let self else { done(out.answer); return }
+                if let shape {
+                    if let taker = self.taker?(session) { self.keep(shape, named: raw.name, for: session, taker, out) }
+                } else {
+                    out.notes.append(raw.name == "Pasted image" ? "The copied image could not be opened." : "“\(raw.name)” could not be opened as an image.")
+                }
+                self.open(raws, at: index + 1, for: session, out, done)
             }
-            self.open(raws, at: index + 1, for: session, out, done)
+        }
+    }
+
+    /// A picture's bytes and what kind they are: at hand for a pasted one, read now for a file,
+    /// away from the main thread (a file can be on a slow disk). Nil, with a sentence in `out`,
+    /// for a file that cannot be taken.
+    private func load(_ raw: Raw, _ out: Outcome, _ done: @escaping ((data: Data, mime: String)?) -> Void) {
+        switch raw.from {
+        case .data(let data, let mime):
+            done((data: data, mime: mime))
+        case .file(let url):
+            DispatchQueue.global(qos: .userInitiated).async {
+                var found: (data: Data, mime: String)?
+                var note: String?
+                switch Pictures.read(url.resolvingSymlinksInPath(), limit: Pictures.largest) {
+                case .data(let data):
+                    if !Pictures.fits(data) { note = "“\(raw.name)” is too large to take." }
+                    else if let kind = Pictures.kind(of: data) { found = (data: data, mime: kind.mime) }
+                    else { note = "“\(raw.name)” could not be opened as an image." }
+                case .tooLarge: note = "“\(raw.name)” is too large to take."
+                case .unreadable: note = "“\(raw.name)” could not be read."
+                }
+                DispatchQueue.main.async {
+                    if let note { out.notes.append(note) }
+                    done(found)
+                }
+            }
         }
     }
 
     private func keep(_ shape: ImageWorker.Prepared, named name: String, for session: Int, _ taker: Taker, _ out: Outcome) {
+        // Asked again here: two givings to one session can run side by side.
+        if let sentence = full(session, taker) { out.say(sentence); return }
         serial += 1
         let id = "p\(serial)-" + String(UInt32.random(in: 0...UInt32.max), radix: 16)
         if case .message = taker {
-            let item = Item(id: id, session: session, name: name, shape: shape, data: shape.data, file: nil)
+            let item = Item(id: id, session: session, name: name, shape: shape, waits: true, file: nil)
             items.append(item)
             out.added.append(item.brief)
             return
         }
         if folder == nil { folder = PictureFolder(base: base) }
         guard let file = folder?.write(shape.data, ext: shape.mime == "image/png" ? "png" : "jpg") else {
-            out.notes.append("The image could not be saved to a private file.")
+            out.say("The image could not be saved to a private file.")
             return
         }
         let path: String?
         if case .terminal = taker { path = Pictures.typed(file.path) } else { path = Pictures.spoken(file.path) }
-        guard let path else { folder?.remove(file); out.notes.append("The image could not be saved to a private file."); return }
-        let item = Item(id: id, session: session, name: name, shape: shape, data: nil, file: file)
+        guard let path else { folder?.remove(file); out.say("The image could not be saved to a private file."); return }
+        let item = Item(id: id, session: session, name: name, shape: shape, waits: false, file: file)
         items.append(item)
         out.added.append(item.brief)
         out.texts.append(path)
         if case .plain(let agent) = taker {
-            let note = "\(agent) does not take images in a conversation. The image was saved to a private file and its path is in your message."
-            if !out.notes.contains(note) { out.notes.append(note) }
+            out.say("\(agent) does not take images in a conversation. The image was saved to a private file and its path is in your message.")
         }
     }
 
@@ -227,7 +319,7 @@ final class ImageHost {
         case "images.choose":
             choose { [weak self] urls in
                 guard let self, !urls.isEmpty else { reply([String: Any](), nil); return }
-                self.give(.files(urls), to: id) { reply($0, nil) }
+                self.give(.files(urls), to: id, redraw: true) { reply($0, nil) }
             }
         case "images.remove":
             if let a = b["attachment"] as? String { remove(a) }
@@ -235,7 +327,7 @@ final class ImageHost {
         case "images.inspect":
             reply(inspect(b["attachment"] as? String ?? ""), nil)
         case "images.list":
-            reply(["list": list(id)], nil)
+            reply(["list": items.filter { $0.session == id }.map(\.brief)], nil)
         default:
             reply(nil, "unknown")
         }
@@ -248,7 +340,7 @@ final class ImageHost {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.prompt = "Attach"
+        panel.prompt = "Choose"
         panel.message = "Choose images for this session."
         choosing = true
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -263,25 +355,14 @@ final class ImageHost {
         items.remove(at: i)
     }
 
-    /// One picture at its full size, for the person to look at.
+    /// One picture at its full size, for the person to look at: the bytes the host wrote and
+    /// still holds. A saved file is not read back, since anything may have been put in its place.
     private func inspect(_ id: String) -> [String: Any] {
         guard let item = items.first(where: { $0.id == id }) else { return [:] }
-        var data = item.data
-        if data == nil, let file = item.file, folder?.holds(file) == true { data = try? Data(contentsOf: file) }
-        // A file is shown only if it is still the picture that was saved.
-        guard let data, Pictures.kind(of: data)?.mime == item.shape.mime else { return [:] }
         let s = item.shape
-        return ["url": "data:\(s.mime);base64," + data.base64EncodedString(), "name": item.name, "width": s.width, "height": s.height,
-                "sourceWidth": s.sourceWidth, "sourceHeight": s.sourceHeight, "bytes": data.count,
+        return ["url": "data:\(s.mime);base64," + s.data.base64EncodedString(), "name": item.name, "width": s.width, "height": s.height,
+                "sourceWidth": s.sourceWidth, "sourceHeight": s.sourceHeight, "bytes": s.data.count,
                 "kind": s.mime == "image/png" ? "PNG" : "JPEG", "file": item.file != nil]
-    }
-
-    /// What is held for a session, for an interface that started over: what waits to be sent in
-    /// a conversation, what was saved for a terminal.
-    private func list(_ session: Int) -> [[String: Any]] {
-        guard let taker = taker?(session) else { return [] }
-        if case .terminal = taker { return items.filter { $0.session == session && $0.file != nil }.map(\.brief) }
-        return items.filter { $0.session == session && $0.data != nil }.map(\.brief)
     }
 
     // MARK: Sending and ending
@@ -292,15 +373,15 @@ final class ImageHost {
         guard ids.count <= Pictures.most, Set(ids).count == ids.count else { return nil }
         var out: [UnifiedSession.Image] = []
         for id in ids {
-            guard let item = items.first(where: { $0.id == id }), item.session == session, let data = item.data else { return nil }
-            out.append(UnifiedSession.Image(name: item.name, mimeType: item.shape.mime, data: data, thumb: item.shape.thumb))
+            guard let item = items.first(where: { $0.id == id }), item.session == session, item.waits else { return nil }
+            out.append(UnifiedSession.Image(name: item.name, mimeType: item.shape.mime, data: item.shape.data, thumb: item.shape.thumb))
         }
         return out
     }
 
-    /// They were handed to the agent: nothing of them is held any longer.
+    /// They were handed to the agent: nothing of them is held here any longer.
     func sent(_ ids: [String]) {
-        items.removeAll { ids.contains($0.id) && $0.file == nil }
+        items.removeAll { ids.contains($0.id) && $0.waits }
     }
 
     /// A session ended: what was held or saved for it is removed.
@@ -323,9 +404,9 @@ final class ImageHost {
             return lstat(path, &st) == 0 ? String(st.st_mode & 0o777, radix: 8) : ""
         }
         let files = items.compactMap { $0.file }
-        return ["held": items.filter { $0.data != nil }.count, "files": files.map { $0.lastPathComponent },
+        return ["held": items.filter { $0.waits }.count, "files": files.map { $0.lastPathComponent },
                 "present": files.filter { FileManager.default.fileExists(atPath: $0.path) }.count,
                 "fileModes": files.map { mode($0.path) }, "folderMode": folder.map { mode($0.url.path) } ?? "",
-                "inTemporary": folder.map { $0.url.path.hasPrefix(base.path) } ?? false]
+                "inTemporary": folder.map { $0.url.path.hasPrefix(base.path) } ?? false, "opening": opening]
     }
 }

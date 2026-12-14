@@ -920,7 +920,42 @@ try {
   await page.locator('.composer textarea').press('Enter');
   await ready(page);
   const asText = (await logged(page, 'unified.prompt')).pop();
-  check('such a picture is sent as its path only, never as an image the agent did not ask for', asText.images.length === 0 && asText.text.includes('/image-1.png') && (await tray(page)).thumbs.length === 0, asText);
+  check('such a picture is sent as its path only, never as an image the agent did not ask for', asText.images.length === 0 && asText.text.includes('/image-1.png'), asText);
+  check('its file is still there after sending, so it stays to be looked at or removed', (await tray(page)).thumbs.length === 1, await tray(page));
+  await page.locator('.composer .thumb .x').click();
+  await tick(page);
+  check('and removing it then tells the host to remove the file', (await tray(page)).thumbs.length === 0 && (await logged(page, 'images.remove')).length === 1);
+  await page.context().close();
+
+  // A picture takes a moment to open. The keyboard may be somewhere else by the time it arrives.
+  const arrive = (pg, id) => pg.evaluate(([id, DOT]) => {
+    window.__host.pictures.late = { id: 'late', session: id, name: 'late.png', thumb: DOT, width: 10, height: 10, bytes: 70, kind: 'PNG', file: false };
+    window.okk.pictures(id, { added: [{ id: 'late', name: 'late.png', thumb: DOT }], text: '', notes: [] });
+  }, [id, DOT]);
+  page = await converse();
+  let lateId = (await talk(page)).id;
+  await page.evaluate(() => window.okk.command('palette'));
+  await page.waitForSelector('.palette input');
+  await arrive(page, lateId);
+  await tick(page, 120);
+  await page.keyboard.type('sett');
+  check('a picture that arrives while a panel is open does not take the keyboard from it', await page.evaluate(() => document.activeElement === document.querySelector('.palette input') && document.querySelector('.palette input').value === 'sett')
+    && (await tray(page)).thumbs.length === 1 && (await tray(page)).text === '', await tray(page));
+  await page.context().close();
+
+  page = await converse();
+  lateId = (await talk(page)).id;
+  await page.evaluate(() => window.okk.command('session.splitRight'));
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); const s = focused(); return s && s.kind === 'terminal'; }, null, { timeout: 8000 });
+  await tick(page, 300);
+  const lateMark = await page.evaluate(() => window.__host.log.length);
+  await arrive(page, lateId);
+  await tick(page, 120);
+  await page.keyboard.type('typed-elsewhere');
+  await page.keyboard.press('Enter');
+  await tick(page, 300);
+  const lateTyped = await page.evaluate((from) => window.__host.log.slice(from).filter((m) => m.type === 'input').map((m) => m.data).join(''), lateMark);
+  check('nor from another session: what is typed next goes where the person is, and nothing is sent', lateTyped.includes('typed-elsewhere') && (await logged(page, 'unified.prompt')).length === 0, { lateTyped, sent: await logged(page, 'unified.prompt') });
   await page.context().close();
 
   // A terminal: the path is pasted, never the picture.
@@ -975,6 +1010,7 @@ try {
   await page.context().close();
 
   // The function that opens a picture, run here as the app runs it: in a page that has nothing else.
+  // It gives back pixels only; the files are written by the host (PictureEncoderTests, on a Mac).
   page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(String(e.message)));
   const source = fs.readFileSync(new URL('../../js/imagework.js', import.meta.url), 'utf8');
@@ -982,50 +1018,46 @@ try {
   const work = await page.evaluate(async (source) => {
     const AsyncFunction = (async () => {}).constructor;
     const prepare = new AsyncFunction('b64', 'type', 'limits', source + '\nreturn await prepareImage(b64, type, limits);');
-    const limits = { edge: 3072, bytes: 3750000, thumb: 256 };
+    const limits = { edge: 3072 };
     const b64 = (url) => url.slice(url.indexOf(',') + 1);
     const bytesOf = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
     const paint = (w, h, how) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); how(g, w, h); return c; };
     const shapes = (g, w, h) => { g.fillStyle = '#204080'; g.fillRect(0, 0, w, h); g.fillStyle = '#f0c040'; g.fillRect(w / 4, h / 4, w / 2, h / 2); };
     const noise = (g, w, h) => { const d = g.createImageData(w, h); let x = 12345; for (let i = 0; i < d.data.length; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; d.data[i] = i % 4 === 3 ? 255 : x >> 16 & 255; } g.putImageData(d, 0, 0); };
-    const opened = async (url) => { const bm = await createImageBitmap(await (await fetch(url)).blob()); return { w: bm.width, h: bm.height }; };
-    const size = (url) => bytesOf(b64(url)).length;
+    const at = (r, x, y) => { const p = bytesOf(r.pixels), i = (y * r.width + x) * 4; return [p[i], p[i + 1], p[i + 2], p[i + 3]]; };
     const out = {};
 
     const plain = await prepare(b64(paint(800, 500, shapes).toDataURL('image/png')), 'image/png', limits);
-    out.plain = { type: plain.type, w: plain.width, h: plain.height, real: await opened(plain.data), thumb: await opened(plain.thumb), thumbType: plain.thumb.slice(0, 23), source: [plain.sourceWidth, plain.sourceHeight] };
+    out.plain = { keys: Object.keys(plain).sort().join(), w: plain.width, h: plain.height, bytes: bytesOf(plain.pixels).length, corner: at(plain, 2, 2), middle: at(plain, 400, 250), source: [plain.sourceWidth, plain.sourceHeight] };
 
     const big = await prepare(b64(paint(4000, 3000, noise).toDataURL('image/jpeg', 0.95)), 'image/jpeg', limits);
-    out.big = { type: big.type, w: big.width, h: big.height, bytes: size(big.data), real: await opened(big.data), source: [big.sourceWidth, big.sourceHeight] };
+    out.big = { w: big.width, h: big.height, bytes: bytesOf(big.pixels).length, source: [big.sourceWidth, big.sourceHeight] };
 
     const clear = await prepare(b64(paint(40, 40, (g) => { g.fillStyle = '#f00'; g.fillRect(0, 0, 20, 40); }).toDataURL('image/png')), 'image/png', limits);
-    const back = await createImageBitmap(await (await fetch(clear.data)).blob());
-    const probe = paint(40, 40, (g) => g.drawImage(back, 0, 0)).getContext('2d');
-    out.clear = { type: clear.type, left: [...probe.getImageData(5, 5, 1, 1).data], right: [...probe.getImageData(35, 5, 1, 1).data] };
+    out.clear = { left: at(clear, 5, 5), right: at(clear, 35, 5) };
 
-    // A JPEG that carries a note in its metadata, as a camera writes a place: the note must not come out.
+    // A JPEG that carries a note in its metadata, as a camera writes a place: only pixels come out.
     const jpeg = bytesOf(b64(paint(64, 48, shapes).toDataURL('image/jpeg', 0.9)));
     const note = new TextEncoder().encode('Exif\0\0SECRET-PLACE-12.3456,-98.7654');
     const tagged = new Uint8Array(jpeg.length + note.length + 4);
     tagged.set(jpeg.slice(0, 2), 0); tagged.set([0xff, 0xe1, (note.length + 2) >> 8, (note.length + 2) & 255], 2); tagged.set(note, 6); tagged.set(jpeg.slice(2), 6 + note.length);
     let bin = ''; for (const v of tagged) bin += String.fromCharCode(v);
     const clean = await prepare(btoa(bin), 'image/jpeg', limits);
-    out.meta = { carried: bin.includes('SECRET-PLACE'), type: clean.type, kept: atob(b64(clean.data)).includes('SECRET-PLACE') || atob(b64(clean.thumb)).includes('SECRET-PLACE'), w: clean.width };
+    out.meta = { carried: bin.includes('SECRET-PLACE'), keys: Object.keys(clean).sort().join(), bytes: bytesOf(clean.pixels).length, w: clean.width, h: clean.height };
 
     const gif = await prepare('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'image/gif', limits);
-    out.gif = { type: gif.type, w: gif.width, h: gif.height };
+    out.gif = { w: gif.width, h: gif.height, bytes: bytesOf(gif.pixels).length };
     out.junk = await prepare(btoa('this is not a picture at all, whatever its name says'), 'image/png', limits);
-    out.tiny = await prepare(b64(paint(600, 600, noise).toDataURL('image/png')), 'image/png', { edge: 3072, bytes: 300, thumb: 256 });
-    out.reached = typeof window.webkit;
     return out;
   }, source);
-  check('a picture is drawn again as a fresh PNG of the same size, with a small preview', work.plain.type === 'image/png' && work.plain.w === 800 && work.plain.h === 500 && work.plain.real.w === 800 && work.plain.real.h === 500
-    && work.plain.thumb.w === 256 && work.plain.thumb.h === 160 && work.plain.thumbType === 'data:image/jpeg;base64,' && work.plain.source.join() === '800,500', work.plain);
-  check('a picture too big is made smaller, and a JPEG where a PNG would be too large', work.big.type === 'image/jpeg' && Math.max(work.big.w, work.big.h) <= 3072 && work.big.bytes <= 3750000 && work.big.real.w === work.big.w && work.big.source.join() === '4000,3000', work.big);
-  check('what was see-through stays see-through in a PNG', work.clear.type === 'image/png' && work.clear.left.join() === '255,0,0,255' && work.clear.right[3] === 0, work.clear);
-  check('what a picture carried besides its pixels is not carried on', work.meta.carried && !work.meta.kept && work.meta.w === 64, work.meta);
-  check('other kinds of picture come out as PNG', work.gif.type === 'image/png' && work.gif.w === 1 && work.gif.h === 1, work.gif);
-  check('bytes that are no picture are refused', work.junk.error === 'unreadable' && work.tiny.error === 'tooLarge', { junk: work.junk, tiny: work.tiny });
+  const KEYS = 'height,pixels,sourceHeight,sourceWidth,width';
+  check('a picture is opened and given back as its pixels, the same size', work.plain.keys === KEYS && work.plain.w === 800 && work.plain.h === 500 && work.plain.bytes === 800 * 500 * 4
+    && work.plain.corner.join() === '32,64,128,255' && work.plain.middle.join() === '240,192,64,255' && work.plain.source.join() === '800,500', work.plain);
+  check('a picture too big is made smaller, keeping its shape', work.big.w === 3072 && work.big.h === 2304 && work.big.bytes === 3072 * 2304 * 4 && work.big.source.join() === '4000,3000', work.big);
+  check('what was see-through stays see-through', work.clear.left.join() === '255,0,0,255' && work.clear.right[3] === 0, work.clear);
+  check('what a picture carried besides its pixels has no way out', work.meta.carried && work.meta.keys === KEYS && work.meta.bytes === 64 * 48 * 4, work.meta);
+  check('other kinds of picture are opened the same way', work.gif.w === 1 && work.gif.h === 1 && work.gif.bytes === 4, work.gif);
+  check('bytes that are no picture are refused', work.junk.error === 'unreadable', work.junk);
   await page.close();
 
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));

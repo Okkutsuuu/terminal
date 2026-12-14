@@ -143,8 +143,9 @@ Environment variables are looked at by name only.
   images", read 14 Dec 2026, and https://code.claude.com/docs/en/interactive-mode]: "Drag and
   drop an image into the Claude Code window", "Copy an image and paste it into the CLI with
   `Ctrl+V`", and "Provide an image path to Claude". An image it took shows as `[Image #1]`.
-  PNG, JPEG, GIF, WebP. Okkutsu uses the third: a pasted, dropped or chosen picture becomes a
-  private PNG or JPEG file and its path is pasted as text (D-039). Claude Code's own Control-V
+  PNG, JPEG, GIF, WebP. Okkutsu uses the third: a pasted or chosen picture becomes a private
+  PNG or JPEG file and its path is pasted as text; a file dropped on the terminal is typed as
+  its own path, as Terminal does (D-039). Claude Code's own Control-V
   still works inside Okkutsu's terminal, because Okkutsu passes the key through and Claude Code
   reads the clipboard itself. Whether a pasted path becomes an `[Image #N]` chip inside Okkutsu
   is [unverified] until tested on the Mac.
@@ -251,7 +252,7 @@ reason; nothing is simulated. In general terms:
 | Change model mid-session | No: a new session is started (the old one stays resumable) | Yes where the option exists |
 | Create / resume session | Yes / the agent's own resume command | Yes / `session/load` or `session/resume` where advertised |
 | Permissions | The agent's own prompts; Okkutsu never answers | `session/request_permission`, answered by the person |
-| Images | A pasted, dropped or chosen picture is saved to a private file and its path is pasted as text for the person to send. What the agent makes of the path is the agent's own (documented for Claude Code and Grok Build) | Image content blocks where `promptCapabilities.image`; else the same private file and its path in the message, with a note |
+| Images | A pasted or chosen picture is saved to a private file and its path is pasted as text for the person to send; a dropped file is typed as its own path. What the agent makes of the path is the agent's own (documented for Claude Code and Grok Build) | Image content blocks where `promptCapabilities.image`; else a private file and its path in the message, with a note |
 | Streaming, tool activity, plan | The TUI draws it | Yes |
 | Usage and limits | Not available | Only what the agent reports (`usage_update`); else unavailable |
 | Cancel | The agent's own key | `session/cancel` |
@@ -261,15 +262,19 @@ reason; nothing is simulated. In general terms:
 How a picture reaches an agent is decided by who takes it, not by which agent it is (D-039):
 
 - **Unified Mode, agent says it takes images:** ACP image blocks (`type: "image"`, `mimeType`,
-  base64 `data`) in `session/prompt`. Okkutsu says "received" once the agent took the turn.
+  base64 `data`) in `session/prompt`. Okkutsu says "received" once the agent showed work on
+  the turn or answered it.
 - **Unified Mode, agent takes no images:** a private file, its plain path in the message, and a
   note that names the agent. The agent reads the file with its own tools if it can.
 - **Native Mode, and any other program in a terminal:** a private file, its path pasted as
-  text. Okkutsu says where the picture was saved, never that the agent has it.
+  text. Okkutsu says where the picture was saved, never that the agent has it. One exception:
+  a file dropped on the terminal (or copied in the Finder and pasted) is typed as its own
+  path, as Terminal does, and the agent reads the original.
 
-Every picture is redrawn before it goes anywhere (D-038): PNG, or JPEG when the PNG would be
-over 3.75 MB, longest side at most 3072 px. Okkutsu opens PNG, JPEG, GIF, WebP, TIFF, BMP, HEIC
-and AVIF where the Mac's WebKit does; not SVG, not PDF. These bounds are Okkutsu's own and sit
+Apart from that exception every picture is redrawn before it goes anywhere (D-038): the host
+writes a PNG, or a JPEG when the PNG would be over 3.75 MB, longest side at most 3072 px.
+Okkutsu opens PNG, JPEG, GIF, WebP, TIFF, BMP, HEIC and AVIF where the Mac's WebKit does; not
+SVG, not PDF. These bounds are Okkutsu's own and sit
 inside what the agents document (Claude Code: PNG, JPEG, GIF, WebP; OpenCode: up to 20 MiB).
 No provider's per-model limits are hardcoded: a model that cannot read a picture says so
 itself, and its answer is shown.

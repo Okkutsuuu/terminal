@@ -120,7 +120,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
         menus = Menus(config: config, settings: settings)
         menus.run = { [weak self] id in self?.command(id) }
-        menus.edit = { [weak self] op in self?.edit(op) }
+        menus.edit = { [weak self] op in self?.editFromMenu(op) }
         menus.titleFor = { [weak self] id in self?.menuTitle(id) }
         menus.enabled = { [weak self] id in self?.menuEnabled(id) ?? true }
         menus.install()
@@ -698,7 +698,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         default:
             if type.hasPrefix("continuity.") || type.hasPrefix("handoff.") { continuity.message(type, b, reply) }
             else if type.hasPrefix("images.") { images.message(type, b, reply) }
-            else if type.hasPrefix("test.") { selfTest?.message(type, b, reply) } else { reply(nil, "unknown") }
+            else if type.hasPrefix("test."), let selfTest { selfTest.message(type, b, reply) } else { reply(nil, "unknown") }
         }
     }
 
@@ -872,6 +872,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         case "stage.openInBrowser": return stageController?.currentURL != nil
         default: return true
         }
+    }
+
+    /// An edit command from the menu or its key. When the keyboard is somewhere that is not the
+    /// interface (a site in the Stage, a field of a system panel), the command belongs there,
+    /// as in any app: a paste meant for a site's search box must not land in a terminal.
+    private func editFromMenu(_ op: String) {
+        if let key = NSApp.keyWindow, let holder = key.firstResponder as? NSView, !(key === window && holder.isDescendant(of: web)) {
+            let action: Selector
+            switch op {
+            case "cut": action = #selector(NSText.cut(_:))
+            case "copy": action = #selector(NSText.copy(_:))
+            case "paste": action = #selector(NSText.paste(_:))
+            default: action = #selector(NSText.selectAll(_:))
+            }
+            NSApp.sendAction(action, to: nil, from: self)
+            return
+        }
+        edit(op)
     }
 
     /// Cut, copy, paste and select all. The terminal's selection is not a page selection, so the

@@ -744,6 +744,35 @@ export async function run(ctx) {
     const refused = await until(() => { const n = [...U.view.col.querySelectorAll('.item.user .sent-note')].pop(); return n && n.textContent === 'Not sent.' && n; }, 8000);
     check('vision_refused_message_says_not_sent', !!refused);
 
+    // A picture too heavy to send as it is (a photograph): it comes back smaller, as a JPEG.
+    // The helper gives back plain pixels, about 25 MB of them here; the host writes the file.
+    await until(() => phase(U) === 'ready', 8000);
+    await native('test.paste', { what: 'photo' });
+    const heavy = await until(() => thumbs(U)[0], 45000);
+    let seen = '';
+    if (heavy) {
+      U.view.tray.querySelector('.thumb .pic').click();
+      const panel = await until(() => overlays.kind === 'dialog' && document.querySelector('.look'), 5000);
+      const pic = panel && panel.querySelector('.look-pic img');
+      if (pic) await until(() => pic.naturalWidth > 0, 6000);
+      seen = panel ? `${panel.textContent} [${pic ? pic.naturalWidth : 0}]` : '';
+      clickText('.look .pill', 'Done');
+      await until(() => !overlays.open, 2000);
+      U.view.tray.querySelector('.thumb .x').click();
+      await until(() => thumbs(U).length === 0, 3000);
+    }
+    const heavyWidth = Number((/\[(\d+)\]$/.exec(seen) || [0, 0])[1]);
+    check('vision_heavy_picture_comes_out_smaller_as_jpeg', !!heavy && /· JPEG\. Made smaller from 3072 × 2048\./.test(seen) && heavyWidth > 0 && heavyWidth < 3072, seen || U.view.noteEl.textContent);
+
+    // No more than eight wait at a time: the ninth is left out, and said to be.
+    await until(() => phase(U) === 'ready', 8000);
+    for (let i = 1; i <= 9; i++) {
+      await native('test.paste', { what: 'picture' });
+      await until(() => thumbs(U).length === Math.min(i, 8) && (i < 9 || /already waiting/.test(U.view.noteEl.textContent)), 20000);
+    }
+    rep = await report();
+    check('vision_no_more_than_eight_wait', thumbs(U).length === 8 && rep.held === 8 && /8 images are already waiting/.test(U.view.noteEl.textContent), [thumbs(U).length, rep.held, U.view.noteEl.textContent]);
+
     // A terminal: the picture becomes a private file and only its path is typed.
     command('session.focus', { id: A.id });
     await until(() => focused() === A, 2000);
@@ -768,6 +797,17 @@ export async function run(ctx) {
     check('vision_files_dropped_on_a_terminal_are_typed_as_paths', !!await until(() => line().includes('a\\ picture.png') && line().includes('some\\ notes.txt'), 6000), { line: line().slice(-300), drop });
     rep = await report();
     check('vision_dropped_files_are_not_copied', rep.files.length === 1, rep);
+    check('vision_dropped_picture_is_said_to_be_the_file_itself', /The path is the file's own/.test(A.sheet.querySelector('.saved').textContent), A.sheet.querySelector('.saved').textContent);
+    type(A, '\x15'); await sleep(150);
+
+    // A picture chosen with "Attach an Image" is written afresh for a terminal too.
+    type(A, 'clear\r'); await sleep(300);
+    await native('test.attach', { id: A.id });
+    const chosen = await until(() => /okkutsu-images\/run-[0-9a-f]+\/image-\d+\.png/.test(line()) && !line().includes('a\\ picture.png'), 20000);
+    rep = await report();
+    check('vision_chosen_picture_is_a_private_copy_in_a_terminal_too', !!chosen && rep.files.length === 2 && rep.present === 2, { line: line().slice(-200), rep });
+    A.sheet.querySelectorAll('.saved .thumb .x')[1].click();
+    await poll(async () => (await report()).files.length === 1, 3000);
     type(A, '\x15'); await sleep(150);
 
     // An agent that says it takes no images: the path goes into the message, said plainly.

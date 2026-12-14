@@ -360,9 +360,12 @@ function loadConversation(s) {
 function gave(s, r) {
   if (!r || !sessions.has(s.id)) return;
   const added = r.added || [], notes = (r.notes || []).join(' ');
-  if (r.text) s.view.paste(r.text);
+  // The answer can come a while after the paste or drop. What it brings goes to the session it
+  // was asked for; the keyboard is only brought there if that session still has it.
+  const front = S.screen === 'workspace' && focused() === s && !overlays.open;
+  if (r.text) s.view.paste(r.text, front);
   if (s.kind === 'unified') {
-    if (added.length) s.view.addAttachments(added);
+    if (added.length) s.view.addAttachments(added, front);
     s.view.note(notes);
   } else if (added.length || notes) {
     s.saved = [...(s.saved || []), ...added];
@@ -392,7 +395,7 @@ function removePicture(s, a) {
   native('images.remove', { attachment: a.id });
   s.saved = (s.saved || []).filter((x) => x.id !== a.id);
   // The file is gone; a path already in the terminal is the person's to take out.
-  s.savedNote = s.saved.length ? '' : 'The file was removed. If its path is still in the terminal, take it out before you send.';
+  s.savedNote = `${s.saved.length ? 'One file was removed.' : 'The file was removed.'} If its path is still in the terminal, take it out before you send.`;
   drawSaved(s);
 }
 
