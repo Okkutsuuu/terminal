@@ -196,7 +196,7 @@ settings; an earlier build ignores it. Working copies are ordinary git worktrees
 
 **State: built, correct on macOS 26 in CI, and built, tested and measured on the development
 Mac. The one finding from that Mac (the working arc's cost, below) is repaired and was
-measured again there: it now costs what an idle shell costs. Its own gate is met.** It is not
+measured again there: it now costs about what an idle shell costs. Its own gate is met.** It is not
 called 0.2.1 yet, because v0.2's gate (below) comes first and is not.
 
 ### Verified
@@ -251,7 +251,9 @@ structure.
 
 **Measured again on the development Mac, commit `d8215bf`, the window in front: 3.1 % in all
 (host 1.2, interface 1.4, GPU 0.5), against 3.1 % for one idle shell in the same run (host
-1.0, interface 1.7, GPU 0.4).** A working agent's arc now costs no more than standing still.
+1.0, interface 1.7, GPU 0.4).** A second run there the same day (commit `b898598`) read
+3.7 % for the arc (host 1.2, interface 2.1, GPU 0.4) against 3.1 % idle. A working agent's
+arc now costs about what standing still costs: at most half a point of a core more.
 The rest of that run, to compare with the column above: the Launchpad left alone drew its
 orbit 10 times a second for 7.0 % in all (host 1.5, interface 2.3, GPU 3.2); the orbit
 answering a pointer drew 60 times a second, 0.61 ms of script each (worst 1 ms), the

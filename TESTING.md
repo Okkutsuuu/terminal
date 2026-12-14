@@ -279,6 +279,31 @@ screenshot has. Both were the run's faults and are repaired (the run waits for t
 sends a picture as a screenshot is and says how the code was read). Not a pass: the next
 try decides.
 
+**Sixth and seventh rounds, development Mac, 14 Dec 2026, commits `97c69da` and `b898598`.**
+Both built with no compiler warnings and passed 114 of 114 interface tests; the sixth also
+231 of 231 Swift tests. Sixth: self-test 298 of 298 with another app in front for the whole
+run, so the twelve checks of motion were reported as not checked; crash run 17 of 17. The
+picture the acceptance run was about to send was looked at first, and was wrong: the right
+size, 2880 by 1800, with the window drawn into one corner of it, one pixel to a point. The
+two new checks had passed on its size alone. The acceptance run was held and none of the
+owner's plan was used. Seventh, with the picture drawn through a context scaled to points
+and a third check that something is drawn in every quarter: self-test 311 of 311 with the
+window in front and nothing "not checked"; the picture whole and sharp (a capital letter 21
+pixels tall where it had been 11); the working arc 3.7 % of a core in all against 3.1 % for
+an idle shell in that run; keys while the layout eased 1 ms at worst. The acceptance run was
+held again, because the Mac was in use: it starts only after the Mac has been left alone.
+
+**CI, the same day.** `97c69da`: 231 Swift tests, crash run 17 of 17, 114 interface tests,
+self-test 300 of 301. The one that failed was `keys_are_echoed_as_fast_while_the_layout_eases`:
+one key of 24 reached the check's 500 ms limit while the layout eased, and the display went
+505 ms without a frame in the same round. Five earlier runs of that check in CI had a worst
+key of 4 to 20 ms and a worst gap between frames of 32 to 43 ms; the development Mac's worst
+key is 1 to 2 ms. Nothing in that push runs before or during the check. The interface stood
+still for half a second once, on a virtual Mac without a GPU; why is not known. `b898598`,
+the next push: 302 of 302, the check passing. The check now waits up to three seconds for a
+key, so a late one has its real time, and says which of the six changes was slow and how
+long the display went without a frame in it; what fails is as before.
+
 **Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
 the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
 you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
