@@ -1723,6 +1723,53 @@ try {
   await page.keyboard.press('Escape');
   await page.context().close();
 
+  // Three pieces of work that need nothing of each other, two agents at once: two work side by
+  // side, each in a working copy of its own, and the third waits its turn and says why.
+  page = await open({ agents: found, agentsAll: three });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await allow(['claude', 'codex', 'grok']);
+  await openAgents();
+  await page.locator('.agents-panel textarea').fill('the left part');
+  await clickText(page, '.agents-panel .pill', 'One task');
+  await page.waitForSelector('.agents-panel .otask[data-task="T1"]');
+  for (const [id, earlier] of [['T2', 'T1'], ['T3', 'T2']]) {
+    await clickText(page, '.agents-panel .small-btn', 'Add a task');
+    await page.waitForSelector(`.agents-panel .otask[data-task="${id}"]`);
+    await page.locator(`.agents-panel input[aria-label="${id}: what is to be done"]`).fill(`part ${id}`);
+    // A task that is added starts after the one before it, until the person says otherwise.
+    await page.evaluate(([id, earlier]) => { const c = [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] button.chipname`)].find((x) => x.textContent === earlier && x.getAttribute('aria-pressed') === 'true'); if (c) c.click(); }, [id, earlier]);
+  }
+  await page.waitForFunction(() => { const k = window.__host.orch['/Users/you/api']; return k && k.run && k.run.tasks.length === 3 && k.run.tasks.every((t) => t.needs.length === 0 && t.title && t.area === 'own'); }, null, { timeout: 8000 });
+  await clickText(page, '.agents-panel .sw-foot .pill', 'Start run');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  await page.locator('.panel.handoff:not(.agents-panel) .sw-foot .pill.primary').click();
+  await status('T1', 'working');
+  await page.waitForFunction(() => !document.querySelector('.panel.handoff:not(.agents-panel)'));
+  await openAgents();
+  await act('T2', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  await page.locator('.panel.handoff:not(.agents-panel) .sw-foot .pill.primary').click();
+  await status('T2', 'working');
+  await page.waitForFunction(() => !document.querySelector('.panel.handoff:not(.agents-panel)'));
+  await openAgents();
+  const sideBySide = { sessions: await taskSessions(), rows: await rows(), bar: await bar(), areas: await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.map((a) => a.branch)) };
+  check('two agents work at once, each in a working copy of its own', sideBySide.sessions.length === 2 && /-t1$/.test(sideBySide.sessions[0].cwd) && /-t2$/.test(sideBySide.sessions[1].cwd)
+    && sideBySide.areas.length === 2 && sideBySide.bar === '2 working', sideBySide);
+  const waits = sideBySide.rows.find((x) => x.id === 'T3') || {};
+  check('a third task waits for the limit, says so, and is offered no brief', waits.status === 'ready' && /Waiting: 2 agents are working, which is the limit/.test(waits.line) && !waits.acts.includes('Read the brief'), waits);
+  await shot(page, 'agents-side-by-side');
+  // One of the two is done: the third is offered its brief, and has a copy of its own when it is read.
+  await page.evaluate(() => window.__host.agentReports('T2', 'STATUS: finished\nThe right part.'));
+  await status('T2', 'done');
+  await status('T3', 'brief');
+  await act('T3', 'Read the brief');
+  await page.waitForSelector('.panel.handoff:not(.agents-panel) .part');
+  const thirdCopy = await page.evaluate(() => window.__host.orch['/Users/you/api'].areas.map((a) => a.task));
+  check('when one is done the next is offered its brief, in a third copy', thirdCopy.join() === 'T1,T2,T3' && (await run()).tasks.T1[0] === 'working', [thirdCopy, await run()]);
+  await page.keyboard.press('Escape');
+  await page.context().close();
+
   // A folder that is not a repository: said plainly, and one agent at a time in the folder itself.
   page = await open({ agents: found, agentsAll: three, plain: true }, { width: 1000, height: 700 });
   await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));

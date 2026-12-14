@@ -564,11 +564,14 @@ final class ContinuityTests: XCTestCase {
     func testGitLFSIsSwitchedOffWhereTheRepositoryTellsItToRunPrograms() throws {
         let r = try repository("lfs")
         try r.start()
-        let lfs = try tripwire("lfs-stand-in", then: "cat\n")
+        // The stand-in leaves its mark and ends. It is named for all three of the filter's
+        // programs, because git starts `process` in place of the other two when there is one,
+        // and a Mac that has Git LFS installed for everyone has one.
+        let lfs = try tripwire("lfs-stand-in")
         // The person's own settings, for this test alone: a home folder of its own.
         let home = folder.appendingPathComponent("home").path
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
-        try "[filter \"lfs\"]\n\tclean = '\(lfs.program)'\n\tsmudge = cat\n\tprocess =\n\trequired = false\n".write(toFile: home + "/.gitconfig", atomically: true, encoding: .utf8)
+        try "[filter \"lfs\"]\n\tclean = '\(lfs.program)'\n\tsmudge = '\(lfs.program)'\n\tprocess = '\(lfs.program)'\n\trequired = false\n".write(toFile: home + "/.gitconfig", atomically: true, encoding: .utf8)
         let was = ProcessInfo.processInfo.environment["HOME"]
         setenv("HOME", home, 1)
         defer { if let was { setenv("HOME", was, 1) } else { unsetenv("HOME") } }
@@ -578,10 +581,12 @@ final class ContinuityTests: XCTestCase {
         try r.write("tracked.txt", "two\n")
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: r.dir + "/tracked.txt")
 
-        let own = try XCTUnwrap(Git.read(git: r.git, folder: r.dir, path: r.path).state)
-        XCTAssertFalse(own.filtersOff)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: lfs.ran), "what the person set up for all their repositories is theirs, and runs")
-        try FileManager.default.removeItem(atPath: lfs.ran)
+        // Left on, it is started. (A stand-in that only ends is no working filter, so git may
+        // give no answer for this reading: what is looked at is that it was started.)
+        let own = Git.read(git: r.git, folder: r.dir, path: r.path)
+        XCTAssertNotEqual(own.state?.filtersOff, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lfs.ran), "what the person set up for all their repositories is theirs, and is started")
+        try? FileManager.default.removeItem(atPath: lfs.ran)
 
         try r.run(["config", "lfs.extension.pack.clean", "'\(lfs.program)' %f"])
         try r.run(["config", "lfs.extension.pack.priority", "0"])

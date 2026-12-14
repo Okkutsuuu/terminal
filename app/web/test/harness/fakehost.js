@@ -166,8 +166,14 @@
     const t = k.run.tasks.find((x) => x.id === d.brief.task);
     if (t.agent !== d.brief.agent) return `${d.brief.task} was given to another agent after this brief was written. Read its brief again.`;
     if (H.folderGone) return `The folder ${d.brief.task} works in is no longer there.`;
-    const most = Math.min(k.run.limits.attempts, 5);
-    return (k.starts[d.brief.task] || 0) >= most ? `${d.brief.task} has been started ${most} ${most === 1 ? 'time' : 'times'}, which is this run's limit for a task.` : null;
+    return overLimit(k, k.run, d.brief.task, d.brief.root);
+  };
+  /// The limits the host counts itself: how often a task was started, and how many agents are at work.
+  const overLimit = (k, run, id, root) => {
+    const most = Math.min(run.limits.attempts, 5);
+    if ((k.starts[id] || 0) >= most) return `${id} has been started ${most} ${most === 1 ? 'time' : 'times'}, which is this run's limit for a task.`;
+    const working = Object.values(H.sessions).filter((x) => x.task && x.task.root === root && x.task.run === run.id && (run.tasks.find((t) => t.id === x.task.task) || {}).status === 'working').length;
+    return working >= Math.min(run.limits.agents, 4) ? `${working} ${working === 1 ? 'agent is' : 'agents are'} at work on this run, which is its limit.` : null;
   };
   const briefStarted = (token, id) => {
     const d = H.handoffs[token];
@@ -189,6 +195,14 @@
     const [id, x] = hit;
     book(x.task.root).unread[task] = said;
     window.okk.orch({ root: x.task.root, run: x.task.run, task, kind: 'report', said, session: Number(id) });
+  };
+  /// An agent that was held at work on its brief (`briefHolds`) ends its turn.
+  H.letGo = (task) => {
+    const t = (H.heldTurns || {})[task];
+    if (!t) return;
+    delete H.heldTurns[task];
+    agentSays(t, 'Done.');
+    endTurn(t);
   };
   /// A task's tests end, as the host says it once their terminal has ended.
   H.endTest = (id, exit) => {
@@ -296,6 +310,13 @@
           if (how === 'refuse' || how === 'signIn') {
             putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
             return new Promise((ok) => setTimeout(() => { if (how === 'signIn') setPhase(t, 'signIn'); ok({ ok: false, sent: true, signIn: how === 'signIn' }); }, 40));
+          }
+          // `briefHolds`: tasks whose agent stays at work on its brief until `letGo` says otherwise.
+          if (brief && (H.briefHolds || []).includes(brief.task)) {
+            putItem(t, { kind: 'user', id: 'i' + (++t.n), text });
+            setPhase(t, 'working');
+            (H.heldTurns = H.heldTurns || {})[brief.task] = t;
+            return new Promise((ok) => setTimeout(() => ok({ ok: true, sent: true, signIn: false }), H.takeDelay || 20));
           }
           // The stand-in agent just says it has it.
           talkPrompt(t, 'say I have the handoff.');
@@ -507,6 +528,7 @@
         if (t.status !== 'brief') throw new Error('That task is not waiting to start.');
         if (run.state !== 'going') throw new Error('This run is not going, so nothing is started.');
         if (notAllowed(run, t.id)) throw new Error(notAllowed(run, t.id));
+        if (overLimit(k, run, t.id, m.root)) throw new Error(overLimit(k, run, t.id, m.root));
         if (H.briefFails) throw new Error(H.briefFails);
         if (H.noCopies && ownerOf(run, t.id)) throw new Error(H.noCopies);
         const owner = ownerOf(run, t.id);

@@ -29,6 +29,7 @@
 //   status <word>         the report's STATUS (finished unless said)
 //   verdict <word>        the report's VERDICT
 //   noreport              writes no report
+//   until <file>          stays at work until <file> is in the session's folder (at most 30 seconds)
 // Which attempt it is for a task in a folder is counted in the state folder.
 //
 // Environment: FAKE_ACP_AUTH=required makes session/new fail until `authenticate` is called;
@@ -131,6 +132,11 @@ async function prompt(id, p) {
       } else if (w === 'status') status = r[0] || status;
       else if (w === 'verdict') verdict = r[0] || '';
       else if (w === 'noreport') report = false;
+      else if (w === 'until' && r[0]) {
+        const path = resolve(s.cwd, r[0]);
+        if (!(path + sep).startsWith(resolve(s.cwd) + sep)) continue;
+        for (let left = 30000; left > 0 && !s.cancelled && !existsSync(path); left -= 100) await sleep(100);
+      }
     }
     if (report) {
       writeFileSync(resolve(s.cwd, brief[0]), [`STATUS: ${status}`, ...(verdict ? [`VERDICT: ${verdict}`] : []), '', '## What I did',

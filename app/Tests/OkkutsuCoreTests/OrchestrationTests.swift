@@ -652,7 +652,10 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: early.folder))
         XCTAssertFalse(FileManager.default.fileExists(atPath: filter.ran), "the repository's filter program ran")
         XCTAssertEqual(try r.run(off + ["status", "--porcelain"]), before)
-        // Asked the ordinary way, git does run it: the checks above are real ones.
+        // Asked the ordinary way, git does run it: the checks above are real ones. (The same
+        // length, written later: git has to look inside the file to know.)
+        try r.write("a.txt", "two\n")
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: r.dir + "/a.txt")
         try r.run(["status", "--porcelain"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: filter.ran), "git itself runs the program for the same question")
     }
@@ -767,6 +770,34 @@ final class OrchestrationTests: XCTestCase {
         XCTAssertNil(GitWork.holds(git: r.git, repo: r.dir, tree: "trunk", paths: paths, path: r.path), "only a tree by its own name")
         // A path that looks like a pattern is that one file.
         XCTAssertEqual(GitWork.holds(git: r.git, repo: r.dir, tree: tree, paths: ["*.txt"], path: r.path), true, "no file of that very name differs")
+    }
+
+    /// Two agents worked side by side, each in a copy of its own. Their work comes into the
+    /// person's folder one after the other, each staged beside what is there, with no commit.
+    func testTwoCopiesAreBroughtInOneAfterTheOther() throws {
+        let r = try repository()
+        try r.start()
+        let head = try r.run(["rev-parse", "HEAD"])
+        let one = area(r, 1), two = area(r, 2)
+        _ = try one.made.get()
+        _ = try two.made.get()
+        try r.write("left.txt", "L\n", in: one.folder)
+        try r.write("right.txt", "R\n", in: two.folder)
+        _ = try GitWork.snapshot(git: r.git, area: one.folder, branch: one.branch, message: "1", path: r.path).get()
+        _ = try GitWork.snapshot(git: r.git, area: two.folder, branch: two.branch, message: "2", path: r.path).get()
+        // Neither copy holds the other's work, and the person's folder holds neither.
+        XCTAssertNil(r.read("right.txt", in: one.folder))
+        XCTAssertNil(r.read("left.txt", in: two.folder))
+        XCTAssertNil(r.read("left.txt"))
+        let first = try merge(r, one.branch), second = try merge(r, two.branch)
+        guard case .clean(let a) = first.answer, case .clean(let b) = second.answer else { XCTFail("both fit"); return }
+        try GitWork.stage(git: r.git, repo: r.dir, head: first.head, tree: a, path: r.path).get()
+        try GitWork.stage(git: r.git, repo: r.dir, head: second.head, tree: b, path: r.path).get()
+        XCTAssertEqual(try r.run(["rev-parse", "HEAD"]), head, "no commit was made")
+        XCTAssertEqual(Set(try r.status().split(separator: "\n").map(String.init)), ["A  left.txt", "A  right.txt", " M b.txt", "?? untracked.txt"])
+        XCTAssertEqual(GitWork.holds(git: r.git, repo: r.dir, tree: a, paths: ["left.txt"], path: r.path), true, "the first is still there after the second came in")
+        XCTAssertEqual(GitWork.holds(git: r.git, repo: r.dir, tree: b, paths: ["right.txt"], path: r.path), true)
+        XCTAssertEqual(r.read("b.txt"), "keep\nmine, not committed\n")
     }
 
     func testACopyThatCouldNotBeMadeLeavesNoBranch() throws {

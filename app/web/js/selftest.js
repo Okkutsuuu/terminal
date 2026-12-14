@@ -1854,6 +1854,151 @@ export async function run(ctx) {
       type(R, 'clear; test "$(git worktree list | wc -l | tr -d " ")" = 1 && test -z "$(git branch --list "okkutsu/*")" && test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.txt fixed.txt " && test "$(cat calc.txt)" = three && test ! -e .git/SQUASH_MSG && test ! -e .git/MERGE_HEAD && test -z "$(git stash list)" && test ! -e build.log; echo okkrun-$?-\r');
       const git = await until(() => /okkrun-(\d+)-/.exec(tail(R, R.view.term.rows).replace(/\n/g, '')), 15000, 150);
       check('run_git_itself_agrees', !!git && git[1] === '0', git ? git[0] : tail(R, 12));
+
+      // A second run: three pieces of work that need nothing of each other, each in a working
+      // copy of its own. The limit is two agents at once, so two work side by side and the
+      // third waits its turn. The first two stay at work until they are let go (a file git
+      // ignores, put in their folders from the workspace's own shell).
+      const before = await folder();
+      await openPanel();
+      put(q('textarea[aria-label="What should be done"]'), 'Write the left file');
+      clickText('.agents-panel .pill', 'One task');
+      await until(() => q('.otask[data-task="T1"]'), 4000);
+      choose(q('select[aria-label="T1: agent"]'), 'fake');
+      put(q('textarea[aria-label="T1: requirements"]'), 'FAKE: until go.log; write left.txt L');
+      for (const [id, earlier, title, does] of [['T2', 'T1', 'Write the right file', 'FAKE: until go.log; write right.txt R'], ['T3', 'T2', 'Write the third file', 'FAKE: write third.txt T']]) {
+        clickText('.agents-panel .small-btn', 'Add a task');
+        await until(() => q(`.otask[data-task="${id}"]`), 4000);
+        put(q(`input[aria-label="${id}: what is to be done"]`), title);
+        choose(q(`select[aria-label="${id}: agent"]`), 'fake');
+        put(q(`textarea[aria-label="${id}: requirements"]`), does);
+        // A task that is added starts after the one before it, unless the person says otherwise.
+        const chip = [...document.querySelectorAll(`.agents-panel .otask[data-task="${id}"] button.chipname`)].find((c) => c.textContent === earlier && c.getAttribute('aria-pressed') === 'true');
+        if (chip) chip.click();
+        await sleep(150);
+      }
+      const apart = await poll(async () => { const g = await get(); return g.run && g.run.tasks.length === 3 && g.run.tasks.every((t) => t.needs.length === 0 && /^FAKE: /.test(t.requirements) && t.title) ? g : null; }, 6000);
+      const three = !!apart && apart.run.state === 'draft' && apart.run.limits.agents === 2 && apart.run.tasks.every((t) => t.agent === 'fake' && t.mode === 'unified' && t.area === 'own' && t.writes === true && t.tests === false);
+      check('run_second_run_is_three_tasks_that_need_nothing_of_each_other', three && apart.areas.length === 0, apart ? [apart.run.limits, apart.run.tasks.map((t) => [t.id, t.agent, t.mode, t.area, t.writes, t.tests, t.needs.join('+')].join(' ')), apart.areas] : await get());
+      const go2 = q('.sw-foot .pill.primary');
+      if (!three || !go2 || go2.disabled) return;
+      go2.click();
+      // The first brief is shown by itself, as before; the second is read from its task's row.
+      const first = await until(() => overlays.kind === 'handoff' && sheet() && sheet().querySelector('.part') && sheet().querySelector('.sw-foot .pill.primary') && !sheet().querySelector('.sw-foot .pill.primary').disabled, 20000);
+      if (first) sheet().querySelector('.sw-foot .pill.primary').click();
+      await until(() => { const r = live(); return r && r.tasks.some((t) => t.status === 'working'); }, 60000);
+      const other = (live() ? live().tasks : []).find((t) => t.status === 'brief');
+      if (other) await sendBrief(other.id);
+      const both = await until(() => { const r = live(); return r && r.tasks[0].status === 'working' && r.tasks[1].status === 'working'; }, 60000);
+      const at = (id) => mine().find((x) => x.task === id && x.exited === null);
+      // The host's own copy of the run, once it has heard that both are at work.
+      const side = (both && await poll(async () => { const g = await get(); return g.run && g.run.tasks[0].status === 'working' && g.run.tasks[1].status === 'working' ? g : null; }, 6000)) || await get();
+      check('run_two_agents_work_at_once_each_in_a_copy_of_its_own', !!both && !!at('T1') && !!at('T2') && /-t1$/.test(copyPath(at('T1'))) && /-t2$/.test(copyPath(at('T2')))
+        && (side.sessions || []).length === 2 && side.areas.length === 2 && side.areas.every((a) => a.there && a.working) && side.starts.T1 === 1 && side.starts.T2 === 1 && !side.starts.T3,
+        [seen(), mine().map((x) => [x.task, copyPath(x).split('/').slice(-1)[0], x.exited]), side.sessions, side.areas, side.starts]);
+      if (!both || !at('T1') || !at('T2')) { await snap('agents-stuck'); return; }
+      await openPanel();
+      const third = () => (document.querySelector('.agents-panel .otask.live[data-task="T3"] .os') || {}).textContent || '';
+      check('run_third_task_waits_for_the_limit_and_says_so', await until(() => /Waiting: 2 agents are working, which is the limit/.test(third()), 5000) && live().tasks[2].status === 'ready', [third(), seen()]);
+      await snap('agents-side-by-side');
+      // The host keeps the limits itself. It is asked here as a mistaken interface would ask:
+      // the run is kept with one thing wrong in it, a brief is asked for, and the run is kept
+      // again as it was. Nothing is made and nothing starts.
+      const kept = side.run;
+      const asIf = async (wrong, id) => {
+        const run = JSON.parse(JSON.stringify(kept));
+        wrong(run);
+        await native('orch.save', { root: start.root, run });
+        const said = await native('orch.brief', { root: start.root, task: id }).then(() => 'made', (e) => String(e && e.message ? e.message : e));
+        await native('orch.save', { root: start.root, run: kept });
+        return said;
+      };
+      const more = await asIf((r) => { r.tasks[2].status = 'brief'; }, 'T3');
+      const oftener = await asIf((r) => { r.limits.attempts = 1; r.tasks[1].status = 'brief'; }, 'T2');
+      const held = await get();
+      check('run_host_starts_no_more_agents_than_the_limit_whatever_it_is_asked', /2 agents are at work on this run, which is its limit/.test(more) && held.areas.length === 2 && !held.starts.T3, [more, held.areas.length, held.starts]);
+      check('run_host_starts_no_task_more_often_than_its_attempts_whatever_it_is_asked', /T2 has been started 1 time, which is this run's limit for a task/.test(oftener) && held.starts.T2 === 1, [oftener, held.starts]);
+      check('run_persons_folder_untouched_while_two_agents_work', held.head === start.head && held.branch === 'okk-main' && (await folder()) === before, [held.head, await folder()]);
+      // Let the two go.
+      type(R, `clear; touch '${copyPath(at('T1'))}/go.log' '${copyPath(at('T2'))}/go.log'\r`);
+      const over2 = await (async () => {
+        const end = performance.now() + 120000;
+        while (performance.now() < end) {
+          const r = live();
+          if (!r) return null;
+          if (r.state !== 'going' || r.tasks.some((t) => ['ask', 'failed', 'stopped'].includes(t.status))) return r;
+          const next = r.tasks.find((t) => t.status === 'brief');
+          if (next && overlays.kind !== 'handoff' && !await sendBrief(next.id)) return live();
+          await sleep(200);
+        }
+        return live();
+      })();
+      const ended2 = await get();
+      check('run_three_tasks_are_done_each_started_once', !!over2 && over2.state === 'ended' && over2.tasks.every((t) => t.status === 'done' && t.attempts === 1) && ended2.starts.T1 === 1 && ended2.starts.T2 === 1 && ended2.starts.T3 === 1, [seen(), ended2.starts]);
+      if (!over2 || over2.state !== 'ended') { await snap('agents-stuck'); return; }
+      const did = (t) => ((t.result && t.result.files) || []).map((f) => f.path).join();
+      check('run_each_copy_holds_its_own_work_and_no_other', over2.tasks.map(did).join(' ') === 'left.txt right.txt third.txt' && ended2.areas.length === 3 && ended2.areas.every((a) => a.commits === 1 && !a.integrated),
+        [over2.tasks.map(did), ended2.areas.map((a) => [a.task, a.commits, a.integrated])]);
+      check('run_persons_folder_untouched_by_three_agents', ended2.head === start.head && ended2.branch === 'okk-main' && (await folder()) === before, [ended2.head, await folder()]);
+
+      // Two of the three are brought in, one after the other. Each arrives staged beside what
+      // is there already, the first run's files among it, and still nothing is committed.
+      const row = (t) => document.querySelector(`.agents-panel .otask.copy[data-area="${over2.id}/${t}"]`);
+      const acts = (t) => (row(t) ? [...row(t).querySelectorAll('.oacts button')].map((b) => b.textContent) : []);
+      const press = (t, text, sel = '.oacts button') => { const b = row(t) && [...row(t).querySelectorAll(sel)].find((x) => x.textContent.trim() === text); if (b) b.click(); return !!b; };
+      const bringIn = async (t) => {
+        await openPanel();
+        if (!await until(() => acts(t).includes('Review changes'), 8000)) return 'no row';
+        press(t, 'Review changes');
+        if (!await until(() => q('.gd[data-merge]') && q('.sw-foot .pill.primary'), 20000)) return 'not shown';
+        if (q('.gd[data-merge]').dataset.merge !== 'clean' || q('.sw-foot .pill.primary').disabled) return (q('.sw-foot') || {}).textContent;
+        q('.sw-foot .pill.primary').click();
+        const ok = await until(() => /Staged in your folder\. Nothing was committed/.test((q('.sw-foot .why') || {}).textContent || ''), 20000);
+        const said = ok ? '' : (q('.sw-foot') || {}).textContent;
+        clickText('.agents-panel .sw-foot .small-btn', 'Back');
+        await until(() => row(t), 5000);
+        return said;
+      };
+      const in1 = await bringIn('T1'), in2 = await bringIn('T2');
+      const two = await get();
+      check('run_two_copies_are_brought_in_one_after_the_other_with_no_commit', in1 === '' && in2 === '' && two.head === start.head && (await folder()) === '?? notes.txt,A calc.txt,A fixed.txt,A left.txt,A right.txt,M tracked.txt', [in1, in2, two.head === start.head, await folder()]);
+      check('run_each_copy_says_whether_it_is_staged', await until(() => row('T1') && /staged in your folder/.test(row('T1').textContent) && /staged in your folder/.test(row('T2').textContent) && !/staged in your folder/.test(row('T3').textContent), 8000),
+        ['T1', 'T2', 'T3'].map((t) => row(t) && row(t).textContent));
+
+      // Clearing up. A branch whose work is in the folder goes without a question; the one
+      // whose work is nowhere else is named first.
+      clickText('.agents-panel .sw-foot .small-btn', 'Clear run');
+      await until(() => q('.sw-foot .oask'), 3000);
+      answer('Clear');
+      await until(() => !live() && mine().length === 0, 10000);
+      const asked = {};
+      const clearCopy = async (t) => {
+        for (let i = 0; i < 3 && !acts(t).includes('Delete its branch'); i++) {
+          if (!press(t, 'Remove the folder')) { await sleep(300); continue; }
+          await until(() => row(t) && row(t).querySelector('.oask'), 3000);
+          press(t, 'Remove the folder', '.oask .small-btn.strong');
+          // What git ignores in it (the file that let it go) is asked about; a session the host
+          // has not yet heard the end of is a reason to ask once more.
+          if (await until(() => /ignored by git/.test((row(t) && row(t).textContent) || '') || acts(t).includes('Delete its branch') || /still open in this copy/.test((q('.gd.err') || {}).textContent || ''), 10000)
+            && /ignored by git/.test((row(t) && row(t).textContent) || '')) press(t, 'Remove anyway', '.oask .small-btn.strong');
+          await until(() => acts(t).includes('Delete its branch'), 10000);
+        }
+        if (!press(t, 'Delete its branch')) return false;
+        if (await until(() => !row(t) || /Deleting the branch loses/.test(row(t).textContent), 20000) && row(t)) {
+          asked[t] = row(t).querySelector('.oask').textContent;
+          press(t, 'Delete anyway', '.oask .small-btn.strong');
+        }
+        return !!await until(() => !row(t), 20000);
+      };
+      const cleared = [await clearCopy('T1'), await clearCopy('T2'), await clearCopy('T3')];
+      check('run_work_that_is_nowhere_else_is_named_before_its_branch_goes', cleared.every(Boolean) && !asked.T1 && !asked.T2
+        && /^Its branch holds 1 commit changing 1 file that is not in your folder as staged\. Deleting the branch loses it\./.test(asked.T3 || '') && (await get()).areas.length === 0, [cleared, asked, (await get()).areas]);
+      if (overlays.open) overlays.close();
+      command('session.focus', { id: R.id });
+      await sleep(200);
+      type(R, 'clear; test "$(git worktree list | wc -l | tr -d " ")" = 1 && test -z "$(git branch --list "okkutsu/*")" && test "$(git rev-list --count HEAD)" = 1 && test "$(git diff --cached --name-only | tr "\\n" " ")" = "calc.txt fixed.txt left.txt right.txt " && test "$(cat left.txt)" = L && test "$(cat right.txt)" = R && test ! -e third.txt && test ! -e go.log && test -z "$(git stash list)"; echo okktwo-$?-\r');
+      const git2 = await until(() => /okktwo-(\d+)-/.exec(tail(R, R.view.term.rows).replace(/\n/g, '')), 15000, 150);
+      check('run_git_itself_agrees_after_the_second_run', !!git2 && git2[1] === '0', git2 ? git2[0] : tail(R, 12));
     } finally {
       // Whatever happened, the run's workspace goes, and with it every session it holds.
       if (overlays.open) overlays.close();
