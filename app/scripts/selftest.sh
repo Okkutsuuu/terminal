@@ -17,6 +17,10 @@ mkdir -p "$OUT"
 
 # test-media/clip.mp4 is a six-second synthetic test pattern with a tone (TESTING.md says how it
 # was made), so the media checks depend on no website.
-ARGS=(--selftest --results "$OUT" --size 1440x900 --test-media "$PWD/test-media/clip.mp4")
+# Tests/fixtures/fake-acp-agent.mjs is a stand-in coding agent, so Unified Mode is checked with
+# no vendor's agent, account or network. It is run with the node on your PATH.
+ARGS=(--selftest --results "$OUT" --size 1440x900 --test-media "$PWD/test-media/clip.mp4" --test-fake-agent "$PWD/Tests/fixtures/fake-acp-agent.mjs")
+NODE=$(command -v node || true)
+if [[ -n $NODE ]]; then ARGS+=(--test-node "$NODE"); fi
 open -W -n build/Okkutsu.app --args "${ARGS[@]}" "$@"
 python3 scripts/selftest-summary.py "$OUT/results.json"

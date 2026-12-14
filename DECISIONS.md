@@ -247,3 +247,71 @@ like from outside. (WebKit's `_killWebContentProcess` was tried first: it worked
 left the process running on macOS 27.2.) It is unreachable in normal use (the message is refused
 without both flags), and if a future WebKit drops the property the test reports that it could not
 run.
+
+## D-027 Two modes, and each agent only in the modes its provider allows (accepted, 14 Dec 2026, v0.2)
+
+An agent runs in **Native Mode** (its own unmodified terminal interface in a real terminal) or in
+**Unified Mode** (Okkutsu draws the conversation and talks to the agent over the Agent Client
+Protocol). Which modes an agent has is not a technical question only: PROVIDERS.md records what
+each vendor's terms and documents allow, checked on 13 and 14 December 2026.
+
+- Claude Code: Native Mode only. Anthropic allows a claude.ai subscription to be used in Claude
+  Code itself, not through another product driving it; Okkutsu does not offer a Unified Mode for
+  it, with an API key either, until that is checked and approved.
+- Codex: Native Mode only. Its app-server sign-in "has never been permitted for commercial or
+  hosted services".
+- Grok Build: both. `grok agent stdio` is its documented Agent Client Protocol entry point.
+- OpenCode: Native Mode only until it has been checked on a Mac.
+
+The catalog (`app/config/agents.json`) says, for each agent and mode, what each of fifteen
+capabilities is (yes, partly, no) with a sentence; the Switch shows exactly that, and offers a
+control only where the catalog has a checked way to honour it. An agent is never driven by
+typing into its terminal, and its screen is never read to guess its state.
+
+## D-028 A Unified conversation is a second kind of session, on a sheet (accepted, 14 Dec 2026, v0.2)
+
+DESIGN.md has tabs, sheets, pills and key caps, and no chat component. A Unified conversation is
+drawn on the same sheet a terminal uses, in the same tab bar, with the same presence glyph, so a
+workspace can mix both kinds and split them. The conversation lives in the host
+(`UnifiedHost`, `UnifiedSession`), numbered change by change, so an interface that starts over
+draws it again (as D-022 does for terminals). Model names and reasoning levels appear in the
+composer and the Switch only, never in the top bar (DESIGN.md, "no model names in the chrome").
+
+What an agent writes is untrusted: its Markdown is parsed into a small set of nodes created with
+`createElement` and `textContent`; nothing it writes is ever set as HTML, links are spans that ask
+the host to open an http or https address in the person's browser, and images in its text are not
+loaded.
+
+## D-029 Permission requests are answered in the conversation, only by the person (accepted, 14 Dec 2026, v0.2)
+
+DESIGN.md rules out permission overlays. A request is an item in the conversation showing what
+the agent wants and the agent's own answers, in its order and words. Nothing is preselected,
+return in the composer does not answer it, no setting answers for the person, and the request
+does not take the keyboard focus. The tab and Smart Focus say the agent needs you, as for a
+terminal agent. Stopping the turn cancels open requests.
+
+## D-030 The Switch is a panel; a running conversation has a smaller live picker (accepted, 14 Dec 2026, v0.2)
+
+Choosing what to start (agent, mode, model, reasoning level) and changing a running
+conversation's model are different operations, so they are different surfaces. The Switch
+(`switch.open`, in the New session menu, the palette, the Launchpad's agent menu and Settings)
+always starts a new session: the session in front stays open in its tab, because no supported
+agent can be given another agent's session. The live picker, opened from the composer, sends the
+agent `session/set_config_option` and shows what the agent answers, including levels that change
+with the model. Where an agent cannot change model in a running session, the picker is not shown
+and the composer's button opens the Switch.
+
+Models come from the agent itself where it has a documented way to list them (Codex, Grok Build)
+and from the catalog otherwise (Claude Code's short names), and the Switch says which. Where an
+agent takes any model name, a typed name is offered as itself after a check that it can only be a
+name. Favourites and the last choices are kept in the app's state file; "forget" in Settings
+clears the last choices.
+
+## D-031 A conversation brought back at launch stays asleep (accepted, 14 Dec 2026, v0.2)
+
+Restoring workspaces never starts an agent (v0.1 rule: agents are not restarted on their own).
+A Unified conversation comes back as its tab with one sentence and a button; pressing it starts
+the agent and asks it to load the conversation by the agent's own id for it (`session/load`).
+The agent's program is looked up when it is started, not when the tab is restored, so a restore
+does not wait for the agents to be found, and an agent that has been removed says so in the tab.
+

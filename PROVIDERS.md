@@ -1,0 +1,255 @@
+# Providers and agents
+
+Last updated 14 December 2026. This is the source of truth for how Okkutsu talks to each coding
+agent, what each one really supports, and what each vendor's terms allow. Okkutsu Switch, Unified
+Mode, Continuity and Vision are built from this file. What the app itself offers is declared in
+`app/config/agents.json` (the catalog); if a fact here changes, change the catalog with it. The
+decision behind the table below is D-027 in DECISIONS.md.
+
+Evidence tags used below:
+
+- **[ran]** observed by running the vendor's current CLI in a sandbox with no login, no API key and
+  no prompt (13 Dec 2026, Linux x64; the same binaries ship for macOS).
+- **[mac]** observed on the development Mac (macOS 27.2) on 13 and 14 Dec 2026, with the versions
+  in the summary table, signed in with the owner's own subscriptions. No API key was used.
+- **[doc]** read in the vendor's official documentation on 13 Dec 2026 (URL given).
+- **[unverified]** not confirmed yet; never shown to the person as a working capability.
+
+Raw evidence (help output, protocol schemas, live captures, full research reports) is kept outside
+the repository in the project's shared `research/` folder, because it is large and vendor-owned.
+
+## The two modes
+
+| | Native Mode | Unified Mode |
+|---|---|---|
+| What runs | The agent's own TUI, unmodified, in a real PTY | The agent's documented machine protocol, drawn by Okkutsu |
+| Sign-in | The agent's own login, typed by the person in the terminal | Whatever the protocol's own auth offers; Okkutsu never sees a token |
+| Permissions | The agent's own prompts | The protocol's permission request, answered by the person in Okkutsu |
+| Available for | Every agent that runs in a terminal | Only agents with a documented protocol **and** terms that allow a third-party app to drive it |
+
+Native Mode is always the fallback. Unified Mode is offered per agent only when both conditions in
+the last row hold. Okkutsu never scrapes terminal text to fake structured events.
+
+## Summary
+
+What v0.2 offers:
+
+| Agent | Installed on the dev Mac | Native Mode | Unified Mode in v0.2 | Why |
+|---|---|---|---|---|
+| Claude Code (`claude`) | 2.1.346 [mac] | Yes | **No** | A claude.ai subscription may only be used in Claude Code itself (terms, below). With an API key the terms would allow it; that path is not built or checked |
+| Codex (`codex`) | 0.177.1 [mac] | Yes | **No** | OpenAI's terms for app-server sign-in (below) |
+| Grok Build (`grok`) | 2.0.21 [mac] | Yes | **Yes** | xAI documents ACP for custom apps; checked on the Mac |
+| OpenCode (`opencode`) | not installed [mac] | Yes | **No, until checked on a Mac** | It speaks ACP natively (OpenCode 2); nothing about it has been verified on macOS yet |
+| Gemini CLI (`gemini`) | not installed [mac] | Runs like any program | Not in the catalog | Low priority: Google moved consumer sign-in to Antigravity CLI in June 2026 |
+
+OpenRouter and local models (Ollama, LM Studio) are reached through OpenCode's own provider
+configuration, not by Okkutsu.
+
+## Agent Client Protocol (ACP)
+
+The one protocol Okkutsu implements for Unified Mode. JSON-RPC 2.0, newline-delimited JSON over the
+agent's stdin/stdout, no network port. Okkutsu implements **wire `protocolVersion: 1`** against
+`@agentclientprotocol/sdk` 2.15.0's `schema/v1/schema.json` (Apache-2.0). Protocol v2 is a preview
+and is not used. The client is `app/Sources/OkkutsuCore/ACPConnection.swift` (the wire) and
+`UnifiedSession.swift` (one conversation); ARCHITECTURE.md says how they fit. Okkutsu advertises no
+client capabilities (`clientCapabilities: {}`): the agent reads and writes files and runs commands
+with its own tools, and asks permission through the protocol.
+
+Launch commands [ran, except where marked]:
+
+| Agent | Command | Sign-in for ACP |
+|---|---|---|
+| Grok Build 1.x | `grok agent stdio` | `grok login` first (in a terminal), then `authenticate` |
+| Grok Build 2.x | `grok agent stdio` [mac, 2.0.21]. There is **no** `acp` subcommand in 2.0.21: `grok acp` would send the word "acp" as a prompt | `grok login` first; then `session/new` works with no `authenticate` call [mac] |
+| OpenCode 2 | `opencode acp` | terminal auth: `opencode acp --login` |
+| Gemini CLI | `gemini --acp` | `authenticate` with `oauth-personal`, `gemini-api-key` or `vertex-ai` |
+| Claude Code | `npx @agentclientprotocol/claude-agent-acp` (Zed's adapter over the Agent SDK; not Anthropic's) | terminal auth: `claude auth login` |
+| Codex | `npx @agentclientprotocol/codex-acp` (Zed's adapter over `codex app-server`; not OpenAI's) | `authenticate` with `chat-gpt` or `api-key` |
+
+What each advertised in a real `initialize` reply [ran]:
+
+| | Images in prompts | Load a past session | List / resume / close | Model and effort as config options |
+|---|---|---|---|---|
+| Grok Build 1.0.112 | yes | yes | yes / yes / yes | yes (`model`, `reasoning_effort`) [doc] |
+| OpenCode 2.5.1 | yes | yes | yes / yes / yes | yes (`model`; `effort` appears for models with variants) |
+| Gemini CLI 0.73.0 | yes | yes | no / no / yes | no (model by flag only; no thinking control) |
+| Claude adapter 0.117.1 | yes | yes | yes / yes / yes | yes (`model`, `effort`, `fast`, `mode`) |
+| Codex adapter 2.14.1 | yes | (not captured) | (not captured) | (needs sign-in to see) |
+
+Model and reasoning level are **session config options** in ACP: an option with
+`category: "model"` is the model picker, `category: "thought_level"` is the reasoning level, and
+`session/set_config_option` changes them mid-session. `session/set_model` was removed from the
+protocol in June 2026 and is not used.
+
+`session/new` succeeds without credentials on OpenCode and on the Claude adapter, so it cannot be
+used to tell whether the person is signed in. It is also not harmless: on Grok Build 2.0.21 it
+runs the person's own session-start hooks and starts their MCP servers [mac]. **Okkutsu never
+opens a session as a background check.** What the Switch shows about an agent comes only from the
+commands in the next section.
+
+## What Okkutsu asks an agent about itself
+
+`AgentProbe` runs these, once per agent found, in the person's login shell, each with a
+ten-second limit. Only the answers below are kept: no token, no email address, no organization.
+Environment variables are looked at by name only.
+
+| Agent | Version and identity | Signed in, and who pays | Models |
+|---|---|---|---|
+| Claude Code | `claude --version` (must contain "Claude Code") | `claude auth status --json`: `loggedIn`, `authMethod`, `apiProvider`, `subscriptionType` [mac] | The catalog's short names (`fable`, `opus`, `sonnet`, `haiku`); it has no command that lists models |
+| Codex | `codex --version` | `codex login status`: "Not logged in" [ran]; the signed-in wording is [unverified] on the Mac, so an unrecognised answer shows as "billing not known" | `codex debug models --bundled`: the catalog built into that copy, with each model's reasoning levels [mac] |
+| Grok Build | `grok --version`; `grok --help` must contain "Grok Build" | `grok models` prints "You are not authenticated." when signed out [mac] | `grok models`: "Available models", the default marked [mac] |
+| OpenCode | `opencode --version` | Not asked | Not asked |
+
+## Claude Code
+
+- **Binary** `claude`, 2.1.346. Installed by Anthropic's installer, Homebrew or npm. Okkutsu
+  detects the person's own install and never bundles it.
+- **Sign-in** is Claude Code's own: `claude auth login` or `/login`, in a terminal. Okkutsu never
+  reads the Keychain item or `~/.claude/.credentials.json`.
+- **Signed-in state without reading tokens** `claude auth status --json` → `loggedIn`,
+  `authMethod` (`none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper`, `third_party`),
+  `apiProvider`. Exit code 0 when signed in, 1 when not. [ran]
+- **Billing trap** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and
+  `CLAUDE_CODE_USE_BEDROCK|VERTEX|FOUNDRY` in the environment override a subscription sign-in
+  without asking [ran]. Okkutsu shows the billing source from `auth status` and labels it; it
+  never sets or removes these on its own.
+- **Terms** (https://code.claude.com/docs/en/legal-and-compliance and
+  https://code.claude.com/docs/en/agent-sdk/overview, read 13 Dec 2026):
+  - "Unless previously approved, Anthropic does not allow third party developers to offer
+    claude.ai login or rate limits for their products, including agents built on the Claude Agent
+    SDK."
+  - "Developers building products or services that interact with Claude's capabilities, including
+    those using the Agent SDK, should use API key authentication… developers may not collect,
+    store, or intermediate Claude.ai credentials or session tokens — sign-in to a Claude account
+    must complete through Anthropic's own flow."
+  - Nothing prevents "an end user from signing in to the unmodified Claude Code binary with their
+    own Claude subscription".
+  - Anthropic's headless page describes `claude -p` as the Agent SDK.
+  - **Decision for Okkutsu (D-027):** Native Mode is the Claude Code experience. Unified Mode for
+    Claude Code is not offered in v0.2 in any sign-in state, and the Switch says why. For
+    subscription sign-ins this changes only if Anthropic approves it in writing. For API keys
+    the terms above would allow it; it would still need building and checking, and it would spend
+    API credit, which needs the owner's say.
+  - The product is never named after Claude Code, and the binary is never modified.
+- **Models and effort** `--model <alias|id>` and `--effort low|medium|high|xhigh|max` at launch
+  [ran] [mac]. Aliases today: `default`, `opus`, `fable`, `sonnet`, `haiku` [ran, offline list].
+  In the TUI the person changes them with `/model` and `/effort`; Okkutsu does not type commands
+  into an agent, so in Native Mode a model change means starting a new session with new flags
+  (the previous one stays resumable). Okkutsu never sets `CLAUDE_CODE_EFFORT_LEVEL`.
+- **Sessions** `--session-id <uuid>`, `-r/--resume <id>`, `-c/--continue`, `--fork-session`
+  [ran] [mac]. Okkutsu gives each new Claude Code session an id of its own, so that exact session
+  can be returned to. A first message is the last argument.
+- **Images, Native Mode** the TUI reads the clipboard itself on Ctrl+V and turns a pasted or
+  dropped image path into an `[Image #N]` chip [doc
+  https://code.claude.com/docs/en/interactive-mode]. PNG, JPEG, GIF, WebP.
+  Whether a bracketed-pasted path becomes a chip inside Okkutsu is [unverified] until tested on
+  the Mac.
+- **Status** OSC 7501 (verified in Phase 0), OSC 9;4 progress, OSC 133, title.
+- **Usage** In Native Mode only what Claude Code draws itself (`/usage`). Shown as unavailable in
+  Okkutsu.
+
+## Codex
+
+- **Binary** `codex`, 0.177.x. Sign-in is Codex's own: `codex login` (browser) in a terminal.
+  `codex login status` reports the state without printing tokens.
+- **Terms** (https://learn.chatgpt.com/docs/app-server.md, read 13 Dec 2026): "Codex app-server
+  is the interface Codex uses to power rich clients", and under Auth endpoints: "App-server
+  authentication has never been permitted for commercial or hosted services"; local or
+  open-source apps "can continue using it". OpenAI's partner route (Sign in with ChatGPT) has the
+  app handle tokens itself, which Okkutsu will not do.
+  - **Decision for Okkutsu (D-027):** Native Mode is the Codex experience. Unified Mode for Codex
+    is not offered in v0.2. It can be revisited if Okkutsu's licensing and OpenAI's terms line up
+    (that is the owner's call: licensing is a distribution decision).
+- **Models and effort** `-m <id>`; `-c model_reasoning_effort=<level>` (still works, marked
+  deprecated) or a profile (`-p <name>`) [ran] [mac]. Each model's levels come from
+  `codex debug models --bundled` [mac].
+- **Sessions** `codex resume --last`, `codex resume <id>`, `codex fork` [mac]. Codex takes no id
+  for a new session, so Okkutsu can return to "the last session in this folder", not to one by id.
+- **Images, Native Mode** `-i/--image <path>` attaches to the first prompt [ran]. In the TUI,
+  Ctrl+V reads the clipboard [ran: binary text]. Pasted paths: [unverified].
+- **Status** OSC 7501 (verified in Phase 0), OSC 9 notifications.
+- **Notes** `--full-auto` no longer exists; Okkutsu never passes approval-bypass flags.
+
+## Grok Build
+
+- **What it is** xAI's official coding agent. Binary `grok`, npm `@xai-official/grok`
+  (maintained by xAI), source `github.com/xai-org/grok-build`. Two lines share the binary name:
+  1.x ("native") and 2.x ("unified", merged with Cursor's agent CLI). `grok --version` tells them
+  apart. The dev Mac has 2.0.21. A community `@vibe-kit/grok-cli` also installs a `grok` binary
+  and is **not** xAI's: Okkutsu checks that `grok --help` starts with "Grok Build" before treating
+  the binary as Grok Build.
+- **Sign-in** `grok login` (browser, at auth.x.ai) or `grok login --device-auth`, in a terminal.
+  Tokens live in `~/.grok/auth.json`; Okkutsu never reads it.
+- **Billing trap** with no session token, `XAI_API_KEY` in the environment is used silently
+  (API billing) [doc: bundled user guide, 02-authentication]. Third-party models chosen inside
+  Grok Build are billed from prepaid credit [doc https://docs.grok.com/x-subscription/overview].
+  Okkutsu labels the billing source and never passes `--api-key`.
+- **Terms** the CLI is Apache-2.0 and its guide says of ACP: "Use it from IDEs, SDKs, eval
+  harnesses, and custom apps" [doc: bundled user guide, 15]. No restriction on embedding found.
+- **ACP, 1.0.112** `initialize` with no credentials [ran]: `loadSession`, images, embedded
+  context, session list/resume/close, auth method `grok.com`, and a model list in
+  `_meta.modelState` with per-model reasoning efforts. `session/new` without sign-in fails with
+  -32000.
+- **ACP, 2.0.21** `grok agent stdio` [mac]: `initialize` answers `protocolVersion` 1, image
+  prompts supported, `loadSession` true. Signed in, `session/new` works without `authenticate`.
+  Config options are a flat list: `model`, `reasoning_effort`, `fast`; changed with
+  `session/set_config_option`. Vendor notifications named `_x.ai/...` arrive around replies and
+  are ignored, as the protocol says unknown `_` methods must be. Agent sessions start in ask mode
+  (permission prompts on). Okkutsu never passes `--always-approve`.
+- **Native Mode flags, 2.0.21** `-m/--model`, `--reasoning-effort`, `-r/--resume <id>`,
+  `-c/--continue`, `-s/--session-id <id>` [mac]. A first message is the last argument.
+- **Images, Native Mode** Ctrl+V pastes a clipboard image; a dragged or pasted image file becomes
+  an `[Image #N]` chip [doc: bundled user guide, 03].
+- **Status** OSC 7501 only if the terminal answers the support query (Okkutsu does), else
+  OSC 9 / 99 / 777 or BEL by terminal.
+
+## OpenCode
+
+- **Two versions.** `opencode-ai` on npm is OpenCode 1 (legacy). OpenCode 2 is `@opencode/cli`;
+  `opencode --version` prints `opencode v2.x.y` for 2 and a bare number for 1 [ran].
+  **Okkutsu supports OpenCode 2 only.** OpenCode 1 opens an unauthenticated local HTTP server with
+  shell endpoints [ran], which is not acceptable next to a web view that shows remote sites; with
+  version 1 Okkutsu offers Native Mode only and says why.
+- **Sign-in** OpenCode's own (`opencode auth login`). `opencode auth list --format json` lists
+  connections without secrets [ran]; Okkutsu never calls the endpoints that return secrets.
+- **Billing labels** provider API keys and OpenRouter: API-billed. Ollama and LM Studio on
+  loopback: local inference. Environment keys (`OPENAI_API_KEY`, …) silently become API-billed
+  connections [ran]: labelled, never hidden.
+- **ACP** `opencode acp` with `OPENCODE_DISABLE_AUTOUPDATE=1`, never `--auto`. Model, mode and
+  (where the model has variants) effort are config options [ran]. OpenCode 2 still opens a
+  password-protected loopback port in ACP mode [ran]; Okkutsu does not use it.
+- **Images** ACP image blocks; PNG, JPEG, GIF, WebP up to 20 MiB [doc/ran: types]. TUI: Ctrl+V.
+- **Status** OSC 7501 from the v2 TUI (`app=opencode`) [ran].
+
+## Capability declarations
+
+`app/config/agents.json` declares fifteen capabilities for each agent in each mode it has (yes,
+partly or no, with a sentence), and the Switch shows exactly that ("What works in … Mode"). A test
+fails if an entry leaves one out. "No" means the control is absent or marked unavailable with the
+reason; nothing is simulated. In general terms:
+
+| Capability | Native Mode (any agent) | Unified Mode (ACP) |
+|---|---|---|
+| Sign-in | The agent's own, in the terminal | Agent-defined: terminal auth or `authenticate` |
+| Signed-in state | Where the CLI has a token-free status command (Claude, Codex) | `auth/status` where advertised; else unknown |
+| Model list | Bundled, versioned catalog of launch flags; marked "from catalog" | Live, from the session's config options |
+| Reasoning levels | Launch flag where the CLI has one | Live, from config options |
+| Change model mid-session | No: a new session is started (the old one stays resumable) | Yes where the option exists |
+| Create / resume session | Yes / the agent's own resume command | Yes / `session/load` or `session/resume` where advertised |
+| Permissions | The agent's own prompts; Okkutsu never answers | `session/request_permission`, answered by the person |
+| Images | Clipboard image saved to a private temporary file and its path pasted (verified per agent) | Image content blocks where `promptCapabilities.image` |
+| Streaming, tool activity, plan | The TUI draws it | Yes |
+| Usage and limits | Not available | Only what the agent reports (`usage_update`); else unavailable |
+| Cancel | The agent's own key | `session/cancel` |
+
+## Still to verify on a signed-in Mac
+
+Kept here so nobody mistakes them for facts.
+
+1. A full Unified Mode turn with Grok Build inside the app: streaming, a permission request,
+   cancel, an image, and loading the conversation again after a restart.
+2. The agent checks (`AgentProbe`) against the three installed agents, inside the app.
+3. `codex login status` wording when signed in.
+4. Native image attach by pasted path, per agent, inside Okkutsu.
+5. Whether Claude Code and Codex emit OSC 7501 unchanged in their current versions.
+6. OpenCode 2 end to end (needs it installed).

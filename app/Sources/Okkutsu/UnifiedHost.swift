@@ -13,22 +13,30 @@ final class UnifiedHost {
         let agent: String           // catalog id
         let name: String
         let statusApp: String
+        /// The words after the agent's program that start it speaking the protocol.
+        let words: [String]
         var launch: UnifiedSession.Launch
         var session: UnifiedSession?
         var machine: PresenceMachine
         /// The agent's own id for the conversation, once it has one.
         var agentSession: String?
+        /// Why the agent could not be started at all (its program is not on this Mac).
+        var problem: String?
         /// Counts what has been sent to the interface, so a redraw knows where it stands.
         var seq = 0
 
-        init(id: Int, agent: String, name: String, statusApp: String, launch: UnifiedSession.Launch, machine: PresenceMachine) {
-            self.id = id; self.agent = agent; self.name = name; self.statusApp = statusApp
+        init(id: Int, agent: String, name: String, statusApp: String, words: [String], launch: UnifiedSession.Launch, machine: PresenceMachine) {
+            self.id = id; self.agent = agent; self.name = name; self.statusApp = statusApp; self.words = words
             self.launch = launch; self.machine = machine
             agentSession = launch.resume
         }
     }
 
     private(set) var entries: [Int: Entry] = [:]
+
+    /// Where an agent's program is on this Mac, by catalog id. Asked each time an agent is
+    /// started, so a conversation brought back at launch does not need the answer yet.
+    var executable: ((String) -> String?)?
 
     /// id, the change, its number.
     var onEvent: ((Int, [String: Any], Int) -> Void)?
@@ -38,18 +46,16 @@ final class UnifiedHost {
 
     /// Makes a conversation. `asleep` leaves the agent unstarted until the person asks: a
     /// conversation brought back when Okkutsu opens is not started on its own.
-    func open(id: Int, spec: AgentSpec, executable: String, shell: String, directory: String, clientVersion: String,
+    func open(id: Int, spec: AgentSpec, shell: String, directory: String, clientVersion: String,
               model: String?, effort: String?, resume: String?, speaking: Set<NoticeCause>, asleep: Bool) {
         guard let unified = spec.unified else { return }
-        // Through the person's login shell, like every session: the agent sees the PATH and
-        // environment it sees in their terminal. Whatever the shell prints first is skipped.
-        let command = "exec " + AgentCatalog.command(executable: executable, arguments: unified.args)
         var env = ShellEnvironment.make(sessionID: id)
         env["TERM"] = "dumb"
-        let launch = UnifiedSession.Launch(executable: shell, arguments: ["-l", "-i", "-c", command], environment: env,
+        // The command itself is filled in when the agent is started (`start`).
+        let launch = UnifiedSession.Launch(executable: shell, arguments: [], environment: env,
                                            directory: directory, agentName: spec.name, clientVersion: clientVersion,
                                            resume: resume, model: model, effort: effort, savedSignIn: unified.savedSignIn)
-        let e = Entry(id: id, agent: spec.id, name: spec.name, statusApp: spec.statusApp, launch: launch,
+        let e = Entry(id: id, agent: spec.id, name: spec.name, statusApp: spec.statusApp, words: unified.args, launch: launch,
                       machine: PresenceMachine(speaking: speaking))
         entries[id] = e
         if !asleep { start(id) }
@@ -60,6 +66,16 @@ final class UnifiedHost {
     func start(_ id: Int) {
         guard let e = entries[id] else { return }
         if let old = e.session, old.phase != .failed, old.phase != .closed { return }
+        guard let program = executable?(e.agent) else {
+            // Nothing is started. The tab stays, says so, and offers to try again.
+            e.problem = "\(e.name) was not found on this Mac."
+            send(e, ["op": "state", "state": restState(e)])
+            return
+        }
+        e.problem = nil
+        // Through the person's login shell, like every session: the agent sees the PATH and
+        // environment it sees in their terminal. Whatever the shell prints first is skipped.
+        e.launch.arguments = ["-l", "-i", "-c", "exec " + AgentCatalog.command(executable: program, arguments: e.words)]
         if let old = e.session {
             // A restart keeps the model and level the conversation had, not the first choice.
             old.close()
@@ -138,14 +154,17 @@ final class UnifiedHost {
 
     func snapshot(_ id: Int) -> [String: Any] {
         guard let e = entries[id] else { return [:] }
-        var out = e.session?.snapshot() ?? ["state": asleepState(e), "items": [[String: Any]]()]
+        var out = e.session?.snapshot() ?? ["state": restState(e), "items": [[String: Any]]()]
+        if e.problem != nil { out["state"] = restState(e) }
         out["seq"] = e.seq
+        out["cwd"] = e.launch.directory
         return out
     }
 
-    private func asleepState(_ e: Entry) -> [String: Any] {
-        ["phase": "asleep", "agent": e.name, "images": false, "options": [[String: Any]](), "problem": "", "detail": "",
-         "signingIn": false, "canReopen": e.agentSession != nil]
+    /// The state of a conversation whose agent is not running: asleep, or not found on this Mac.
+    private func restState(_ e: Entry) -> [String: Any] {
+        ["phase": e.problem == nil ? "asleep" : "failed", "agent": e.name, "images": false, "options": [[String: Any]](),
+         "problem": e.problem ?? "", "detail": "", "signingIn": false, "canReopen": e.agentSession != nil]
     }
 
     func live() -> [[String: Any]] {

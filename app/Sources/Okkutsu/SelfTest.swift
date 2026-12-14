@@ -16,7 +16,8 @@ final class SelfTest {
 
     /// The stand-in agent of the tests, as a catalog entry. It is run with Node, so `node` is the
     /// program looked for on the PATH. Only a run started with --selftest ever has it.
-    nonisolated static func fakeAgent(script: String) -> AgentSpec? {
+    /// `state` is a folder where it keeps its conversations, so they can be loaded again.
+    nonisolated static func fakeAgent(script: String, state: String) -> AgentSpec? {
         guard FileManager.default.isReadableFile(atPath: script) else { return nil }
         var levels = [String: [String]]()
         for key in ["authentication", "models", "reasoning", "sessionCreate", "sessionRestore", "modelSwitch", "agentSwitch",
@@ -25,9 +26,13 @@ final class SelfTest {
         levels["usage"] = ["partial", "What the stand-in reports"]
         let spec: [String: Any] = [
             "id": "fake", "binary": "node", "name": "Fake Agent", "vendor": "Okkutsu tests", "statusApp": "fake", "checkedWith": "test",
-            "version": ["--version"], "billingEnv": [String](), "efforts": [String](), "native": [String: Any](),
-            "models": ["kind": "catalog", "note": "", "list": [Any]()] as [String: Any],
-            "unified": ["args": [script], "savedSignIn": "fake-token"] as [String: Any], "unifiedWhy": "",
+            "version": ["--version"], "billingEnv": [String](), "efforts": ["low", "medium", "high", "xhigh"], "native": [String: Any](),
+            "models": ["kind": "catalog", "note": "The stand-in's own list.", "list": [
+                ["id": "fake-small", "name": "Fake Small", "efforts": ["low", "medium"]] as [String: Any],
+                ["id": "fake-large", "name": "Fake Large", "isDefault": true] as [String: Any],
+                ["id": "fake-huge", "name": "Fake Huge"] as [String: Any],
+            ]] as [String: Any],
+            "unified": ["args": [script, "--state", state], "savedSignIn": "fake-token"] as [String: Any], "unifiedWhy": "",
             "capabilities": ["unified": levels],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: spec) else { return nil }
@@ -72,10 +77,14 @@ final class SelfTest {
             if errors.count < 50 { errors.append(b["message"] as? String ?? "?") }
             reply(nil, nil)
         case "test.options":
+            // A folder of the run's own, for the stand-in agent to work in.
+            let scratch = dir.appendingPathComponent("scratch")
+            try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             reply(["testAgents": app.options.testAgents, "testSites": app.options.testSites, "testMedia": app.options.testMedia != nil,
                    "testRestore": app.options.testRestore?.path ?? NSNull(),
                    "crashPhase": crashed ? "check" : (app.options.testCrash ? "run" : ""),
-                   "scratch": dir.appendingPathComponent("scratch").path], nil)
+                   "fakeAgent": app.catalog.spec("fake") != nil,
+                   "scratch": scratch.path], nil)
         case "test.result":
             if let k = b["key"] as? String { results[k] = b["value"] ?? NSNull() }
             reply(nil, nil)

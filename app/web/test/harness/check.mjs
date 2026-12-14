@@ -206,6 +206,236 @@ try {
   check('an ordinary restore starts a shell per saved session', await page.evaluate(() => window.__host.log.filter((m) => m.type === 'attach').length === 0));
   await page.context().close();
 
+  // ---------- the Switch ----------
+  const caps = (level) => Object.fromEntries(['authentication', 'accountSelection', 'models', 'reasoning', 'sessionCreate', 'sessionRestore', 'modelSwitch', 'agentSwitch',
+    'permissions', 'attachments', 'streaming', 'lifecycle', 'usage', 'cancel', 'recovery'].map((k) => [k, [level, level === 'yes' ? '' : 'Only in its own terminal interface']]));
+  const agentsAll = [
+    { id: 'claude', name: 'Claude Code', vendor: 'Anthropic', installed: true, impostor: false, probed: true, version: '2.1.346', checkedWith: '2.1.346', signedIn: true,
+      billing: 'subscription', account: 'Claude Max', env: [], modelsFromAgent: false, modelsNote: 'Claude Code takes these short names, or a full model name.',
+      models: [{ id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }], efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      canResume: true, unified: false, unifiedWhy: 'Anthropic allows subscription use only in Claude Code itself.', canSignIn: true,
+      capabilities: { native: caps('yes'), unified: caps('no') }, native: { model: true, effort: true, prompt: true, session: true } },
+    { id: 'codex', name: 'Codex', vendor: 'OpenAI', installed: true, impostor: false, probed: true, version: '0.177.1', checkedWith: '0.177.1', signedIn: false,
+      billing: 'unknown', account: '', env: [], models: [], modelsFromAgent: false, modelsNote: '', efforts: [], canResume: true, unified: false,
+      unifiedWhy: 'OpenAI does not allow its sign-in to be used this way.', canSignIn: true, capabilities: { native: caps('yes') }, native: { model: true, effort: true } },
+    { id: 'grok', name: 'Grok Build', vendor: 'xAI', installed: true, impostor: false, probed: true, version: '2.0.21', checkedWith: '2.0.21', signedIn: true,
+      billing: 'api', account: '', env: ['XAI_API_KEY'], modelsFromAgent: true, modelsNote: '',
+      models: [{ id: 'm-large', name: 'Model Large', isDefault: true }, { id: 'm-small', name: 'Model Small', efforts: ['low'] }], efforts: ['low', 'high'],
+      canResume: true, unified: true, unifiedWhy: '', canSignIn: true, capabilities: { native: caps('yes'), unified: caps('yes') }, native: { model: true, effort: true, prompt: true } },
+    { id: 'opencode', name: 'OpenCode', vendor: 'OpenCode', installed: false, impostor: false, probed: true, version: '', checkedWith: '', billing: 'unknown', account: '', env: [],
+      models: [], modelsFromAgent: false, modelsNote: '', efforts: [], canResume: false, unified: false, unifiedWhy: 'Not checked on a Mac yet.', canSignIn: false, capabilities: {}, native: {} },
+  ];
+  const found = agentsAll.filter((a) => a.installed).map((a) => ({ id: a.id, name: a.name, path: '/x/' + a.id, canResume: a.canResume }));
+  const logged = (page, type) => page.evaluate((type) => window.__host.log.filter((m) => m.type === type), type);
+  const clickText = (page, sel, text) => page.evaluate(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((e) => e.textContent.trim().startsWith(text)); if (b) b.click(); return !!b; }, [sel, text]);
+  const tick = (page, ms = 120) => page.waitForTimeout(ms);
+  const talk = (page) => page.evaluate(async () => {
+    const { focused } = await import('/js/main.js');
+    const s = focused();
+    if (!s || s.kind !== 'unified') return null;
+    const all = (sel) => [...s.view.col.querySelectorAll(sel)].map((e) => e.textContent);
+    return { id: s.id, phase: s.view.state.phase, agent: all('.item.agent'), user: all('.item.user'), notes: all('.item.notice'), tools: all('.item.tool'),
+      asks: all('.item.permission'), status: s.view.status.textContent, options: s.view.optionsBtn.textContent, disabled: s.view.input.disabled };
+  });
+
+  page = await open({ agents: found, agentsAll });
+  await page.evaluate(() => window.okk.command('workspace.openPath', { path: '/Users/you/api' }));
+  await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
+  await page.evaluate(() => window.okk.command('switch.open'));
+  await page.waitForSelector('.switch-panel');
+  check('the Switch lists every known agent, found or not', (await page.locator('.switch-panel nav .n').allTextContents()).join('|') === 'Claude Code|Codex|Grok Build|OpenCode');
+  const head = () => page.locator('.sw-head').textContent();
+  check('it starts on the first agent found and says who pays', /Claude Code/.test(await head()) && /Signed in/.test(await head()) && /Subscription\. Claude Max/.test(await head()), await head());
+  const modes = () => page.evaluate(() => [...document.querySelectorAll('.switch-panel .modes button')].map((b) => [b.textContent, b.disabled, b.getAttribute('aria-checked')]));
+  check('Unified Mode is not offered where the provider does not allow it, and says why',
+    JSON.stringify(await modes()) === '[["Native",false,"true"],["Unified",true,"false"]]' && /Anthropic allows subscription use only/.test(await page.locator('.switch-panel .sw-scroll').textContent()), await modes());
+  await tick(page, 260);
+  await shot(page, 'switch-claude');
+  // Search, pick with return, start with return.
+  await page.locator('.switch-panel .field input').fill('son');
+  await tick(page);
+  // Claude Code takes any model name, so what was typed is offered as a name too, after the match.
+  check('model search narrows the list', (await page.locator('.switch-panel .mrow .label').allTextContents()).join('|') === 'Sonnet|Use the name “son”');
+  await page.keyboard.press('Enter');
+  await tick(page);
+  check('return picks the best match first', await page.evaluate(() => (document.querySelector('.switch-panel .mrow.sel .label') || {}).textContent) === 'Sonnet' && (await logged(page, 'spawn')).length === 1);
+  await clickText(page, '.switch-panel .efforts button', 'Extra high');
+  await page.locator('.switch-panel .field input').fill('claude-opus-9-preview');
+  await tick(page);
+  check('a full model name can be typed where the agent takes one', (await page.locator('.switch-panel .mrow .label').allTextContents()).some((t) => t.includes('Use the name “claude-opus-9-preview”')));
+  await page.locator('.switch-panel .field input').fill('; rm -rf');
+  await tick(page);
+  check('a typed name that could be a command is not offered', (await page.locator('.switch-panel .mrow').count()) === 0);
+  await page.locator('.switch-panel .field input').fill('');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__host.log.filter((m) => m.type === 'spawn').length === 2, null, { timeout: 5000 });
+  const native = (await logged(page, 'spawn'))[1];
+  check('Native Mode starts the agent with the chosen model and level', native.agent === 'claude' && native.model === 'sonnet' && native.effort === 'xhigh' && native.cwd === '/Users/you/api', native);
+  check('the choice is remembered', JSON.stringify((await logged(page, 'switch.used'))[0]) === JSON.stringify({ type: 'switch.used', agent: 'claude', mode: 'native', model: 'sonnet', effort: 'xhigh' }));
+
+  // Another agent, by keyboard; an API-billed one says so on the button.
+  await page.evaluate(() => window.okk.command('switch.open'));
+  await page.waitForSelector('.switch-panel');
+  check('the Switch opens on the last choice for the agent in front', await page.evaluate(() => (document.querySelector('.switch-panel .mrow.sel .label') || {}).textContent) === 'Sonnet');
+  await page.keyboard.press('Alt+ArrowDown');
+  await tick(page);
+  check('option-down moves to the next agent, which is not signed in', /Codex/.test(await head()) && /Not signed in/.test(await head()), await head());
+  await clickText(page, '.sw-actions .small-btn', 'Sign in with Codex');
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'agent.signIn'), null, { timeout: 5000 });
+  check('sign-in is the agent\'s own command, in a terminal', (await logged(page, 'agent.signIn'))[0].agent === 'codex' && !(await page.locator('.switch-panel').count()));
+  await page.evaluate(() => window.okk.command('switch.open', { prefer: 'grok' }));
+  await page.waitForSelector('.switch-panel');
+  await clickText(page, '.switch-panel .modes button', 'Unified');
+  await tick(page);
+  check('an API-billed agent says so before it starts', /API-billed/.test(await head()) && /paid per use/.test(await head()) && /API-billed/.test(await page.locator('.sw-foot .pill.primary').textContent()), await head());
+  check('models the agent listed itself are said to be its own', /comes from Grok Build itself/.test(await page.locator('.switch-panel .sw-scroll').textContent()));
+  await clickText(page, '.switch-panel .mrow', 'Model Small');
+  await tick(page);
+  check('reasoning levels follow the model', (await page.locator('.switch-panel .efforts button').allTextContents()).join('|') === 'Its own|Low');
+  await page.locator('.switch-panel .mrow', { hasText: 'Model Large' }).locator('.star').click({ force: true });
+  await page.waitForFunction(() => window.__host.switch.favorites.includes('grok/m-large'), null, { timeout: 4000 });
+  await tick(page);
+  check('a favourite moves to the top', (await page.locator('.switch-panel .mgroup').first().textContent()) === 'Favourites');
+  await clickText(page, '.switch-panel .fold', 'What works');
+  await tick(page);
+  check('capabilities are listed for the mode', (await page.locator('.switch-panel .cap').count()) === 15);
+  await shot(page, 'switch-grok');
+  await clickText(page, '.switch-panel .mrow', 'Model Large');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'unified.open'), null, { timeout: 5000 });
+  await tick(page, 250);
+
+  // ---------- a Unified conversation ----------
+  let t = await talk(page);
+  const opened = (await logged(page, 'unified.open'))[0];
+  check('Unified Mode opens a conversation with the chosen model', !!t && t.phase === 'ready' && opened.agent === 'grok' && opened.model === 'm-large' && opened.cwd === '/Users/you/api', { t, opened });
+  check('its tab carries the agent\'s name', (await page.locator('.bar .tab.focused').textContent()).trim() === 'Grok Build');
+  check('the composer shows the model and level in the agent\'s words', /Model Large · High/.test(t.options), t.options);
+  await page.locator('.composer textarea').fill('say hello there');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.col.textContent.includes('hello there') && focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  await tick(page, 150);   // a streamed reply is drawn again at most every 50 ms
+  t = await talk(page);
+  check('a message is sent with return and the reply streams in', t.user.join() === 'say hello there' && t.agent.join() === 'hello there', t);
+  check('the composer is emptied after sending', (await page.locator('.composer textarea').inputValue()) === '');
+  await page.locator('.composer textarea').fill('md');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.item.agent pre'), null, { timeout: 5000 });
+  const md = await page.evaluate(() => { const e = [...document.querySelectorAll('.item.agent')].pop(); return { strong: !!e.querySelector('strong'), code: !!e.querySelector('code'), pre: e.querySelector('pre').textContent, li: e.querySelectorAll('li').length,
+    link: !!e.querySelector('.link'), anchors: e.querySelectorAll('a').length, img: e.querySelectorAll('img').length, pwned: window.__pwned, text: e.textContent }; });
+  check('what the agent writes is drawn as text: no HTML of its own, no real links', md.strong && md.code && md.pre.includes('let a = 1;') && md.li === 2 && md.link && md.anchors === 0 && md.img === 0 && md.pwned === undefined && md.text.includes('<img src=x'), md);
+  await page.locator('.item.agent .link').last().click();
+  await tick(page);
+  check('a link is handed to the host to open in the browser', (await logged(page, 'openURL')).some((m) => m.url === 'https://example.com/x'));
+
+  // A permission request: shown in the conversation, answered only by the person.
+  await page.locator('.composer textarea').fill('edit notes.txt');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.item.permission .ask');
+  await tick(page, 400);
+  await page.keyboard.press('Enter');
+  await tick(page, 200);
+  check('a permission request waits: nothing answers it', (await logged(page, 'unified.answer')).length === 0 && (await page.locator('.item.permission .ask').count()) === 1);
+  check('the request offers the agent\'s own answers', (await page.locator('.item.permission .ask-row .pill').allTextContents()).join('|') === 'Allow|Reject');
+  check('the tab says the agent needs you', /Grok Build needs you/.test(await page.locator('.bar .tab.notice').textContent().catch(() => '')));
+  await shot(page, 'conversation-permission');
+  await clickText(page, '.item.permission .ask-row .pill', 'Allow');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  t = await talk(page);
+  const answer = (await logged(page, 'unified.answer'))[0];
+  check('the person\'s answer is what is sent', answer && answer.option === 'yes' && /You answered: Allow/.test(t.asks.join()) && /Done/.test(t.tools.join()), { answer, t });
+  check('the change is summarized with its file and line counts', /notes\.txt/.test(t.tools.join()) && /new, \+1/.test(t.tools.join()), t.tools);
+
+  // The model of the running conversation.
+  await page.locator('.composer .opt').click();
+  await page.waitForSelector('.options');
+  await tick(page, 260);
+  await shot(page, 'conversation-options');
+  await clickText(page, '.options .mrow', 'Model Small');
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'unified.option'), null, { timeout: 4000 });
+  await tick(page, 200);
+  t = await talk(page);
+  check('the model is changed through the agent, and what the agent says is what shows', JSON.stringify((await logged(page, 'unified.option'))[0]) === JSON.stringify({ type: 'unified.option', id: t.id, option: 'model', value: 'm-small' }) && /Model Small · High/.test(t.options), t.options);
+
+  // Stopping a turn, and a failure.
+  await page.locator('.composer textarea').fill('slow');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.send.stop');
+  await page.locator('.composer textarea').press('Escape');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  t = await talk(page);
+  check('escape stops the turn', (await logged(page, 'unified.cancel')).length === 1 && t.notes.join().includes('Stopped.'), t.notes);
+  await shot(page, 'conversation');
+  await page.evaluate(() => window.okk.settings({ ...window.__host.settings, 'appearance.interface': 'dark' }));
+  await tick(page, 200);
+  await shot(page, 'conversation-dark');
+  await page.evaluate(() => window.okk.settings({ ...window.__host.settings, 'appearance.interface': 'light' }));
+  await page.evaluate(() => window.okk.command('terminal.find'));
+  await tick(page);
+  check('find in the terminal is not offered in a conversation', (await page.locator('.find').count()) === 0);
+  await page.locator('.composer textarea').fill('fail');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.conv-status .ask');
+  t = await talk(page);
+  check('a failure is said in the conversation, and the composer is off', t.phase === 'failed' && /The agent stopped\./.test(t.status) && t.disabled, t);
+  await shot(page, 'conversation-failed');
+  await clickText(page, '.conv-status .pill', 'Start again');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  t = await talk(page);
+  check('starting again loads the conversation from the agent\'s record', (await logged(page, 'unified.start')).length === 1 && t.agent.join().includes('loaded again') && !t.disabled, t);
+  await page.waitForTimeout(600);
+  const savedNow = JSON.parse((await logged(page, 'workspaces')).pop().json);
+  check('the saved layout says which sessions are conversations', savedNow.workspaces[0].sessions.some((x) => x.kind === 'unified' && x.agent === 'grok') && savedNow.workspaces[0].sessions.some((x) => !x.kind));
+  await page.context().close();
+
+  // From the Launchpad the Switch asks for a folder first.
+  page = await open({ agents: found, agentsAll, choose: '/Users/you/web' });
+  await page.evaluate(() => window.okk.command('switch.open', { prefer: 'grok' }));
+  await page.waitForSelector('.switch-panel');
+  await tick(page, 260);
+  await shot(page, 'switch-launchpad');
+  await clickText(page, '.switch-panel .modes button', 'Unified');
+  await page.locator('.sw-foot .pill.primary').click();
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'unified.open'), null, { timeout: 5000 });
+  await tick(page, 200);
+  const fromLp = await page.evaluate(async () => { const { S } = await import('/js/main.js'); return { screen: S.screen, root: S.workspaces[0] && S.workspaces[0].root, chose: window.__host.log.filter((m) => m.type === 'project.choose').length }; });
+  check('from the Launchpad the Switch asks for a folder, then opens it', fromLp.screen === 'workspace' && fromLp.root === '/Users/you/web' && fromLp.chose === 1, fromLp);
+  await page.context().close();
+
+  // ---------- conversations across a relaunch and an interface restart ----------
+  const savedTalk = { current: 0, workspaces: [{ root: '/Users/you/api', name: 'api', focused: 5, tree: { t: 'leaf', id: 5 },
+    sessions: [{ id: 5, agent: 'grok', kind: 'unified', agentSession: 'abc-123', cwd: '/Users/you/api/sub' }, { id: 6, agent: null }] }], stage: { visible: false, url: '' } };
+  page = await open({ launch: 'restore', workspaces: JSON.stringify(savedTalk), live: [], agents: found, agentsAll });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'unified.open'), null, { timeout: 8000 });
+  await page.waitForSelector('.conv-status .ask');
+  const reopened = (await logged(page, 'unified.open'))[0];
+  t = await talk(page);
+  check('after a relaunch a conversation comes back asleep, not started', reopened.asleep === true && reopened.resume === 'abc-123' && reopened.cwd === '/Users/you/api/sub' && t.phase === 'asleep' && (await logged(page, 'unified.start')).length === 0, { reopened, t });
+  check('it says what reopening does', /was open when Okkutsu last quit/.test(t.status) && /Reopen the conversation/.test(t.status), t.status);
+  await shot(page, 'conversation-asleep');
+  await clickText(page, '.conv-status .pill', 'Reopen the conversation');
+  await page.waitForFunction(async () => { const { focused } = await import('/js/main.js'); return focused().view.state.phase === 'ready'; }, null, { timeout: 5000 });
+  check('reopening is the person\'s click', (await logged(page, 'unified.start')).length === 1 && (await talk(page)).agent.join().includes('loaded again'));
+  await page.context().close();
+
+  const idleNow = { state: 'idle', notice: false, reason: '', cause: '', agent: 'Grok Build', reporting: true };
+  page = await open({
+    launch: 'restore', workspaces: JSON.stringify(savedTalk), agents: found, agentsAll,
+    live: [{ id: 5, kind: 'unified', agent: 'grok', shell: 'Grok Build', agentSession: 'abc-123', presence: idleNow }, { id: 6, shell: 'zsh', cols: 80, rows: 24, presence: idle }],
+    liveTalks: { 5: { seq: 9, items: [{ kind: 'user', id: 'i1', text: 'what was said before' }, { kind: 'agent', id: 'i2', text: 'and the answer to it' }] } },
+    replay: { 6: 'shell six\r\n% ' },
+  });
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'unified.snapshot'), null, { timeout: 8000 });
+  await tick(page, 300);
+  t = await talk(page);
+  const after = await page.evaluate(() => { const L = window.__host.log; return { opens: L.filter((m) => m.type === 'unified.open').length, spawns: L.filter((m) => m.type === 'spawn').length, attach: L.filter((m) => m.type === 'attach').map((m) => m.id), snaps: L.filter((m) => m.type === 'unified.snapshot').length }; });
+  check('after an interface restart a running conversation is drawn again, not started again', t && t.phase === 'ready' && t.user.join() === 'what was said before' && t.agent.join() === 'and the answer to it' && after.opens === 0 && after.spawns === 0 && after.snaps === 1 && JSON.stringify(after.attach) === '[6]', { t, after });
+  await page.evaluate(() => window.okk.unified([{ id: 5, seq: 9, e: { op: 'item', item: { kind: 'agent', id: 'old', text: 'a change already in the snapshot' } } }, { id: 5, seq: 10, e: { op: 'item', item: { kind: 'agent', id: 'new', text: 'a new change' } } }]));
+  await tick(page);
+  t = await talk(page);
+  check('changes already in what was loaded are not drawn twice', t.agent.length === 2 && t.agent[1] === 'a new change', t.agent);
+  await page.context().close();
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 5));
 } finally {
   await browser.close();

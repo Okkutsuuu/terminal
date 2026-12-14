@@ -16,6 +16,9 @@ struct LaunchOptions {
     /// Self-test only: a stand-in agent (Tests/fixtures/fake-acp-agent.mjs) offered as an agent,
     /// so Unified Mode is checked end to end without anyone's account.
     var testFakeAgent: String?
+    /// Self-test only: the node program that runs the stand-in agent, when it is not on the
+    /// login shell's PATH (a build server's node often is not).
+    var testNode: String?
     var size: NSSize?
 
     init(_ args: [String]) {
@@ -30,6 +33,7 @@ struct LaunchOptions {
             case "--test-restore": i += 1; if i < args.count { testRestore = URL(fileURLWithPath: args[i]) }
             case "--test-crash": testCrash = true
             case "--test-fake-agent": i += 1; if i < args.count { testFakeAgent = args[i] }
+            case "--test-node": i += 1; if i < args.count { testNode = args[i] }
             case "--size":
                 i += 1
                 if i < args.count {
@@ -92,7 +96,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         appState.pruneMissing { FileManager.default.fileExists(atPath: $0) }
         workspacesJSON = appState.workspaces
         catalog = AgentCatalog(url: config.webRoot.appendingPathComponent("config/agents.json"))
-        if test, let script = options.testFakeAgent, let fake = SelfTest.fakeAgent(script: script) { catalog = catalog.adding(fake) }
+        if test, let script = options.testFakeAgent {
+            let state = (options.results ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("okkutsu-selftest")).appendingPathComponent("fake-state").path
+            if let fake = SelfTest.fakeAgent(script: script, state: state) { catalog = catalog.adding(fake) }
+        }
         sessions = SessionHost(settings: settings, appState: appState, catalog: catalog)
         smartFocus = SmartFocus(settings: settings) { [weak self] in self?.stageController }
         smartFocus.nameOf = { [weak self] id in self?.sessionName(id) ?? "A session" }
@@ -228,9 +235,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private func detectAgents() {
         let shell = ShellEnvironment.loginShell()
         let catalog = self.catalog
+        let testNode = options.selfTest ? options.testNode : nil
         DispatchQueue.global(qos: .userInitiated).async {
             let path = AgentCatalog.loginPath(shell: shell) ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
-            let found = catalog.detect(path: path)
+            var detected = catalog.detect(path: path)
+            if let testNode, catalog.spec("fake") != nil, FileManager.default.isExecutableFile(atPath: testNode) { detected["fake"] = testNode }
+            let found = detected
             DispatchQueue.main.async {
                 self.agents = found
                 self.agentsDetected = true
@@ -271,7 +281,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 "impostor": found && st?.genuine == false, "probed": st != nil || !found,
                 "version": st?.version ?? "", "checkedWith": spec.checkedWith,
                 "billing": st?.billing.rawValue ?? "unknown", "account": st?.account ?? "", "env": st?.env ?? [],
-                "models": (st?.models ?? spec.models.list).map { m -> [String: Any] in
+                // The agent's own list where it gave one; the catalog's otherwise.
+                "models": ((st?.models.isEmpty ?? true) ? spec.models.list : st?.models ?? []).map { m -> [String: Any] in
                     var o: [String: Any] = ["id": m.id, "name": m.name]
                     if let e = m.efforts { o["efforts"] = e }
                     if m.isDefault == true { o["isDefault"] = true }
@@ -308,6 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         sessions.onProgram = { [weak self] id, name in self?.js("okk.program(id, name)", ["id": id, "name": name.map { $0 as Any } ?? NSNull()]) }
         sessions.onBell = { [weak self] _ in if self?.settings.string("terminal.bell") == "sound" { NSSound.beep() } }
         unified.onPresence = sessions.onPresence
+        unified.executable = { [weak self] agent in self?.agents[agent] }
         unified.onEvent = { [weak self] id, event, seq in self?.enqueueUnified(id, event, seq) }
     }
 
@@ -456,16 +468,29 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             } catch { reply(nil, "The session could not start.") }
         case "agents.status":
             reply(["list": agentList(), "all": agentAll()], nil)
+        case "switch.favorite":
+            if let key = b["key"] as? String, key.split(separator: "/", maxSplits: 1).first.map({ catalog.spec(String($0)) != nil }) == true {
+                appState.setFavorite(key, on: b["on"] as? Bool ?? false)
+            }
+            reply(["switch": switchInfo()], nil)
+        case "switch.used":
+            if let agent = b["agent"] as? String, catalog.spec(agent) != nil, let mode = b["mode"] as? String, mode == "native" || mode == "unified" {
+                appState.used(.init(agent: agent, mode: mode, model: Self.choiceWord(b["model"]) ?? "", effort: Self.choiceWord(b["effort"]) ?? ""))
+            }
+            reply(["switch": switchInfo()], nil)
         case "unified.open":
-            guard let agent = b["agent"] as? String, let spec = catalog.spec(agent), spec.unified != nil, let exe = agents[agent] else {
+            // A conversation brought back at launch is opened asleep, before the agents have been
+            // looked for: its agent's program is asked for when the person starts it.
+            let asleep = b["asleep"] as? Bool ?? false
+            guard let agent = b["agent"] as? String, let spec = catalog.spec(agent), spec.unified != nil, asleep || agents[agent] != nil else {
                 reply(nil, "That agent cannot be used in Unified Mode on this Mac."); return
             }
             let dir = SessionHost.folder(b["cwd"] as? String)
             let new = sessions.newID()
-            unified.open(id: new, spec: spec, executable: exe, shell: sessions.shell(), directory: dir, clientVersion: config.version,
+            unified.open(id: new, spec: spec, shell: sessions.shell(), directory: dir, clientVersion: config.version,
                          model: Self.choiceWord(b["model"]), effort: Self.choiceWord(b["effort"]),
                          resume: (b["resume"] as? String).flatMap { AgentCatalog.validSessionID($0) ? $0 : nil },
-                         speaking: sessions.speaking(), asleep: b["asleep"] as? Bool ?? false)
+                         speaking: sessions.speaking(), asleep: asleep)
             if b["project"] as? Bool == true { appState.opened(dir) }
             reply(["id": new, "shell": spec.name, "cwd": dir], nil)
         case "unified.start":
@@ -545,7 +570,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(["recents": recents(), "resumables": resumables()], nil)
         case "history.forget":
             appState.forgetHistory()
-            reply(["recents": [], "resumables": []], nil)
+            reply(["recents": [], "resumables": [], "switch": switchInfo()], nil)
         case "resumable.forget":
             if let a = b["agent"] as? String, let p = b["path"] as? String { appState.forgetResumable(agent: a, path: p) }
             reply(nil, nil)
@@ -636,6 +661,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
     }
 
+    /// What the Switch remembers: favourite models and recent choices.
+    private func switchInfo() -> [String: Any] {
+        ["favorites": appState.favorites,
+         "recents": appState.choices.map { ["agent": $0.agent, "mode": $0.mode, "model": $0.model, "effort": $0.effort] }]
+    }
+
     private func bootInfo() -> [String: Any] {
         let launch: String
         switch settings.string("general.startup") {
@@ -646,7 +677,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // After the interface's process died, the sessions that kept running are handed back.
         var live = recovering ? sessions.live(agentName: { self.agentName($0) }) : []
         detached = Set(live.compactMap { $0["id"] as? Int })
-        if recovering { live += unified.live() }
+        if recovering {
+            live += unified.live().map { entry in
+                var l = entry
+                if let id = l["id"] as? Int, let e = unified.entries[id] { l["presence"] = Self.encode(e.machine.presence, agentName: e.name) }
+                return l
+            }
+        }
         let restoring = recovering && (workspacesJSON?.isEmpty == false || !live.isEmpty)
         recovering = false
         let persists = !options.selfTest || options.testRestore != nil
@@ -655,7 +692,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         return [
             "branding": config.branding, "platforms": config.platforms, "commands": config.commands,
             "settings": settings.all, "recents": recents(), "resumables": resumables(), "agents": agentList(),
-            "agentsKnown": catalog.specs.map { ["id": $0.id, "name": $0.name] }, "agentsAll": agentAll(),
+            "agentsKnown": catalog.specs.map { ["id": $0.id, "name": $0.name] }, "agentsAll": agentAll(), "switch": switchInfo(),
             "workspaces": remembers ? (workspacesJSON.map { $0 as Any } ?? NSNull()) : NSNull(),
             "launch": restoring ? "restore" : (!persists ? "launchpad" : launch), "agentsDetected": agentsDetected,
             "persist": remembers,
@@ -726,9 +763,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         switch id {
         case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown",
-             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close",
-             "terminal.find", "terminal.clear":
+             "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close":
             return inWorkspace && !overlay
+        case "terminal.find", "terminal.clear":
+            // These act on a terminal; a Unified conversation has neither.
+            return inWorkspace && !overlay && interfaceState["focusedKind"] as? String != "unified"
         case "session.needsYou": return interfaceState["needsYou"] as? Bool ?? false
         case "stage.playPause": return stageController?.state["canPause"] as? Bool == true
         case "stage.mute": return stageController?.state["canMute"] as? Bool == true

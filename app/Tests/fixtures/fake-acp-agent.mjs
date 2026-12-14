@@ -17,14 +17,15 @@
 //   anything else   replies with the number of characters it was given
 //
 // Environment: FAKE_ACP_AUTH=required makes session/new fail until `authenticate` is called;
-// FAKE_ACP_STATE=<folder> keeps sessions there so session/load can replay them;
-// FAKE_ACP_PROTOCOL=<n> answers initialize with that protocol version.
+// FAKE_ACP_STATE=<folder> (or the arguments `--state <folder>`) keeps sessions there so
+// session/load can replay them; FAKE_ACP_PROTOCOL=<n> answers initialize with that protocol version.
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 const env = process.env;
-const stateDir = env.FAKE_ACP_STATE || '';
+const stateArg = process.argv.indexOf('--state');
+const stateDir = env.FAKE_ACP_STATE || (stateArg > 0 ? process.argv[stateArg + 1] || '' : '');
 const sessions = new Map();
 let authenticated = env.FAKE_ACP_AUTH !== 'required';
 let nextSession = 1;

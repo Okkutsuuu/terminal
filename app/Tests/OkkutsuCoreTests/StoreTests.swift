@@ -84,6 +84,54 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(s.workspaces, "[]")
     }
 
+    func testFavouritesAreKeptNewestFirstAndCanBeTakenAway() {
+        let s = AppStateStore(url: nil)
+        s.setFavorite("grok/grok-build", on: true)
+        s.setFavorite("claude/opus", on: true)
+        s.setFavorite("grok/grok-build", on: true)
+        XCTAssertEqual(s.favorites, ["grok/grok-build", "claude/opus"])
+        s.setFavorite("claude/opus", on: false)
+        XCTAssertEqual(s.favorites, ["grok/grok-build"])
+        s.setFavorite("", on: true)
+        s.setFavorite(String(repeating: "x", count: 300), on: true)
+        XCTAssertEqual(s.favorites, ["grok/grok-build"])
+        for i in 0..<(AppStateStore.maxFavorites + 10) { s.setFavorite("a/m\(i)", on: true) }
+        XCTAssertEqual(s.favorites.count, AppStateStore.maxFavorites)
+    }
+
+    func testRecentChoicesKeepOneEntryPerAgentAndModel() {
+        let s = AppStateStore(url: nil)
+        s.used(.init(agent: "grok", mode: "unified", model: "grok-build", effort: "high"))
+        s.used(.init(agent: "claude", mode: "native", model: "", effort: ""))
+        s.used(.init(agent: "grok", mode: "native", model: "grok-build", effort: ""))
+        XCTAssertEqual(s.choices.map(\.agent), ["grok", "claude"])
+        XCTAssertEqual(s.choices.first?.mode, "native")
+        for i in 0..<(AppStateStore.maxChoices + 5) { s.used(.init(agent: "a", mode: "native", model: "m\(i)", effort: "")) }
+        XCTAssertEqual(s.choices.count, AppStateStore.maxChoices)
+    }
+
+    func testForgetHistoryForgetsRecentChoicesAndKeepsFavourites() {
+        let s = AppStateStore(url: nil)
+        s.setFavorite("grok/grok-build", on: true)
+        s.used(.init(agent: "grok", mode: "unified", model: "grok-build", effort: ""))
+        s.forgetHistory()
+        XCTAssertTrue(s.choices.isEmpty)
+        XCTAssertEqual(s.favorites, ["grok/grok-build"])
+    }
+
+    func testAStateFileFromV01StillReads() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(#"{"recents":[{"path":"/a","openedAt":"2026-12-01T10:00:00Z"}],"resumables":[]}"#.utf8).write(to: url)
+        let s = AppStateStore(url: url)
+        XCTAssertEqual(s.recents.map(\.path), ["/a"])
+        XCTAssertTrue(s.favorites.isEmpty)
+        s.setFavorite("claude/opus", on: true)
+        let again = AppStateStore(url: url)
+        XCTAssertEqual(again.favorites, ["claude/opus"])
+        XCTAssertEqual(again.recents.map(\.path), ["/a"])
+    }
+
     func testMissingFoldersArePruned() {
         let s = AppStateStore(url: nil)
         s.opened("/gone"); s.opened("/here")

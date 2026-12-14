@@ -4,7 +4,7 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run(ctx) {
-  const { S, sessions, command, native, focused, ws, overlays, setSetting, needsYou } = ctx;
+  const { S, sessions, command, native, focused, ws, overlays, setSetting, needsYou, startAgent } = ctx;
   const out = {};
   const check = (name, ok, detail) => { out[name] = detail === undefined ? !!ok : { ok: !!ok, detail }; };
   const until = async (fn, ms = 6000, step = 40) => {
@@ -20,6 +20,11 @@ export async function run(ctx) {
     return t;
   };
   const type = (s, text) => native('input', { id: s.id, data: text });
+  // A Unified conversation with the tests' stand-in agent (Tests/fixtures/fake-acp-agent.mjs).
+  const phase = (u) => u.view.state.phase;
+  const said = (u, kind = 'agent') => [...u.view.col.querySelectorAll(`.item.${kind}`)].map((e) => e.textContent).join('\n');
+  const ask = async (u, text) => { await until(() => phase(u) === 'ready', 8000); u.view.input.value = text; await u.view.send(); };
+  const clickText = (sel, text) => { const b = [...document.querySelectorAll(sel)].find((e) => e.textContent.trim().startsWith(text)); if (b) b.click(); return !!b; };
   const osc = (state, extra = '') => `printf '\\033]7501;state=${state}:app=selftest${extra}\\007'\r`;
   const step = async (name, fn) => {
     try { await fn(); } catch (e) { out[name + '_exception'] = String(e && (e.stack || e.message) || e); }
@@ -80,15 +85,39 @@ export async function run(ctx) {
       await until(() => B && /\S/.test(tail(B)), 10000);
       type(B, 'echo okk-b-$$-\r');
       check('crash_second_shell_answered', await until(() => pidOf(B, 'okk-b'), 8000), pidOf(B, 'okk-b'));
+      if (opts.fakeAgent) {
+        // A Unified conversation is running too. It lives in the host, so it must come back.
+        await until(() => (S.agentsAll || []).some((a) => a.id === 'fake' && a.installed), 20000);
+        const U = await startAgent({ agent: 'fake', mode: 'unified', model: '', effort: '' }, { dir: opts.scratch });
+        check('crash_conversation_started', !!U && await until(() => phase(U) === 'ready', 15000), U && phase(U));
+        if (U) {
+          await ask(U, 'say okk-crash-mark');
+          check('crash_conversation_answered', await until(() => said(U).includes('okk-crash-mark') && phase(U) === 'ready', 8000));
+        }
+        command('session.focus', { id: B.id });
+        await sleep(200);
+      }
       await sleep(900);   // the layout is handed to the host 400 ms after the last change
       await native('test.result', { key: 'interface_before_crash', value: out });
       const r = await native('test.crash');
       if (!r || !r.ok) { check('crash_could_be_caused', false, 'this WebKit does not say which process draws the interface'); await native('test.result', { key: 'interface', value: out }); await native('test.done'); }
       return;
     }
-    const all = [...sessions.values()];
+    const everything = [...sessions.values()];
+    const all = everything.filter((s) => s.kind === 'terminal');
+    const talks = everything.filter((s) => s.kind === 'unified');
     check('crash_both_sessions_back', all.length === 2, all.length);
-    check('crash_back_in_one_workspace', S.screen === 'workspace' && ws() && ws().ids.length === 2, ws() && ws().ids);
+    check('crash_back_in_one_workspace', S.screen === 'workspace' && ws() && ws().ids.length === everything.length, ws() && ws().ids);
+    if (opts.fakeAgent) {
+      const U = talks[0];
+      check('crash_conversation_back', talks.length === 1, talks.length);
+      if (U) {
+        check('crash_conversation_drawn_again', await until(() => said(U).includes('okk-crash-mark') && said(U, 'user').includes('say okk-crash-mark'), 6000), said(U).slice(0, 200));
+        check('crash_conversation_still_ready', phase(U) === 'ready', phase(U));
+        await ask(U, 'say okk-after-crash');
+        check('crash_conversation_carries_on', await until(() => said(U).includes('okk-after-crash'), 8000));
+      }
+    }
     const A = await until(() => all.find((s) => pidOf(s, 'okk-a')), 6000);
     const B = await until(() => all.find((s) => pidOf(s, 'okk-b')), 6000);
     // Found by what each shell printed before the crash, so its screen has been drawn again.
@@ -387,6 +416,111 @@ export async function run(ctx) {
     await snap('chip');
     native('stage.cmd', { cmd: 'pause' });
     check('pause_from_chip_state', await until(() => !S.stage.state.playing, 3000));
+  });
+
+  // ---------- the Switch and a Unified conversation, with the tests' stand-in agent ----------
+  // The stand-in is test equipment, not a person's agent. Where this step presses one of its
+  // permission answers, it stands in for the person; the app itself never answers one.
+  if (A && opts.fakeAgent) await step('unified', async () => {
+    const fake = await until(() => (S.agentsAll || []).find((a) => a.id === 'fake' && a.installed && a.probed), 20000);
+    check('switch_knows_the_stand_in', !!fake, (S.agentsAll || []).map((a) => [a.id, a.installed, a.probed]));
+    if (!fake) return;
+    command('switch.open', { dir: opts.scratch });
+    check('switch_opens', await until(() => overlays.kind === 'switch', 3000));
+    const names = [...document.querySelectorAll('.switch-panel nav .n')].map((e) => e.textContent);
+    check('switch_lists_every_known_agent', ['Claude Code', 'Codex', 'Grok Build', 'OpenCode', 'Fake Agent'].every((n) => names.includes(n)), names);
+    clickText('.switch-panel nav button', 'Fake Agent');
+    await sleep(120);
+    check('switch_says_who_pays', /Billing/.test(document.querySelector('.sw-head').textContent) && /Billing not known/.test(document.querySelector('.sw-head').textContent), document.querySelector('.sw-head').textContent);
+    clickText('.switch-panel .modes button', 'Unified');
+    await sleep(120);
+    check('switch_lists_models', document.querySelectorAll('.switch-panel .mrow').length === 4, document.querySelectorAll('.switch-panel .mrow').length);
+    const search = document.querySelector('.switch-panel .field input');
+    search.value = 'huge'; search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(80);
+    check('switch_model_search', document.querySelectorAll('.switch-panel .mrow').length === 1 && /Fake Huge/.test(document.querySelector('.switch-panel .mrow').textContent));
+    search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(80);
+    clickText('.switch-panel .mrow', 'Fake Small');
+    await sleep(80);
+    const levels = () => [...document.querySelectorAll('.switch-panel .efforts button')].map((e) => e.textContent);
+    check('switch_levels_follow_the_model', levels().join() === 'Its own,Low,Medium', levels());
+    clickText('.switch-panel .mrow', 'Fake Huge');
+    await sleep(80);
+    check('switch_levels_of_another_model', levels().join() === 'Its own,Low,Medium,High,Extra high', levels());
+    clickText('.switch-panel .efforts button', 'Extra high');
+    // A favourite is kept by the host and moves to the top of the list.
+    const star = [...document.querySelectorAll('.switch-panel .mrow')].find((r) => /Fake Huge/.test(r.textContent)).querySelector('.star');
+    star.click();
+    check('switch_favourite_kept', await until(() => S.switch.favorites.includes('fake/fake-huge') && /Favourites/.test((document.querySelector('.switch-panel .mgroup') || {}).textContent || ''), 3000), S.switch.favorites);
+    clickText('.switch-panel .fold', 'What works');
+    await sleep(80);
+    check('switch_shows_capabilities', document.querySelectorAll('.switch-panel .cap').length === 15, document.querySelectorAll('.switch-panel .cap').length);
+    await snap('switch');
+    document.querySelector('.sw-foot .pill.primary').click();
+    const U = await until(() => !overlays.open && focused() && focused().kind === 'unified' && focused(), 8000);
+    check('unified_conversation_opens', !!U);
+    if (!U) return;
+    check('unified_agent_ready', await until(() => phase(U) === 'ready', 15000), phase(U));
+    const option = (cat) => (U.view.state.options || []).find((o) => o.category === cat) || {};
+    check('unified_starts_with_the_chosen_model_and_level', await until(() => option('model').value === 'fake-huge' && option('thought_level').value === 'xhigh', 5000), [option('model').value, option('thought_level').value]);
+    check('switch_remembers_the_choice', await until(() => (S.switch.recents[0] || {}).agent === 'fake' && S.switch.recents[0].model === 'fake-huge' && S.switch.recents[0].mode === 'unified', 3000), S.switch.recents[0]);
+    check('unified_composer_shows_model_and_level', /Fake Huge/.test(U.view.optionsBtn.textContent), U.view.optionsBtn.textContent);
+
+    await ask(U, 'say hello from the stand-in');
+    check('unified_reply_streams_in', await until(() => said(U).includes('hello from the stand-in') && phase(U) === 'ready', 8000), said(U));
+    check('unified_tab_says_finished_or_idle', await until(() => ['done', 'idle'].includes(U.presence.state), 3000), U.presence);
+    await ask(U, 'think');
+    check('unified_markdown_drawn_as_text', await until(() => U.view.col.querySelector('.item.agent pre') && U.view.col.querySelector('.item.agent strong'), 6000));
+    check('unified_thought_folded', !!U.view.col.querySelector('.item.thought .fold'));
+    await ask(U, 'plan');
+    check('unified_plan_drawn', await until(() => U.view.col.querySelectorAll('.plan li.done').length === 3 && phase(U) === 'ready', 6000), U.view.col.querySelectorAll('.plan li').length);
+
+    // A permission request waits for the person. Nothing answers it, however long it waits.
+    await ask(U, 'edit okk-unified.txt');
+    const box = await until(() => U.view.col.querySelector('.item.permission .ask'), 6000);
+    check('unified_permission_request_shown', !!box, said(U, 'permission'));
+    check('unified_tab_needs_you', await until(() => U.presence.state === 'needs', 4000), U.presence);
+    await sleep(900);
+    check('unified_permission_waits_for_the_person', !!U.view.col.querySelector('.item.permission .ask') && phase(U) === 'working');
+    check('unified_permission_offers_the_agents_own_answers', [...U.view.col.querySelectorAll('.item.permission .ask-row .pill')].map((b) => b.textContent).join() === 'Allow,Always allow edits,Reject');
+    await snap('unified-permission');
+    clickText('.item.permission .ask-row .pill', 'Allow');
+    check('unified_edit_reported', await until(() => said(U).includes('Edited okk-unified.txt') && phase(U) === 'ready', 8000), said(U).slice(-200));
+    check('unified_change_summary', !!U.view.col.querySelector('.item.tool .change') && /okk-unified\.txt/.test(U.view.col.querySelector('.item.tool .change').textContent), said(U, 'tool'));
+    type(A, `cat '${opts.scratch}/okk-unified.txt'\r`);
+    check('unified_file_really_written', await until(() => tail(A).includes('edited by the fake agent'), 5000));
+
+    // The model and level of the running conversation, from its own live options.
+    U.view.optionsBtn.click();
+    check('unified_options_open', await until(() => overlays.kind === 'options', 3000));
+    await snap('unified-options');
+    clickText('.options .mrow', 'Fake Small');
+    check('unified_model_changed_live', await until(() => option('model').value === 'fake-small', 5000), option('model').value);
+    check('unified_level_follows_the_agent', await until(() => ['low', 'medium'].includes(option('thought_level').value), 3000), option('thought_level').value);
+    if (overlays.open) overlays.close();
+    await ask(U, 'usage');
+    check('unified_usage_reported', await until(() => U.view.state.usage && U.view.state.usage.used === 12000, 6000), U.view.state.usage);
+
+    await ask(U, 'slow');
+    check('unified_working', await until(() => phase(U) === 'working' && said(U).includes('tick 3'), 6000));
+    U.view.sendBtn.click();
+    check('unified_stop', await until(() => phase(U) === 'ready' && said(U, 'notice').includes('Stopped.'), 6000), phase(U));
+    await snap('unified-conversation');
+
+    // The agent's program ends in the middle of a turn: the conversation says so and can start again.
+    await ask(U, 'crash');
+    check('unified_failure_shown', await until(() => phase(U) === 'failed' && U.view.status.querySelector('.ask'), 8000), phase(U));
+    await snap('unified-failed');
+    clickText('.conv-status .pill.primary', 'Start again');
+    check('unified_starts_again', await until(() => phase(U) === 'ready', 15000), phase(U));
+    check('unified_conversation_loaded_again', await until(() => said(U).includes('hello from the stand-in'), 5000), said(U).slice(0, 200));
+    await ask(U, 'say back again');
+    check('unified_carries_on_after_restart', await until(() => said(U).includes('back again'), 8000));
+
+    command('session.close');
+    if (await until(() => overlays.kind === 'dialog', 600)) document.querySelector('.dialog .pill.primary').click();
+    check('unified_closed', await until(() => !sessions.has(U.id), 5000));
   });
 
   // ---------- agents (optional): their own status reports reach the tab ----------

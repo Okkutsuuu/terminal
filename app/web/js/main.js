@@ -10,12 +10,15 @@ import { renderLaunchpad, stopLaunchpad } from './launchpad.js';
 import { renderStage, stageChip } from './stageui.js';
 import { openPalette } from './palette.js';
 import { openSettings } from './settings.js';
+import { UnifiedView } from './unified.js';
+import { openSwitch, openOptions } from './switch.js';
 
 export const native = (type, p = {}) => window.webkit.messageHandlers.okkutsu.postMessage({ type, ...p });
 
 // ---------- state ----------
 export const S = {
-  settings: {}, branding: {}, platforms: [], commands: [], agents: [], agentsKnown: [], recents: [], resumables: [],
+  settings: {}, branding: {}, platforms: [], commands: [], agents: [], agentsKnown: [], agentsAll: [], recents: [], resumables: [],
+  switch: { favorites: [], recents: [] },
   home: '', a11y: {}, active: true, fullscreen: false, selfTest: false,
   screen: 'launchpad',
   workspaces: [], current: -1,
@@ -34,6 +37,7 @@ export const agentName = (id) => (S.agentsKnown.find((a) => a.id === id) || {}).
 
 export function label(s) {
   if (s.presence.reporting && s.presence.agent) return s.presence.agent;
+  if (s.kind === 'unified') return agentName(s.agent);
   if (s.program) return s.program;
   if (s.exited === null && s.agent && !s.agentDone) return agentName(s.agent);
   return s.shell;
@@ -292,20 +296,36 @@ async function coverStage(on) {
 }
 
 // ---------- sessions ----------
-function makeSession(id, wsId, { agent = null, shell = 'zsh' } = {}) {
+/// A session is a terminal (a shell, or an agent's own terminal interface: Native Mode) or a
+/// Unified conversation. Both sit on a sheet and answer to the same calls.
+function makeSession(id, wsId, { agent = null, shell = 'zsh', kind = 'terminal' } = {}) {
+  const talk = kind === 'unified';
   const s = {
-    id, ws: wsId, agent, shell, program: null, exited: null, agentDone: false,
+    id, ws: wsId, agent, shell, kind, program: null, exited: null, agentDone: false, agentSession: null, choice: null,
     presence: { state: 'idle', notice: false, reason: '', cause: '', agent: '', reporting: false },
-    sheet: h('div.sheet', { role: 'group', 'aria-label': 'Terminal' }),
+    sheet: h(`div.sheet${talk ? '.talk' : ''}`, { role: 'group', 'aria-label': talk ? `Conversation with ${agentName(agent)}` : 'Terminal' }),
   };
-  s.view = new TerminalView({
-    id, settings: S.settings, theme: S.termTheme, screenReader: S.a11y.voiceOver,
-    onInput: (d, binary) => native('input', { id, data: d, binary }),
-    onResize: (cols, rows) => native('resize', { id, cols, rows }),
-    onTouch: (click) => touched(s, click),
-    onLink: (url) => native('openURL', { url }),
-  });
-  s.view.apply(S.settings);
+  if (talk) {
+    s.view = new UnifiedView({
+      id, name: agentName(agent), native,
+      onTouch: (click) => touched(s, click),
+      onLink: (url) => native('openURL', { url }),
+      // The conversation's own live options where it has any; the Switch otherwise.
+      onOptions: () => ((s.view.state.options || []).length ? openOptions(s, { onSwitch: () => command('switch.open') }) : command('switch.open')),
+      onNative: () => newSession({ agent }),
+      onSignIn: () => signIn(agent),
+      shorten: (p) => (s.cwd && p.startsWith(s.cwd + '/') ? p.slice(s.cwd.length + 1) : shortPath(p)),
+    });
+  } else {
+    s.view = new TerminalView({
+      id, settings: S.settings, theme: S.termTheme, screenReader: S.a11y.voiceOver,
+      onInput: (d, binary) => native('input', { id, data: d, binary }),
+      onResize: (cols, rows) => native('resize', { id, cols, rows }),
+      onTouch: (click) => touched(s, click),
+      onLink: (url) => native('openURL', { url }),
+    });
+    s.view.apply(S.settings);
+  }
   s.sheet.append(s.view.el);
   sessions.set(id, s);
   const buffered = early.get(id);
@@ -313,13 +333,23 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh' } = {}) {
   return s;
 }
 
+/// Draw a conversation as the host holds it. Changes that arrive meanwhile wait in the view.
+function loadConversation(s) {
+  return native('unified.snapshot', { id: s.id }).then((snap) => {
+    if (sessions.get(s.id) !== s) return;
+    if (snap && snap.cwd) s.cwd = snap.cwd;
+    s.view.load(snap || {});
+  }, () => {});
+}
+
 /// Take up a session that kept running while the interface started over.
 function adopt(w, l) {
-  const s = makeSession(l.id, w.id, { agent: l.agent || null, shell: l.shell });
+  const s = makeSession(l.id, w.id, { agent: l.agent || null, shell: l.shell, kind: l.kind === 'unified' ? 'unified' : 'terminal' });
   if (l.presence) s.presence = l.presence;
   s.program = l.program || null;
+  s.agentSession = l.agentSession || null;
   // The grid the program is drawing for, so its replayed output lands where it was.
-  if (l.cols > 1 && l.rows > 0) s.view.term.resize(l.cols, l.rows);
+  if (s.kind === 'terminal' && l.cols > 1 && l.rows > 0) s.view.term.resize(l.cols, l.rows);
   w.ids.push(l.id);
   return s;
 }
@@ -340,44 +370,67 @@ function estimateGrid(tree, id) {
   return { cols: g.cols, rows: g.rows };
 }
 
-async function spawn(w, { cwd, agent = null, resume = false, project = false, place }) {
-  const tmp = -(Date.now());
-  const tree = place(w.tree, tmp);
-  const grid = estimateGrid(tree, tmp);
-  let r;
+/// Start a session in a workspace. With no agent it is a shell. With an agent, `mode` says how:
+/// 'native' runs the agent's own terminal interface, 'unified' opens a conversation. `model`
+/// and `effort` are what was chosen in the Switch ('' leaves the choice to the agent).
+/// `signIn` runs an agent's own sign-in command in a terminal instead. `asleep` brings a
+/// conversation back without starting its agent.
+async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, prompt = null,
+  project = false, signIn = null, asleep = false, quiet = false, place }) {
+  let s;
   try {
-    r = await native('spawn', { cwd, cols: grid.cols, rows: grid.rows, agent, resume, project });
+    if (agent && mode === 'unified') {
+      const r = await native('unified.open', { agent, cwd, model, effort, project, asleep, resume: resumeSession });
+      s = makeSession(r.id, w.id, { agent, shell: r.shell, kind: 'unified' });
+      s.agentSession = resumeSession;
+      s.cwd = r.cwd || cwd;
+    } else {
+      const tmp = -(Date.now());
+      const grid = estimateGrid(place(w.tree, tmp), tmp);
+      const size = { cwd, cols: grid.cols, rows: grid.rows };
+      const r = signIn ? await native('agent.signIn', { ...size, agent: signIn })
+        : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, prompt });
+      s = makeSession(r.id, w.id, { agent, shell: r.shell });
+      s.agentSession = r.agentSession || null;
+      s.signIn = signIn;
+      // A choice the agent has no way to take is said, not dropped in silence.
+      if (r.dropped && r.dropped.length) live.textContent = `${agentName(agent)} was started without your choice of ${r.dropped.join(' and ')}: it has no option for it.`;
+    }
   } catch (e) {
-    notice(String(e && e.message ? e.message : e));
+    if (!quiet) notice(String(e && e.message ? e.message : e));
     return null;
   }
-  const s = makeSession(r.id, w.id, { agent, shell: r.shell });
-  w.ids.push(r.id);
-  w.tree = place(w.tree, r.id);
-  w.focused = r.id;
+  if (agent) s.choice = { mode: mode === 'unified' ? 'unified' : 'native', model, effort };
+  w.ids.push(s.id);
+  w.tree = place(w.tree, s.id);
+  w.focused = s.id;
+  if (s.kind === 'unified') loadConversation(s);
   return s;
 }
 
 const placeReplace = (w) => (tree, id) => (!tree ? L.leaf(id) : L.replaceLeaf(tree, w.focused, id));
 
-export async function openWorkspace(path, { agent = null, resume = false, project = true } = {}) {
+/// Open a folder as a workspace. `start` says what its first session is (see `spawn`); without
+/// it, `agent` and `resume` start that agent's own terminal interface, or a shell.
+export async function openWorkspace(path, { agent = null, resume = false, project = true, start = null } = {}) {
+  start = start || { agent, resume };
   const existing = S.workspaces.findIndex((x) => x.root === path);
   if (existing >= 0) {
     switchWorkspace(existing);
-    if (agent) await newSession({ agent, resume, dir: path });
-    return;
+    return start.agent || start.signIn ? newSession({ ...start, dir: path }) : sessions.get(ws().focused) || null;
   }
   const name = path === S.home ? 'Home' : path.split('/').filter(Boolean).pop() || path;
   const w = { id: nextWs++, root: path, name, ids: [], tree: null, focused: null };
   S.workspaces.push(w);
   S.current = S.workspaces.length - 1;
   S.screen = 'workspace';
-  const s = await spawn(w, { cwd: path, agent, resume, project, place: (t, id) => L.leaf(id) });
-  if (!s) { S.workspaces.splice(S.workspaces.indexOf(w), 1); S.current = S.workspaces.length - 1; render(); return; }
+  const s = await spawn(w, { cwd: path, ...start, project, place: (t, id) => L.leaf(id) });
+  if (!s) { S.workspaces.splice(S.workspaces.indexOf(w), 1); S.current = S.workspaces.length - 1; render(); return null; }
   if (project) refreshHistory();
   renderNow();
   focusSession(s.id);
   save();
+  return s;
 }
 
 export function switchWorkspace(i) {
@@ -390,15 +443,51 @@ export function switchWorkspace(i) {
   save();
 }
 
-async function newSession({ agent = null, resume = false, dir } = {}) {
+/// A new session in this workspace, in the folder the focused session is in. It takes the
+/// focused session's place on screen; that session stays open in its tab.
+async function newSession({ dir, ...start } = {}) {
   const w = ws();
-  if (!w) return;
+  if (!w) return null;
   const cwd = dir || (w.focused && (await native('info', { id: w.focused })).cwd) || w.root;
-  const s = await spawn(w, { cwd, agent, resume, place: placeReplace(w) });
-  if (!s) return;
+  const s = await spawn(w, { cwd, ...start, place: placeReplace(w) });
+  if (!s) return null;
   renderNow();
   focusSession(s.id);
   save();
+  return s;
+}
+
+// ---------- the Switch ----------
+/// Open the Switch. `prefer` is the agent to show first; `dir` the folder to start in.
+function openSwitcher({ prefer = null, dir = null } = {}) {
+  const from = S.screen === 'workspace' ? focused() : null;
+  openSwitch({
+    from, prefer: prefer || (from && from.agent) || null, canHandoff: false,
+    onStart: (choice) => startAgent(choice, { dir }),
+    onSignIn: (agent) => signIn(agent),
+  });
+}
+
+/// Start what was chosen in the Switch: in this workspace, or from the Launchpad in a folder
+/// the person picks. A choice that started is remembered for next time.
+async function startAgent(choice, { dir = null } = {}) {
+  const start = { agent: choice.agent, mode: choice.mode, model: choice.model || '', effort: choice.effort || '' };
+  let s = null;
+  if (S.screen === 'workspace' && ws()) s = await newSession({ ...start, dir });
+  else {
+    const path = dir || ((await native('project.choose')) || {}).path;
+    if (path) s = await openWorkspace(path, { start });
+  }
+  if (!s) return null;
+  const r = await native('switch.used', start);
+  if (r && r.switch) S.switch = r.switch;
+  return s;
+}
+
+/// An agent's own sign-in, in a terminal of its own. Okkutsu types nothing into it.
+async function signIn(agent) {
+  if (S.screen === 'workspace' && ws()) return newSession({ signIn: agent });
+  return openWorkspace(S.home, { project: false, start: { signIn: agent } });
 }
 
 async function splitFocused(dir) {
@@ -538,6 +627,10 @@ export function newSessionItems(dirFn) {
   }];
   for (const a of S.agents) items.push({ label: a.name, lead: presence('idle'), run: () => newSession({ agent: a.id, dir: dirFn && dirFn() }) });
   if (!S.agents.length) items.push({ label: 'No coding agents found on this Mac', disabled: true });
+  items.push({ sep: true }, {
+    label: 'Choose agent, mode and model', lead: ico('swap'), keys: kbd(capKeys(keyFor('switch.open'))),
+    run: () => command('switch.open', { dir: dirFn && dirFn() }),
+  });
   return items;
 }
 
@@ -612,7 +705,7 @@ export const shortPath = (p) => (p && S.home && p.startsWith(S.home) ? '~' + p.s
 // ---------- find in the terminal ----------
 function openFind() {
   const s = focused();
-  if (!s) return;
+  if (!s || s.kind !== 'terminal') return;
   if (S.find) { S.find.input.focus(); S.find.input.select(); return; }
   const input = h('input', { type: 'text', placeholder: 'Find', spellcheck: 'false', 'aria-label': 'Find in the terminal' });
   const count = h('span.count', { 'aria-live': 'polite' });
@@ -707,6 +800,7 @@ export function command(id, args) {
     case 'session.focus': focusSession(args.id); break;
     case 'terminal.find': if (inWs) openFind(); break;
     case 'terminal.clear': if (focused()) focused().view.clear(); break;
+    case 'switch.open': openSwitcher(args || {}); break;
     case 'terminal.bigger': setSetting('terminal.fontSize', Math.min(32, S.settings['terminal.fontSize'] + 1)); break;
     case 'terminal.smaller': setSetting('terminal.fontSize', Math.max(9, S.settings['terminal.fontSize'] - 1)); break;
     case 'terminal.actualSize': setSetting('terminal.fontSize', 14); break;
@@ -752,6 +846,7 @@ function uiState() {
     native('ui-state', {
       screen: S.screen, overlay: overlays.open, sessionCount: w && S.screen === 'workspace' ? w.ids.length : 0,
       needsYou: !!needsYou(), stageVisible: S.stage.visible, stageMode: S.stage.live ? S.stage.live.mode : stageMode(),
+      focusedKind: S.screen === 'workspace' && focused() ? focused().kind : '',
       names, title: S.screen === 'workspace' && w ? w.name : (S.branding.appName || 'Okkutsu'),
     });
   }, 30);
@@ -766,7 +861,8 @@ export function save() {
       current: S.current,
       workspaces: S.workspaces.map((w) => ({
         root: w.root, name: w.name, tree: w.tree, focused: w.focused,
-        sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent }; }),
+        // The host adds each session's folder, and a conversation's own id, when it stores this.
+        sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent, kind: s && s.kind === 'unified' ? 'unified' : undefined }; }),
       })),
       stage: { visible: S.stage.visible, url: S.stage.state.url || '' },
     };
@@ -775,7 +871,8 @@ export function save() {
 }
 
 /// Bring back the last workspaces: each session as a shell in the folder it was in. Agents are
-/// not restarted on their own; the Launchpad and the palette offer to resume them.
+/// not restarted on their own; the Launchpad and the palette offer to resume them. A Unified
+/// conversation comes back asleep: its tab is there, and its agent starts when the person asks.
 ///
 /// `live` is not empty when only the interface started over (its process died) and the sessions
 /// kept running in the host. Then nothing is started: each running session is taken up again
@@ -798,7 +895,9 @@ async function restore(json, live = []) {
       if (live.length) {
         if (running.has(ss.id)) { s = adopt(w, running.get(ss.id)); running.delete(ss.id); }
       } else {
-        s = await spawn(w, { cwd: ss.cwd || saved.root, place: (t, id) => t || L.leaf(id) });
+        const at = { cwd: ss.cwd || saved.root, place: (t, id) => t || L.leaf(id) };
+        if (ss.kind === 'unified' && ss.agent) s = await spawn(w, { ...at, agent: ss.agent, mode: 'unified', asleep: true, resumeSession: ss.agentSession || null, quiet: true });
+        if (!s) s = await spawn(w, at);
       }
       if (!s) continue;
       map.set(ss.id, s.id);
@@ -833,6 +932,7 @@ async function restore(json, live = []) {
   for (const l of live) {
     const s = sessions.get(l.id);
     if (!s) continue;
+    if (s.kind === 'unified') { loadConversation(s); continue; }
     const r = await native('attach', { id: l.id });
     if (r && r.text) s.view.write(r.text); else if (r && r.binary) s.view.write(decode(r.binary));
   }
@@ -857,6 +957,8 @@ window.okk = {
     const s = sessions.get(id);
     if (!s) return;
     s.exited = code;
+    // A sign-in that ended may have changed what the agent says about itself.
+    if (s.signIn) native('agents.refresh');
     if (code === 0 || s.closing) { removeSession(id); return; }
     s.view.write(`\r\n\x1b[2mThe session ended with code ${code}. Close it to remove it.\x1b[0m\r\n`);
     if (ws() && ws().ids.includes(id)) renderBar();
@@ -891,7 +993,17 @@ window.okk = {
     if (before.url !== st.url) save();
     uiState();
   },
-  agents(list) { S.agents = list; S.agentsChecked = true; if (S.screen === 'launchpad') render(); },
+  /// `all` is every agent Okkutsu knows, found here or not, with what each says about itself.
+  agents(list, all) {
+    S.agents = list; S.agentsChecked = true;
+    if (all) S.agentsAll = all;
+    if (S.switchRefresh) S.switchRefresh();
+    if (S.screen === 'launchpad') render();
+  },
+  /// Changes to Unified conversations, each with its number in that conversation.
+  unified(list) {
+    for (const { id, seq, e } of list) { const s = sessions.get(id); if (s && s.kind === 'unified') s.view.event(seq, e); }
+  },
   settings(all) { applySettings(all); },
   a11y(f) {
     S.a11y = f;
@@ -907,14 +1019,15 @@ window.okk = {
   edit(op, text) {
     const a = document.activeElement;
     const field = a && ((a.tagName === 'INPUT' && a.type === 'text') || a.tagName === 'TEXTAREA') && !a.classList.contains('xterm-helper-textarea');
+    const s = S.screen === 'workspace' ? focused() : null;
     if (field) {
       const sel = a.value.slice(a.selectionStart, a.selectionEnd);
-      if (op === 'copy') return sel;
+      // With nothing selected in the field, copy takes what is selected in the conversation.
+      if (op === 'copy') return sel || (s && s.view.hasSelection() ? s.view.selection() : sel);
       if (op === 'cut') { a.setRangeText('', a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', { bubbles: true })); return sel; }
       if (op === 'paste') { a.setRangeText(text || '', a.selectionStart, a.selectionEnd, 'end'); a.dispatchEvent(new Event('input', { bubbles: true })); return null; }
       if (op === 'selectAll') { a.select(); return null; }
     }
-    const s = S.screen === 'workspace' ? focused() : null;
     if (!s) return null;
     if (op === 'copy' || op === 'cut') return s.view.hasSelection() ? s.view.selection() : null;
     if (op === 'paste' && text) { s.view.paste(text); touched(s); }
@@ -955,7 +1068,7 @@ document.addEventListener('keydown', (e) => {
   const b = await native('boot');
   Object.assign(S, {
     settings: b.settings, branding: b.branding, platforms: b.platforms, commands: b.commands, agents: b.agents,
-    agentsKnown: b.agentsKnown, recents: b.recents, resumables: b.resumables, home: b.home, loginShell: b.loginShell, a11y: b.a11y,
+    agentsKnown: b.agentsKnown, agentsAll: b.agentsAll || [], switch: b.switch || S.switch, recents: b.recents, resumables: b.resumables, home: b.home, loginShell: b.loginShell, a11y: b.a11y,
     active: b.active, fullscreen: b.fullscreen, selfTest: b.selfTest, persist: b.persist, agentsChecked: b.agentsDetected,
   });
   S.stage.state = b.stage || {};
@@ -967,5 +1080,5 @@ document.addEventListener('keydown', (e) => {
   if (b.launch === 'restore' && (b.workspaces || live.length)) restored = await restore(b.workspaces, live);
   if (!restored && b.launch === 'fresh') { await openWorkspace(S.home, { project: false }); restored = true; }
   if (!restored) { S.screen = 'launchpad'; renderNow(); }
-  if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou }));
+  if (S.selfTest) import('./selftest.js').then((m) => m.run({ S, sessions, command, native, focused, ws, label, computeLayout, overlays, setSetting, needsYou, startAgent }));
 })();

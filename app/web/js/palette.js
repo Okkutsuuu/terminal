@@ -1,6 +1,6 @@
 // The command palette: commands, sessions and projects, grouped as Sessions, Stage and
 // Workspace, each with its shortcut. It is what lets the bar stay short.
-import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, ws, center, shortPath, resume } from './main.js';
+import { S, sessions, overlays, command, keyFor, label, needsYou, focusSession, focused, ws, center, shortPath, resume } from './main.js';
 import { h, frag } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
 import { capKeys } from './keys.js';
@@ -12,7 +12,7 @@ const ICON = {
   'session.focusDown': 'focus', 'terminal.find': 'search', 'terminal.clear': 'clear', 'terminal.bigger': 'prompt',
   'terminal.smaller': 'prompt', 'terminal.actualSize': 'prompt', 'stage.toggle': 'stage', 'stage.float': 'float',
   'stage.openLink': 'external', 'stage.openInBrowser': 'window', 'workspace.new': 'plus', 'workspace.open': 'folder',
-  'workspace.close': 'close', 'settings': 'sliders',
+  'workspace.close': 'close', 'settings': 'sliders', 'switch.open': 'swap',
 };
 const GROUPS = ['Sessions', 'Stage', 'Workspace'];
 
@@ -41,6 +41,9 @@ function lead(c) {
 function available(c, inWs) {
   const st = S.stage.state;
   if (c.id === 'palette' || c.id.startsWith('session.goto') || c.id === 'session.needsYou' || c.id === 'session.new') return false;
+  if (c.id === 'switch.open') return true;
+  // Find and clear act on a terminal; a conversation has neither.
+  if (c.id === 'terminal.find' || c.id === 'terminal.clear') return inWs && !!focused() && focused().kind === 'terminal';
   if (c.group === 'Sessions') return inWs;
   if (c.id === 'stage.playPause') return !!st.url && (st.canPause || !!st.quiet);
   if (c.id === 'stage.mute') return !!st.url && st.canMute;

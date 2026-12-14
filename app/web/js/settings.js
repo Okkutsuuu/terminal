@@ -1,6 +1,6 @@
 // Settings: a panel over the workspace with eight sections. Every control changes a stored
 // setting through the host, which validates it; nothing here is decorative.
-import { S, overlays, setSetting, native, keyFor, shortPath, confirmDialog, refreshHistory } from './main.js';
+import { S, overlays, setSetting, native, keyFor, shortPath, confirmDialog, refreshHistory, command } from './main.js';
 import { LIGHT, DARK, TERMINAL_THEMES } from './tokens.js';
 import { h, frag } from './dom.js';
 import { ico, kbd } from './icons.js';
@@ -211,6 +211,8 @@ function agents() {
   return [
     group('Coding agents', `Agents are found by looking for their programs on your PATH. ${APP()} runs them unmodified and never edits their configuration.`, rows,
       h('div', { style: { marginTop: '12px' } }, small('Look again', async () => { await native('agents.refresh'); setTimeout(() => redraw && redraw(), 1500); }))),
+    group('Modes and models', 'The Switch shows, for each agent, whether it is signed in, who pays for its use, its models, and what works in each mode.',
+      h('div', { style: { marginTop: '12px' } }, small('Open the Switch', () => { overlays.close(); command('switch.open'); }))),
     group('Hooks', `${APP()} does not install hooks in this version. Agents that report their status to the terminal need none, and others fall back to the bell.`),
   ];
 }
@@ -280,19 +282,21 @@ function privacy() {
       ['Recent projects', 'The folders you opened as workspaces, and when.'],
       ['Workspaces', 'Which folders and sessions were open, and how they were split, so they can be restored.'],
       ['Resumable sessions', 'Which agent ran in which folder, the last title it gave its terminal, and when it stopped.'],
+      ['Model choices', 'The models you marked as favourites, and the agent, mode, model and reasoning level you last started sessions with.'],
       ['Stage website data', 'Sign-ins and storage of the sites you watch, in the Stage\'s own store.'],
     ])),
     group(`What ${app} does not keep`, null, kv([
       ['Terminal contents', 'What programs print stays in memory and is gone when the session closes.'],
       ['Source code', 'Never read or copied.'],
-      ['Agent transcripts', 'Never read or kept.'],
+      ['Agent conversations', 'In Native Mode, never read or kept. A Unified conversation is held in memory while its session is open, and is gone when it closes; the agent keeps its own record.'],
       ['Credentials', 'No passwords or tokens for other services. Sign-in happens on the site\'s own page.'],
       ['Telemetry', 'None. Nothing is sent anywhere.'],
     ])),
     group('Forget', null,
       h('div.list-rows', {},
-        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Recent projects and resumable sessions'), h('span', {}, 'Clears the Launchpad lists. Open workspaces stay open.')),
-          small('Forget', () => confirmDialog({ title: 'Forget recent projects?', text: 'The Launchpad and the palette will no longer list recent projects or sessions to resume. This cannot be undone.', ok: 'Forget', run: async () => { await native('history.forget'); await refreshHistory(); } }))),
+        h('div.lr', {}, h('div.t', {}, h('div', {}, 'Recent projects, resumable sessions and recent model choices'), h('span', {}, 'Clears the Launchpad lists and what the Switch remembers of your last choices. Favourites and open workspaces stay.')),
+          small('Forget', () => confirmDialog({ title: 'Forget recent projects?', text: 'The Launchpad and the palette will no longer list recent projects or sessions to resume, and the Switch will forget your last choices. This cannot be undone.', ok: 'Forget',
+            run: async () => { const r = await native('history.forget'); if (r && r.switch) S.switch = r.switch; await refreshHistory(); } }))),
         h('div.lr', {}, h('div.t', {}, h('div', {}, 'Stage website data'), h('span', {}, 'Signs the Stage out of every site and clears their storage.')),
           small('Clear', () => confirmDialog({ title: 'Clear Stage website data?', text: 'The Stage will be signed out of every site, and their storage removed. This cannot be undone.', ok: 'Clear', run: () => native('stage.clearData') }))))),
   ];

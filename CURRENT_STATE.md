@@ -18,10 +18,18 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
 
 ## In flight
 
-- **v0.2 Unification** is next (ROADMAP.md): agent adapters with declared capabilities and the
-  Switch selector; Unified Mode over the Agent Client Protocol (Grok Build first); Continuity;
-  Vision. PROVIDERS.md holds the research every adapter is built from, including what each
-  vendor's terms allow. Read it before touching anything about agents.
+**v0.2 Unification** (ROADMAP.md). Read PROVIDERS.md and D-027 to D-031 before touching agents.
+
+| Part | State |
+|---|---|
+| Agent connection layer (`ACPConnection`, `UnifiedSession`, `LineDiff`) | Done. Swift tests with a stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) pass in CI |
+| Agent catalog as data (`app/config/agents.json`), agent checks (`AgentProbe`: version, sign-in, billing, models) | Done, in CI. Not yet run against the real agents on the development Mac |
+| Unified conversations in the host (`UnifiedHost`) and the bridge messages | Done, in CI |
+| The Switch (`web/js/switch.js`, `switchmodel.js`) and the conversation view (`web/js/unified.js`, `markdown.js`) | Written and wired in. Unit tests and the browser harness pass (69 checks); the self-test drives both with the stand-in agent. See the CI run of the latest commit for the macOS result |
+| Continuity (project context, handoff with consent, the switching transaction) | Not started |
+| Vision (images: paste, drop, thumbnails; Unified image blocks, Native path paste) | Not started. The conversation view's attach button is hidden until the host part exists |
+| Stage improvements | Not started |
+| Acceptance run on the development Mac with Grok Build (Unified) and Claude Code (Native) | Not started |
 
 ## How to resume
 

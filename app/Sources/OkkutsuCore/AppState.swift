@@ -16,15 +16,33 @@ public final class AppStateStore {
         public var stoppedAt: Date
     }
 
+    /// A choice made in the Switch: which agent, in which mode, with which model and level.
+    /// An empty model or effort means the agent's own choice.
+    public struct Choice: Codable, Equatable, Sendable {
+        public var agent: String
+        public var mode: String       // "native" or "unified"
+        public var model: String
+        public var effort: String
+        public init(agent: String, mode: String, model: String, effort: String) {
+            self.agent = agent; self.mode = mode; self.model = model; self.effort = effort
+        }
+    }
+
     struct Document: Codable {
         var recents: [Project] = []
         var resumables: [Resumable] = []
         /// The interface's own description of the open workspaces, stored as given.
         var workspaces: String?
+        /// Favourite models, as "agent/model". Optional so a file written by v0.1 still reads.
+        var favorites: [String]?
+        /// The Switch's recent choices, newest first.
+        var choices: [Choice]?
     }
 
     public static let maxRecents = 20
     public static let maxResumables = 10
+    public static let maxFavorites = 60
+    public static let maxChoices = 24
 
     public let url: URL?
     private var doc = Document()
@@ -39,6 +57,25 @@ public final class AppStateStore {
     public var recents: [Project] { doc.recents }
     public var resumables: [Resumable] { doc.resumables }
     public var workspaces: String? { doc.workspaces }
+    public var favorites: [String] { doc.favorites ?? [] }
+    public var choices: [Choice] { doc.choices ?? [] }
+
+    /// Marks a model as a favourite, or takes the mark away. The newest favourite is first.
+    public func setFavorite(_ key: String, on: Bool) {
+        guard !key.isEmpty, key.utf8.count <= 200 else { return }
+        var list = favorites.filter { $0 != key }
+        if on { list.insert(key, at: 0) }
+        doc.favorites = Array(list.prefix(Self.maxFavorites))
+        save()
+    }
+
+    /// Remembers a choice the person started a session with. One entry per agent and model.
+    public func used(_ choice: Choice) {
+        var list = choices.filter { !($0.agent == choice.agent && $0.model == choice.model) }
+        list.insert(choice, at: 0)
+        doc.choices = Array(list.prefix(Self.maxChoices))
+        save()
+    }
 
     public func opened(_ path: String, at date: Date = Date()) {
         doc.recents.removeAll { $0.path == path }
@@ -71,10 +108,12 @@ public final class AppStateStore {
         save()
     }
 
-    /// Privacy: forget recent projects and resumable sessions.
+    /// Privacy: forget recent projects, resumable sessions and the Switch's recent choices.
+    /// Favourites are kept: they are marks the person made, not a record of what they did.
     public func forgetHistory() {
         doc.recents = []
         doc.resumables = []
+        doc.choices = nil
         save()
     }
 

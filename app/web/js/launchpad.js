@@ -150,7 +150,9 @@ function agentMenu(el, agent) {
   if (S.recents.length) items.push({ sep: true });
   items.push(
     { label: 'Choose a folder', lead: ico('folder'), run: () => native('project.choose').then((r) => { if (r && r.path) command('agent.start', { agent: agent.id, path: r.path }); }) },
-    { label: 'Home folder', detail: '~', lead: ico('folder'), run: () => openWorkspace(S.home, { agent: agent.id, project: false }) });
+    { label: 'Home folder', detail: '~', lead: ico('folder'), run: () => openWorkspace(S.home, { agent: agent.id, project: false }) },
+    { sep: true },
+    { label: 'Choose mode and model', lead: ico('swap'), keys: kbd(capKeys(keyFor('switch.open'))), run: () => command('switch.open', { prefer: agent.id }) });
   const r = el.getBoundingClientRect();
   overlays.show('menu', (close) => menu(items, close), { at: { x: r.left, y: r.bottom + 6, above: r.top }, menu: true });
 }
