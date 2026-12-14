@@ -288,6 +288,13 @@ stand-in agent and the real git, on CI and on the development Mac.
   (TESTING.md A-2, "CI, the same day"). In the cloud container where this version was
   written, the browser checks (A-5) missed 2 of 312 in two of six runs, both timings of a
   split's easing under load. CI has passed them on every push so far.
+- The app's executable keeps the linker's map of where it was built: the absolute paths of
+  its source and object files, which name the folder and the user account of the Mac that
+  built it. Found by searching the disk image built on the development Mac at `0ca4dca`
+  after it was handed over; nothing else personal was in it. Harmless on the Mac that built
+  it, and nothing has been published. A disk image meant for anyone else is to be built
+  where the path names nobody (CI's runner), or have that map stripped before signing
+  (`strip -S`), and be searched again.
 - The rest are in ORCHESTRATION.md ("Known limits") and SECURITY.md ("Known risks").
 
 ### Needs the owner
@@ -296,7 +303,8 @@ stand-in agent and the real git, on CI and on the development Mac.
 2. A look at the Agents panel, and whether it reads as it should.
 3. Anything on the target M3 with 16 GB.
 4. Merging and publishing: pull request #4 waits on #2 and #1, and `main` is
-   untouched. Nothing is merged, tagged or published without the owner. Signing with a
+   untouched. Nothing is merged, tagged or published without the owner. A disk image to
+   publish is built clean of the building Mac's paths first ("Known limits"). Signing with a
    Developer ID and notarization need the owner's Apple Developer account (v0.1.1, "Needs the
    owner").
 

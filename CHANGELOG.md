@@ -82,6 +82,9 @@ ORCHESTRATION.md says how it works, RELEASE-READINESS.md what is verified and wh
 
 - Not notarized: macOS warns at the first launch, and asks with every new build whether
   Okkutsu may read a protected folder (Downloads, Documents, Desktop) when a project is in one.
+- A disk image built on someone's Mac carries that Mac's build paths, and so the account's
+  name, inside the app (the linker's map of its source files). Build a disk image to share on
+  CI, or strip that map, before publishing it (RELEASE-READINESS.md, "Known limits").
 - Shown with the real agents once each, not many times: the two runs above. Not yet shown with
   a real agent: a repair loop, two agents at work at once, Codex in a run, Stop in a Grok
   Build conversation. In the Stage only YouTube's watch page has controls, and nothing was
