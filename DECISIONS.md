@@ -315,3 +315,97 @@ the agent and asks it to load the conversation by the agent's own id for it (`se
 The agent's program is looked up when it is started, not when the tab is restored, so a restore
 does not wait for the agents to be found, and an agent that has been removed says so in the tab.
 
+## D-032 Project context is one small file per project, and git is never stored (accepted, 14 Dec 2026, v0.2)
+
+Continuity needs somewhere to keep a project's notes, tasks, session list and handoffs. The
+choice is a JSON file per project in `Application Support/Okkutsu/continuity/`, readable by the
+person's account only, named by a hash of the project's path, read and written whole.
+
+A project's record is a few kilobytes with fixed limits, so a database, an index or embeddings
+would add moving parts and nothing else. The directive rules out a mandatory vector database,
+cloud service or paid infrastructure; a file needs none of them and can be read, backed up and
+deleted with ordinary tools.
+
+What git says (branch, commit, changed files) is deliberately not in the file. It is read from
+the repository each time it is shown or handed over. A stored copy would be wrong as soon as a
+file was saved, and a handoff built on a stale copy would mislead the next agent.
+
+The file is not kept inside the repository. It would then show up in `git status`, could be
+committed by accident with the person's notes in it, and an agent could edit it. Details:
+CONTINUITY.md.
+
+## D-033 Git is only read, with the repository's own helper programs switched off (accepted, 14 Dec 2026, v0.2)
+
+Okkutsu runs the person's `git` in folders it did not create, while agents may be writing and
+committing there. Two things could go wrong: the read gets in an agent's way, or the read runs
+code the repository chose.
+
+So every call sets `GIT_OPTIONAL_LOCKS=0` (no lock, no index rewrite), passes
+`-c core.fsmonitor=false -c core.hooksPath=/dev/null` (a repository's settings can name a
+program for `git status` to run), ignores dirty submodules instead of walking into them, never
+prompts, runs with a small fixed environment, and has a time and size limit. Only `rev-parse`
+and `status` are used. A test makes a repository that names a program in `core.fsmonitor` and
+checks it was not run and no lock was left.
+
+`/usr/bin/git` on a Mac without developer tools opens Apple's install window. It is only run
+when the tools are there, so opening a panel never produces that window.
+
+Rejected: reading `.git` files directly (the format is git's business, and worktrees, packed
+refs and sparse checkouts make it easy to get wrong), and a library such as libgit2 (a large
+dependency for three read-only questions).
+
+## D-034 A handoff is a text the person approves, given as a first message (accepted, 14 Dec 2026, v0.2)
+
+Moving from one provider's agent to another's sends project information to a different
+company. The directive says this never happens silently, that a handoff is not the earlier
+conversation, and that the receiving agent must look at the repository itself.
+
+So a handoff is plain text, built on the Mac, shown whole on a sheet that first says where it
+goes and who pays. Each part is marked as read by Okkutsu just now, the person's own notes, or
+said by an agent and unchecked. Each part can be edited or switched off. Secrets are filtered
+out before the person sees it and looked for again before it leaves. Nothing starts and nothing
+is sent before the button is pressed, and the exact text is kept in the project's record.
+
+It is delivered only through what each agent supports for a first message: the first prompt of
+a Unified conversation, or the agent's own command-line argument in Native Mode. It is never
+typed into an agent's terminal: Okkutsu sends no keystrokes to an agent (v0.1 rule), and typed
+text could land in the wrong prompt. An agent with no such argument is not offered a handoff in
+Native Mode.
+
+Rejected: reading the agents' own session files to carry the conversation over (they are the
+agents' private formats, and for a subscription sign-in that is not Okkutsu's to read), asking
+the old agent to write a summary automatically (that sends a prompt on the person's behalf and
+spends their quota), and a hidden system prompt (the person could not see what was sent).
+
+## D-035 A switch changes the workspace only after the new agent is ready (accepted, 14 Dec 2026, v0.2)
+
+Switching used to mean: open a new tab and start the agent in it. If the agent then failed, the
+person was left with a dead tab in place of their work. The directive lists fourteen steps and
+says a failed switch must leave the original session and project as they were.
+
+The new agent is therefore started as a held session: it exists in the host and has no tab.
+It gets its tab and the focus only when it is known to be up (a Unified conversation answered
+and took the message; a Native agent's program is in front or reporting, and still there a
+moment later). If it fails, the held session is ended, and only that one, and the sheet says
+why with the agent's own words. An expired sign-in offers the agent's own sign-in. The earlier
+agent is never stopped by a switch.
+
+A handoff does not leave from an agent that is working or waiting for an answer: the first
+could still be writing files, and the second would leave a permission request behind. Okkutsu
+does not answer or cancel it. The person finishes or stops the agent first.
+
+The folder is fingerprinted when the sheet opens, when the button is pressed and after the new
+agent is up. Files that changed in between are named. Nothing is copied or stashed to "protect"
+uncommitted work: the safest thing to do with it is nothing.
+
+## D-036 Two agents in one folder: warnings in v0.2, isolation in v0.3 (accepted, 14 Dec 2026, v0.2)
+
+After a switch the earlier agent's session is still open, so two agents can now write in one
+working folder. Real isolation is a git worktree per agent, which is v0.3's Orchestration and
+changes where files live. Building half of it into v0.2 would be the wrong shape twice.
+
+For v0.2 the rule is that it never happens unnoticed: a handoff waits for the earlier agent to
+be at rest, the Switch says when another agent is at work in the folder, a message to a second
+agent in a busy folder is held for a second return with the reason, and two agents working at
+once in one folder are announced. Nothing is forbidden: the person may know the two are
+touching different files.

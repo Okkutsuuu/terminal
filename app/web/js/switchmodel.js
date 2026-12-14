@@ -58,6 +58,10 @@ export function controls(agent, mode) {
     typed: !!(agent.native && agent.native.model) };
 }
 
+/// Whether an agent can be given a handoff in this mode. A conversation takes a first message.
+/// An agent's own terminal interface does only where its command has a place for one.
+export const takesHandoff = (agent, mode) => mode === 'unified' || !!(agent && agent.native && agent.native.prompt);
+
 export const favKey = (agentId, modelId) => `${agentId}/${modelId}`;
 
 /// The models to list: the agent's own choice first, then favourites, then recently used, then

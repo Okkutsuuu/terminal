@@ -1,6 +1,7 @@
 # Security
 
-Last updated 13 December 2026. Applies to v0.1.1. The audit behind the v0.1.1 changes is
+Last updated 14 December 2026. Applies to v0.1.1 and to the v0.2 work in progress (agents in two
+modes, project context, handoffs). The audit behind the v0.1.1 changes is
 [AUDIT-V0.1.md](AUDIT-V0.1.md). Verification status of each control is in
 [FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md).
 
@@ -18,6 +19,9 @@ between them is the most important boundary in the product.
 | Stage sign-ins (site cookies) | The Stage's own website data store |
 | Okkutsu settings, recent projects, window layout | `~/Library/Application Support/Okkutsu/` |
 | Recent terminal output (the last 512 KB per session, for recovery; D-022) | Host memory only; never written to disk, gone when the session ends |
+| Agent sign-ins (subscription logins, tokens, API keys) | With each agent, where the agent keeps them. Okkutsu holds none, reads none and passes none on |
+| A Unified conversation (messages, tool reports) | Host memory, for redrawing; the agent's own store, on the agent's terms |
+| Project context (notes, tasks, session list, handoffs; CONTINUITY.md) | `~/Library/Application Support/Okkutsu/continuity/`, one file per project, the person's account only (0700 / 0600) |
 
 ## Trust zones
 
@@ -43,6 +47,16 @@ between them is the most important boundary in the product.
    No message handlers exist in the page's JavaScript world. Okkutsu's control script runs in an
    isolated `WKContentWorld` the page cannot see. Navigation is limited to web schemes; pop-ups
    never create windows.
+
+4. **An agent's program in Unified Mode** (untrusted input, the person's own tool). It is the
+   person's own installed agent, started as they would start it, speaking the Agent Client
+   Protocol on its standard input and output. Everything it sends is data: text is drawn as
+   text, never as HTML, a link opens in the person's browser only when pressed, and nothing it
+   sends is run. Okkutsu offers it no file or terminal service of its own (the protocol's
+   client capabilities are left empty), so it works through its own tools and its own
+   permission rules, exactly as it does in its terminal.
+5. **A repository on disk** (untrusted input). Its settings and file names are data. Git is run
+   in it read-only, with the programs it can name switched off (D-033).
 
 ## Rules
 
@@ -81,6 +95,47 @@ between them is the most important boundary in the product.
   data; nothing received on the socket can cause command execution.
 - No telemetry. Nothing leaves the Mac except what the person's own sessions and the Stage's sites
   do.
+
+### Agents in two modes (v0.2)
+
+- Okkutsu never extracts, copies, stores or reuses an agent's sign-in. It starts the person's
+  own agent program; the agent signs itself in. Where a provider does not allow its sign-in to
+  be driven by another app, that agent is offered in Native Mode only, and the Switch says why
+  (D-027, PROVIDERS.md).
+- An agent is asked about itself only through its own commands (version, sign-in status, model
+  list), each with a time limit. Its files are never read. Of the answers only the kind of
+  sign-in is kept; account names, addresses and key fragments in them are dropped.
+- Environment variables that silently change who pays (`ANTHROPIC_API_KEY` and the like) are
+  detected by name only and shown as API billing. Their values are never read into the
+  interface, logged or stored. Okkutsu never switches a subscription to API billing itself.
+- A permission request in a Unified conversation is shown with the agent's own choices and
+  answered only by the person pressing one. There is no "allow all" of Okkutsu's own, no
+  timeout that answers, and no switch, restart or handoff answers it (D-029).
+- A program found under an agent's name is asked for its version first; one that does not
+  answer like that agent is said to be another program with that name, and is not offered.
+- A line from an agent longer than 32 MB ends that conversation. A conversation keeps at most
+  1,500 items in memory, and one message stops growing at 512 KB.
+
+### Project context and handoffs (v0.2, CONTINUITY.md)
+
+- Project context stays on the Mac. No agent, provider or server sees it unless the person
+  hands it over, and then only the text they approved on the sheet.
+- Before anything goes to another provider's agent, the person is shown where it goes, how that
+  agent is billed, and the exact text. Nothing is started and nothing is sent before they press
+  the button. What was sent is kept, word for word, in the project's record.
+- Secrets are excluded by default: text shaped like a key, token, password, credential in a
+  URL or e-mail address is removed before a message or reply is stored and before a draft is
+  shown, and looked for again before sending. The filter is a safety net; the reading is the
+  control.
+- A handoff reaches an agent only as a first message through what the agent supports. It is
+  never typed into a terminal. Control characters are stripped from it.
+- A handoff does not leave from an agent that is working or waiting for an answer. A switch
+  ends only the session it started itself, and only when that session failed.
+- Git is run read-only: no lock, no index write, no hooks, no file-watching helper, no prompt,
+  with time and size limits (D-033). No `reset`, `stash`, `checkout` or `clean` exists anywhere
+  in Okkutsu.
+- The person can read, edit, export, clear and switch off project context, per project and for
+  all projects. Off means nothing more is written.
 - The repository never contains credentials, tokens, personal paths or private machine details.
 
 ## Known risks to watch
@@ -98,6 +153,10 @@ between them is the most important boundary in the product.
 | A different program installed under an agent's name (`claude`, `codex`, `grok`) is shown as that agent | Detection is by name on the login `PATH` in v0.1.1; v0.2 asks each program for its version before offering it |
 | The Stage can open `http://` pages and addresses on the local network | Same as a browser would; the Stage holds no Okkutsu secrets and cannot reach the bridge. Revisit with v0.2's Stage work |
 | CI actions are named by version tag, not commit hash | First-party actions only, read-only token, no secrets (D-025); pin before a public release |
+| In Native Mode a handoff is a command-line argument, visible in the process list to the same user's other programs while the agent runs | It holds only what the person approved, with secrets filtered. Unified Mode sends it over the agent's own pipe instead |
+| The secret filter misses a secret of an unknown shape | The person reads the whole text before it is sent, and can edit or switch off any part |
+| An agent's reply or plan carries text meant to steer the next agent (prompt injection across a handoff) | Such parts are marked "said by an agent, nobody checked it" on the sheet and in the text, can be switched off, and the closing tells the new agent to trust the repository over the note |
+| A file git ignores changes during a switch and is not noticed | Said in CONTINUITY.md; the comparison covers what git reports as changed |
 
 ## Checked on every self-test run
 

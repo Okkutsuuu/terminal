@@ -179,7 +179,7 @@ export function openSwitch(ctx = {}) {
       effortGroup.style.display = choice.mode && c.effort ? '' : 'none';
       models.redraw();
       efforts.redraw();
-      const label = M.startLabel(a, choice, { handoff });
+      const label = M.startLabel(a, choice, { handoff: hand() });
       start.textContent = '';
       start.append(label.text, frag(kbd(['return'], true)));
       start.disabled = !label.ok;
@@ -190,6 +190,14 @@ export function openSwitch(ctx = {}) {
         ctx.from ? 'This starts a new session. The one you have stays open in its tab.' : '',
         ctx.busy ? ctx.busy() : '',
       ].filter(Boolean).join(' ');
+      if (handSwitch) {
+        // Offered only where the agent can really be given a first message.
+        const can = !choice.mode || M.takesHandoff(a, choice.mode);
+        handSwitch.disabled = !can;
+        handSwitch.setAttribute('aria-checked', String(handoff && can));
+        handText.textContent = can ? 'You read and approve exactly what is sent before anything starts.'
+          : `${a.name} has no place for a first message in its own terminal, so nothing can be handed to it there.`;
+      }
     }
 
     function drawCaps() {
@@ -208,19 +216,20 @@ export function openSwitch(ctx = {}) {
       caps.append(table, h('div.gd', {}, a.checkedWith ? `Checked with ${a.name} ${a.checkedWith}.` : `Not checked on a Mac yet.`));
     }
 
-    const handoffRow = ctx.canHandoff ? h('div.switch-row', {},
-      h('div.sw-text', {}, h('div', {}, 'Hand over this project\'s context'), h('span', {}, 'You read and approve exactly what is sent before anything starts.')),
-      h('button.switch', { role: 'switch', 'aria-checked': String(handoff), 'aria-label': 'Hand over this project\'s context',
-        onclick: (e) => { handoff = !handoff; e.currentTarget.setAttribute('aria-checked', String(handoff)); drawChoice(); } })) : null;
+    const handText = h('span', {}, '');
+    const handSwitch = ctx.canHandoff ? h('button.switch', { role: 'switch', 'aria-checked': String(handoff), 'aria-label': 'Hand over this project\'s context',
+      onclick: () => { handoff = !handoff; drawChoice(); } }) : null;
+    const handoffRow = handSwitch ? h('div.switch-row', {}, h('div.sw-text', {}, h('div', {}, 'Hand over this project\'s context'), handText), handSwitch) : null;
+    const hand = () => handoff && !!choice.mode && M.takesHandoff(agent(), choice.mode);
 
     function draw() { drawNav(); drawHead(); drawModes(); drawChoice(); drawCaps(); }
 
     function go() {
       const a = agent();
-      const label = M.startLabel(a, choice, { handoff });
+      const label = M.startLabel(a, choice, { handoff: hand() });
       if (!label.ok) return;
       close();
-      ctx.onStart({ ...choice }, { handoff });
+      ctx.onStart({ ...choice }, { handoff: hand() });
     }
 
     input.addEventListener('input', () => { query = input.value; models.redraw(); });

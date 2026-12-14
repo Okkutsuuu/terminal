@@ -162,7 +162,8 @@ public enum Git {
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
-        let late = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        // Held weakly: the timer must not keep the process, and its pipe, alive until it fires.
+        let late = DispatchWorkItem { [weak p] in if let p, p.isRunning { p.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: late)
         var data = Data()
         let handle = out.fileHandleForReading
@@ -174,6 +175,7 @@ public enum Git {
         }
         p.waitUntilExit()
         late.cancel()
+        try? handle.close()
         guard p.terminationReason == .exit, p.terminationStatus == 0, data.count <= limit else { return nil }
         return data
     }

@@ -489,6 +489,13 @@ try {
   check('export says where the file went', /Saved to ~\/Documents\/api context\.md/.test(await page.locator('.context-panel .ctx-foot').textContent()));
   await page.keyboard.press('Escape');
 
+  // An agent whose command has no place for a first message is not offered a handoff it could not take.
+  await startVia('codex', 'Native');
+  check('no handoff is offered to an agent that cannot be given a first message', (await row()) === 'false' && await page.locator('.switch-panel .switch-row .switch').isDisabled()
+    && /^Start/.test(await page.locator('.sw-foot .pill.primary').textContent()) && /no place for a first message/.test(await page.locator('.switch-panel .switch-row').textContent()),
+    await page.locator('.switch-panel .switch-row').textContent());
+  await page.keyboard.press('Escape');
+
   // Leaving an agent: the handoff is on, and nothing starts before it is approved.
   await startVia('claude', 'Native');
   check('leaving an agent, the handoff is switched on and the button says so', (await row()) === 'true' && /Review the handoff/.test(await page.locator('.sw-foot .pill.primary').textContent()));

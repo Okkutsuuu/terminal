@@ -398,6 +398,7 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
       s.cwd = r.cwd || cwd;
       s.signIn = signIn;
       // A choice the agent has no way to take is said, not dropped in silence.
+      s.dropped = r.dropped || [];
       if (r.dropped && r.dropped.length) live.textContent = `${agentName(agent)} was started without your choice of ${r.dropped.join(' and ')}: it has no option for it.`;
     }
   } catch (e) {
@@ -582,6 +583,8 @@ async function runHandover(w, choice, cwd, text, sheet) {
   // when its program is in front in its terminal, or reports, and is still there a moment later.
   const s = await spawn(w, { ...start, prompt: text });
   if (!s) return { ok: false, error: `${name} could not be started.` };
+  // Never called delivered when the agent's command had no place for the text.
+  if ((s.dropped || []).includes('prompt')) return { ok: false, session: s, terminal: true, error: `${name} has no place for a first message, so it was started without the handoff.` };
   const up = () => s.exited === null && !!(s.program || s.presence.reporting);
   await until(() => (s.exited !== null ? 'ended' : up() ? 'up' : null), 12000);
   if (up()) await sleep(1500);

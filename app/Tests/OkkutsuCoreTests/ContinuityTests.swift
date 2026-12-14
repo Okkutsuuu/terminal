@@ -240,6 +240,16 @@ final class ContinuityTests: XCTestCase {
         XCTAssertEqual(linked.branch, "wt")
     }
 
+    /// A read gives back what it opened as soon as it ends, not when its time limit runs out.
+    func testReadingLeavesNoDescriptorOpen() throws {
+        guard let git = Git.locate(path: ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin") else { throw XCTSkip("no git here") }
+        func open() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1 }
+        XCTAssertNotNil(Git.run(git, in: folder.path, ["--version"]), "anything opened once on first use is in the baseline")
+        let before = open()
+        for _ in 0..<20 { _ = Git.run(git, in: folder.path, ["--version"]) }
+        XCTAssertEqual(open(), before, "descriptors left open after 20 reads")
+    }
+
     // MARK: Taking secrets out
 
     func testThingsShapedLikeSecretsAreTakenOut() {

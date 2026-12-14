@@ -104,3 +104,10 @@ test('the Switch opens on the last choice, or on the first agent found', () => {
   assert.equal(M.initial(agents, [{ agent: 'grok', mode: 'unified' }], 'codex').agent, 'codex');
   assert.equal(M.initial([], [], null), null);
 });
+
+test('a handoff is offered only where the agent can be given a first message', () => {
+  assert.equal(M.takesHandoff(agent('grok'), 'unified'), true, 'a conversation takes a first message');
+  for (const id of ['claude', 'codex', 'grok']) assert.equal(M.takesHandoff(agent(id), 'native'), true, `${id} takes one as an argument`);
+  assert.equal(M.takesHandoff(agent('claude', { native: { model: true } }), 'native'), false, 'an agent whose command has no place for one');
+  assert.equal(M.takesHandoff(null, 'native'), false);
+});
