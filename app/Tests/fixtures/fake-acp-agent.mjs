@@ -20,6 +20,16 @@
 //   signout         fails the prompt because the sign-in is no longer valid
 //   anything else   replies with the number of characters it was given
 //
+// A prompt that names a report file (OKKUTSU-REPORT-<task>.md) is a task's brief from a run of
+// several agents. What the stand-in then does is written in the brief itself, on a line that
+// holds `FAKE:` (a test puts it in the task's requirements). Attempts are parted by `|` (the
+// last one repeats); within an attempt, steps are parted by `;`:
+//   write <file> <text>   writes <file> under the session's folder
+//   status <word>         the report's STATUS (finished unless said)
+//   verdict <word>        the report's VERDICT
+//   noreport              writes no report
+// Which attempt it is for a task in a folder is counted in the state folder.
+//
 // Environment: FAKE_ACP_AUTH=required makes session/new fail until `authenticate` is called;
 // FAKE_ACP_STATE=<folder> (or the arguments `--state <folder>`) keeps sessions there so
 // session/load can replay them; FAKE_ACP_PROTOCOL=<n> answers initialize with that protocol version.
@@ -34,6 +44,7 @@
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const env = process.env;
 const stateArg = process.argv.indexOf('--state');
@@ -92,6 +103,39 @@ async function prompt(id, p) {
   s.turn++;
   const mid = `m${s.turn}`;
   const done = (stopReason = 'end_turn') => reply(id, { stopReason });
+
+  const brief = /OKKUTSU-REPORT-(T\d{1,3})\.md/.exec(text);
+  if (brief) {
+    const task = brief[1];
+    const line = (/FAKE:\s*(.+)$/m.exec(text) || [])[1] || 'status finished';
+    let n = 0;
+    if (stateDir) {
+      const count = join(stateDir, 'brief-' + createHash('sha256').update(`${s.cwd}|${task}`).digest('hex').slice(0, 16));
+      try { n = Number(readFileSync(count, 'utf8')) || 0; } catch { n = 0; }
+      writeFileSync(count, String(n + 1));
+    }
+    const attempts = line.split('|').map((x) => x.trim());
+    const steps = attempts[Math.min(n, attempts.length - 1)];
+    let status = 'finished', verdict = '', report = true;
+    const wrote = [];
+    for (const step of steps.split(';').map((x) => x.trim()).filter(Boolean)) {
+      const [w, ...r] = step.split(/\s+/);
+      if (w === 'write' && r[0]) {
+        const path = resolve(s.cwd, r[0]);
+        if (!(path + sep).startsWith(resolve(s.cwd) + sep)) continue;
+        writeFileSync(path, r.slice(1).join(' ') + '\n');
+        wrote.push(r[0]);
+      } else if (w === 'status') status = r[0] || status;
+      else if (w === 'verdict') verdict = r[0] || '';
+      else if (w === 'noreport') report = false;
+    }
+    if (report) {
+      writeFileSync(resolve(s.cwd, `OKKUTSU-REPORT-${task}.md`), [`STATUS: ${status}`, ...(verdict ? [`VERDICT: ${verdict}`] : []), '', '## What I did',
+        wrote.length ? `Wrote ${wrote.join(', ')}.` : 'Changed nothing.', ''].join('\n'));
+    }
+    say(s, 'agent_message_chunk', `Stand-in, ${task}, attempt ${n + 1}: ${steps}`, mid);
+    return done();
+  }
 
   if (word === 'say') {
     const t = arg || 'hello';

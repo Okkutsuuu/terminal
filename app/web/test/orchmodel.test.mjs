@@ -342,9 +342,20 @@ test('a draft can be changed task by task; a run under way cannot', () => {
   // A task that is no longer a review sends nothing back.
   run = edit(run, 'T2', { role: 'test' });
   assert.equal(task(run, 'T2').reviews, null);
+  // A task made a review in the editor comes after the work it reviews and looks where that
+  // work is: its working copy, not the project's folder.
+  run = edit(run, 'T3', { role: 'review', reviews: 'T1', needs: [] });
+  assert.deepEqual([task(run, 'T3').writes, task(run, 'T3').area, task(run, 'T3').needs], [false, 'with:T1', []]);
+  run = edit(edit(run, 'T3', { role: 'other', area: 'own' }), 'T3', { role: 'review', reviews: 'T1' });
+  assert.deepEqual([task(run, 'T3').writes, task(run, 'T3').area, task(run, 'T3').needs], [false, 'with:T1', ['T1']]);
+  assert.deepEqual(problems(run, AGENTS), []);
+  // Said in the same change, the place is the person's.
+  assert.equal(task(edit(run, 'T3', { reviews: 'T2', area: 'project' }), 'T3').area, 'project');
+  // The work of a task that shares a working copy is reviewed in that copy.
+  assert.equal(task(edit(run, 'T3', { reviews: 'T2' }), 'T3').area, 'with:T1');
   // Taking a task out takes every mention of it out.
   run = drop(run, 'T1');
-  assert.deepEqual(run.tasks.map((t) => [t.id, t.needs, t.area]), [['T2', [], 'own'], ['T3', [], 'own']]);
+  assert.deepEqual(run.tasks.map((t) => [t.id, t.needs, t.area, t.reviews]), [['T2', [], 'own', null], ['T3', [], 'project', null]]);
   // No more than the most a run holds.
   for (let i = 0; i < 20; i++) run = add(run, { title: 'x', agent: 'claude' });
   assert.equal(run.tasks.length, MAX_TASKS);

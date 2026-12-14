@@ -86,6 +86,13 @@ export function edit(run, id, fields) {
       if (!next.writes && next.area === 'own') next.area = 'project';
     }
     if (next.role !== 'review') next.reviews = null;
+    // A review comes after the work it reviews and looks where that work is, unless the same
+    // change says otherwise: in the project's own folder there would be nothing of it to see.
+    if (next.reviews && ('reviews' in fields || 'role' in fields)) {
+      if (!('needs' in fields) && !next.needs.includes(next.reviews)) next.needs = [...next.needs, next.reviews];
+      const owner = areaOf(run, task(run, next.reviews));
+      if (!('area' in fields) && owner !== 'project' && owner !== id) next.area = `with:${owner}`;
+    }
     return next;
   }) };
 }
