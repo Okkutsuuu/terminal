@@ -79,14 +79,30 @@ Targeted improvements, not a redesign:
 - Okkutsu never answers an agent's permission prompt and never sends keystrokes on the person's
   behalf.
 
-## Not in v0.1
+## v0.2 Unification: what it adds
 
-Belong to v0.2 and later ([ROADMAP.md](ROADMAP.md)). The architecture must leave room for them:
+Built on the working branch; it becomes version 0.2.0 after its acceptance run on a real Mac
+([RELEASE-READINESS.md](RELEASE-READINESS.md)).
 
-- Universal AI provider selector, unified subscription authentication
-- Cross-provider model switching, reasoning-level selector
-- Cross-agent continuity engine, universal project memory
-- Native screenshot pasting, image attachments, unified AI prompt composer
-- Automatic agent switching, multi-agent orchestration
+| Area | Requirement |
+|---|---|
+| The Switch | One selector for agent, model and reasoning effort. What an agent offers is asked of the installed program, never assumed; what it cannot do is shown as unavailable. Model names are never fixed in the app |
+| Native Mode | The agent's own interface in a terminal, as in v0.1, started with the chosen model and effort where the agent has flags for them. Claude Code and Codex run this way, because their providers' terms ask for it on a subscription ([PROVIDERS.md](PROVIDERS.md)) |
+| Unified Mode | Okkutsu's own conversation view over the Agent Client Protocol, with the person's own sign-in, for agents whose makers allow it. Today that is Grok Build |
+| Sign-in and billing | Each agent's own sign-in, shown as found. Okkutsu holds no agent credential. A key in the environment that would move work to paid API billing is named before a session starts, never used silently |
+| Continuity | A local record per project (goal, decisions, plan, state), kept by Okkutsu, that the person can read, edit, clear, export and turn off. Moving a task to another agent is explicit, shows exactly what will be sent, leaves secrets out by default, and leaves the first agent's session to be resumed. A handoff carries verified facts, not the whole conversation, and says so ([CONTINUITY.md](CONTINUITY.md)) |
+| Vision | Paste, drop or choose a picture for a prompt. It is opened in a sealed helper, stays on the Mac until the person sends it, and reaches an agent only through that agent's documented path: an image block in a Unified conversation, a private file and its path in a terminal. Picture bytes are never written into a terminal, and nothing is called attached before the agent took it |
+| Stage | Nine sites listed (YouTube, Shorts, Instagram, Reels, TikTok, Twitch, X, Reddit, Spotify), each the site itself. Controls and Smart Focus quieting only where a recorded run on a Mac proved them; a notice only elsewhere. Profiles for more than one account, each with storage of its own. The Stage opens no windows; a page opened in the browser is said to be outside Okkutsu |
+
+Unchanged from v0.1: no account, no backend, no telemetry; agents unmodified; Zero Gravity.
+
+## Not in v0.2
+
+Belong to later versions ([ROADMAP.md](ROADMAP.md)). The architecture leaves room for them:
+
+- Changing the model of a running session where the agent needs a new session for it.
+- Unified Mode for Claude Code or Codex on a subscription: their providers do not allow it for
+  a product like this one (PROVIDERS.md). It is offered only where the terms allow it.
+- Automatic agent switching and several agents on one project: v0.3 Orchestration.
 - **Orbital Motion**, the full motion system (organic orbital particles, cursor response, fluid
-  transitions). v0.1 keeps the current, simpler motion and an architecture that can host it.
+  transitions): v0.2.1.

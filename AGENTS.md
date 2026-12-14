@@ -6,9 +6,10 @@ Read this, then [PROGRESS.md](PROGRESS.md), before changing anything.
 ## What this is
 
 Okkutsu Terminal: a native macOS terminal for working with coding agents, with a media Stage and
-Smart Focus. Current version: v0.1.1 (v0.1 Foundation, audited and stabilized). The app is in
-`app/`. Work towards v0.2 follows ROADMAP.md. Read [CURRENT_STATE.md](CURRENT_STATE.md) for where
-things stand right now.
+Smart Focus. Version in the tree: v0.1.1 (v0.1 Foundation, audited and stabilized). v0.2
+Unification is built on the working branch and keeps that number until its acceptance run on a
+real Mac. The app is in `app/`. Work follows ROADMAP.md. Read
+[CURRENT_STATE.md](CURRENT_STATE.md) for where things stand right now.
 
 ## Documents
 
@@ -39,7 +40,7 @@ design/                approved Zero Gravity prototypes and previews (do not edi
 design/brand/          the owner's logo package and app icon (D-021)
 spikes/host/           Phase 0 spike: Swift host + WKWebView + xterm.js + PTY + Stage self-test
 spikes/agent-events/   Phase 0 spike: agent hook and notification research
-app/                   the v0.1 app; its layout is in ARCHITECTURE.md
+app/                   the app; its layout is in ARCHITECTURE.md
 ```
 
 ## Build and verify the app
@@ -81,7 +82,8 @@ host (A-5), which is useful but is not macOS verification.
 - **No fake functionality.** A visible control works, is clearly marked unavailable, or is absent.
 - **Security boundary.** Remote content never loads in the interface web view and never reaches
   the PTY bridge. Read SECURITY.md before touching web views, the bridge, PTYs or hooks.
-- **Version boundaries.** Do not build v0.2 features (PRODUCT.md, "Not in v0.1"). Keep room for them.
+- **Version boundaries.** Build what the version in flight calls for (ROADMAP.md) and nothing
+  from a later one. Keep room for the later ones.
 - **Agents are unmodified.** Never answer an agent's prompt or send keystrokes on the person's behalf.
   Never edit a user's agent config without the consent flow.
 - **Verified vs unverified.** Say which. Cloud or headless Chromium results do not count as macOS

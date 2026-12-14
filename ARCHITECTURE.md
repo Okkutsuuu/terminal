@@ -1,14 +1,16 @@
 # Architecture
 
-Status: built in `app/` (DECISIONS.md D-003 to D-026); this describes v0.1.1. Parts marked
-verified in [FEASIBILITY.md](FEASIBILITY.md) and [TESTING.md](TESTING.md) ran on a Mac. Last
-updated 13 December 2026.
+Status: built in `app/` (DECISIONS.md D-003 to D-043); this describes v0.2 as it stands on the
+working branch. Parts marked verified in [FEASIBILITY.md](FEASIBILITY.md) and
+[TESTING.md](TESTING.md) ran on a Mac. Last updated 14 December 2026.
 
 ## Shape
 
-A native Swift app (AppKit + WebKit) hosts two web views: a privileged interface web view that
-draws the Zero Gravity chrome and the terminals with xterm.js, and an unprivileged Stage web view
-for remote media. PTYs, processes, settings, presence and Smart Focus live in the native host.
+A native Swift app (AppKit + WebKit) hosts three web views: a privileged interface web view that
+draws the Zero Gravity chrome, the terminals (xterm.js) and Unified conversations; an
+unprivileged Stage web view for remote media; and a sealed helper that only opens pictures.
+PTYs, agent processes, settings, presence, project context and Smart Focus live in the native
+host.
 
 ```
 Okkutsu.app (one process, Swift)
@@ -25,14 +27,32 @@ Okkutsu.app (one process, Swift)
 │   └── Float      NSPanel (.floating) with its own bar; drag, resize, snap to corners
 ├── Smart Focus    presence → media action (pause / mute / notify / off), optional resume,
 │                  optional system notification
-├── Agents         catalog (Claude Code, Codex, OpenCode), detection on the login PATH, resume commands
+├── Agents         AgentCatalog from config/agents.json (Claude Code, Codex, Grok Build, OpenCode):
+│                  what each can do in which mode, and its command lines. AgentProbe asks the
+│                  installed program for its version, sign-in, billing and models (D-027, D-028)
+├── Unified        UnifiedHost: one UnifiedSession per conversation, each an agent process spoken
+│                  to over the Agent Client Protocol on its own pipes (ACPConnection). Messages,
+│                  tool reports, plans, permission requests the person answers, options (D-029)
+├── Continuity     ContinuityHost over ContinuityStore (one file per project), Git.read (the only
+│                  code that runs git, and only to read), Handoff and Redactor (the note a person
+│                  approves, with secrets taken out), the switching transaction (D-032 to D-037)
+├── Vision         ImageHost: what was pasted, dropped or chosen, for which session; ImageWorker,
+│                  the sealed web view that opens a picture and gives back pixels; PictureEncoder
+│                  writes every file from those pixels; PictureFolder keeps the private files a
+│                  terminal's agent reads (D-038 to D-040)
 ├── Stores         JSON in Application Support/Okkutsu: settings.json, state.json (recents,
-│                  resumable agent sessions, workspace layout). Never terminal contents.
-└── Config         bundled branding.json, platforms.json, commands.json
+│                  resumable agent sessions, workspace layout, model choices, Stage profiles),
+│                  continuity/ (project context). Never terminal contents.
+└── Config         bundled branding.json, platforms.json, commands.json, agents.json
 
 WebKit processes (separate, sandboxed by the system)
 ├── Interface content process   trusted bundle only
-└── Stage content process       remote sites
+├── Stage content process       remote sites
+└── Picture helper process      an empty page that may load nothing; pictures are decoded here
+
+Agent processes (children of the app)
+├── in a terminal               Native Mode: the agent's own program on a PTY, unmodified
+└── on pipes                    Unified Mode: the agent's ACP server, one per conversation
 ```
 
 `app/` layout:
@@ -40,16 +60,25 @@ WebKit processes (separate, sandboxed by the system)
 ```
 Package.swift
 Sources/CPTY/            forkpty wrapper (C)
-Sources/OkkutsuCore/     testable logic: SignalScanner, Presence, Settings (+ KeyCombo), AppState,
-                         Agents, PTYSession, ReplayBuffer (+ TerminalModeTracker)
+Sources/OkkutsuCore/     testable logic: SignalScanner, Presence, Settings (+ KeyCombo), AppState
+                         (+ Stage profiles), Agents, AgentProbe, PTYSession, ReplayBuffer
+                         (+ TerminalModeTracker), ACPConnection, UnifiedSession, LineDiff,
+                         Continuity, GitState, Handoff, Pictures (+ PictureFolder),
+                         PictureEncoder, Platforms
 Sources/Okkutsu/         the app: App, Sessions, Interface, Stage, FloatingStage, SmartFocus,
-                         Menus, Config, SelfTest, main
+                         UnifiedHost, ContinuityHost, ImageHost, ImageWorker, Menus, Config,
+                         SelfTest, main
 Tests/OkkutsuCoreTests/  XCTest for OkkutsuCore
-web/                     the interface: index.html, css/app.css, js/*.js (ES modules, no bundler)
-web/test/                Node tests for the pure interface modules (layout, keys, fuzzy, paste, orbit)
+Tests/fixtures/          fake-acp-agent.mjs: the stand-in agent the tests and the self-test talk to
+web/                     the interface: index.html, css/app.css, js/*.js (ES modules, no bundler).
+                         Since v0.2: switch.js and switchmodel.js (the Switch), unified.js and
+                         markdown.js (conversations), continuity.js and continuitymodel.js (project
+                         context and the handoff sheet), pictures.js (previews), imagework.js (the
+                         one function the picture helper runs)
+web/test/                Node tests for the pure interface modules
 web/test/harness/        the interface in a browser with a stand-in host (Playwright), for CI
 ../design/brand/         the brand package: logo SVGs and PNGs, the app icon (.icns)
-config/                  branding, platforms, commands
+config/                  branding, platforms, commands, agents
 scripts/                 build.sh (app bundle, optional DMG), selftest.sh and its summary, CI helpers
 ```
 
@@ -113,16 +142,53 @@ suspended through WebKit, or muted, or left alone, per setting; a system notific
 and Okkutsu is not frontmost. On clear, media resumes only if `smartFocus.resume` is on, and
 never media the person paused. Quieted media is drawn desaturated.
 
+**Choosing an agent (the Switch, D-028).** The catalog says what each agent can do; the probe
+says what the installed one says about itself. The Switch shows only that: a mode an agent's
+provider does not allow with the person's sign-in is not offered, a model list comes from the
+agent, and a reasoning control appears only where the agent has one. A choice becomes a launch
+description: a command line for a terminal (Native Mode), or a conversation (Unified Mode).
+
+**A Unified conversation (D-029, D-030).** `UnifiedSession` starts the agent's ACP server,
+speaks JSON-RPC over its pipes, and turns what comes back into items (message, thought, tool
+report, plan, question). The host keeps the items for redrawing and sends changes to the
+interface, which draws them; nothing an agent says is run or approved by Okkutsu. A permission
+request waits for the person's own answer. Model and effort are the agent's own session
+options. Presence comes from the conversation's state, not from terminal output.
+
+**Project context and a handoff (CONTINUITY.md).** Context is the person's notes and tasks, the
+list of agent sessions that worked in the project, and the handoffs they approved, one file per
+project on this Mac. A switch builds a note from that and from what git reports (read through
+`Git.read`, which sets git up so that a repository cannot make it run anything), filters
+secrets, and shows the whole text on a sheet. Only what the person approves is given to the
+next agent: as its first message in a conversation, or as its command-line argument in a
+terminal. The first agent's session is left as it is; the working folder is compared before
+and after.
+
+**Pictures (D-038 to D-040).** A paste, a drop or a chosen file reaches `ImageHost`. The bytes
+go to the picture helper, which decodes and scales them and gives back pixels; the host checks
+the pixel count and writes the PNG or JPEG itself. For a conversation the picture waits in
+memory and goes as an image block with the next message; "received" is shown only on the
+agent's own sign that it took the turn. For a terminal it becomes a private file and its path
+is pasted; raw picture bytes never go into a PTY.
+
+**The Stage's sites and profiles (D-041 to D-043).** A platform is a front page and the hosts
+that belong to it; its "tested" flags decide whether Okkutsu's pause and mute, and Smart Focus
+quieting, are offered there. A profile is a website data store; changing it replaces the Stage's
+web view. A page never gets a second window, and a page handed to the browser is from then on
+the browser's.
+
 **Startup.** `general.startup`: restore (the last workspaces come back as shells in their saved
 folders, and the Stage page loads held, so it never starts making sound), Launchpad, or a fresh
 terminal. Restore falls back to the Launchpad when there is nothing to restore. Agents are not
 restarted; their resumable sessions show on the Launchpad (D-014).
 
-## Modules that leave room for v0.2
+## Modules that leave room for what comes next
 
-- Sessions are spawned from a launch description (program, args, cwd), so a provider selector
-  later only builds different descriptions.
-- Agents are catalog entries (detect, resume command, status id), so more agents add entries.
+- Sessions are spawned from a launch description (program, args, cwd), and agents are catalog
+  entries; v0.2's Switch only builds different descriptions. v0.3's orchestration starts
+  sessions the same way, each in a working tree of its own.
+- `Git.read` is the one place git is run. Anything that will change a repository (v0.3's
+  worktrees) gets its own, separately reviewed, path beside it and never widens `Git.read`.
 - The Launchpad orbit lives in its own module (`orbit.js`, a canvas; D-024) for Orbital Motion.
 
 ## Build and packaging

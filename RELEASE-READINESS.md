@@ -4,6 +4,68 @@ One section per version: what was verified and where, the measurements, the know
 what only the owner can do. Numbers are measured, never estimated; where something was not
 measured it says so.
 
+## v0.2 Unification (in progress, 14 December 2026)
+
+**State: built, and correct on macOS 26 in CI with a stand-in agent. Not yet run on a real Mac
+with real agents, so it is not called 0.2.0 and not called done.** The version in the tree stays
+0.1.1 until the acceptance run below.
+
+### Verified
+
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `198a1b5` | Development Mac |
+|---|---|---|
+| Build, app | Pass | not run yet |
+| Swift tests | 195 of 195 | not run yet |
+| Interface unit tests | 67 of 67 | not run yet |
+| Self-test (TESTING.md A-2), with the stand-in agent | 208 of 208 | not run yet |
+| Interface process ended on purpose | 17 of 17 | not run yet |
+| Interface in Chromium with a stand-in host (A-5) | 178 of 178 (Linux; not macOS verification) | — |
+
+What the stand-in agent proves and what it does not: `app/Tests/fixtures/fake-acp-agent.mjs`
+speaks the Agent Client Protocol as published, so the connection, the Switch, a Unified
+conversation, a handoff and an image block are exercised end to end inside the app. It says
+nothing about how Grok Build, Claude Code or Codex really answer. That is the acceptance run.
+
+Security reviews of their own, each by a reviewer who had not written the code, with every
+finding repaired and re-run in CI: Continuity (commit `2309a09`) and Vision (commit `e6c8cbd`).
+The Stage's profiles have not had one yet.
+
+### Not verified yet (all of it needs the development Mac)
+
+- Every agent check against the real programs: version, sign-in, billing, models, effort.
+- A real Unified conversation with Grok Build; a real picture in it.
+- A real handoff between Grok Build and Claude Code, and returning to the first session.
+- How the real agents read `@path` in a first message, and a pasted picture's path.
+- A real screenshot by `⌘V`, a drag from Finder, "Copy Image" from a browser.
+- The Stage's sites other than YouTube; signing in anywhere; Spotify playing; two accounts in
+  two profiles. Signing in needs the owner's own accounts (TESTING.md P-4).
+- Every measurement. CI's numbers (keystroke echo p95 5 ms, interface boot 3.8 s on a virtual
+  Mac without a GPU) show only that nothing broke; they are not the app's speed.
+
+### The acceptance run (the gate for 0.2.0)
+
+In a throwaway git repository on the development Mac, with Grok Build in Unified Mode and
+Claude Code in Native Mode: open the project, choose models and effort, do a real coding task,
+switch agents with an approved handoff, continue the task, return to the first agent's session,
+paste a screenshot, play something in the Stage, get Smart Focus notices, and then break things
+on purpose: an agent that fails to start, a sign-in that has expired. Modified files and the
+workspace must survive all of it. Results will be recorded here.
+
+### Known limits
+
+- Claude Code and Codex run in Native Mode only (PROVIDERS.md, D-027). Their model and effort
+  are set when the session starts.
+- Only YouTube's watch page has Stage controls and Smart Focus quieting. The other eight sites
+  load and give a notice only, until a recorded run on a Mac proves more (D-041).
+- A site that signs in through another company's window ("Continue with…") cannot do that in
+  the Stage, because the Stage opens no windows (D-043). The site's own email or phone form
+  is the way to sign in inside the Stage where the site offers one (not yet tried on a Mac);
+  otherwise the page opens in the browser, outside Okkutsu, and that does not sign the Stage
+  in.
+- Whether Spotify plays protected audio in the Stage is unknown until it is tried on a Mac.
+  Nothing is done to get around it if it does not (D-041).
+- A handoff carries a short, checked summary, not the first agent's conversation (CONTINUITY.md).
+
 ## v0.1.1 (13 December 2026)
 
 **State: ready as a local build. Not ready for public release** (signing and the items under
@@ -42,9 +104,20 @@ The development Mac ran commit `cb6637b` plus three small fixes that are in the 
 | Open descriptors, one shell | not measured | 54, and 56 after 20 s |
 
 Flow control cost nothing measurable in throughput or latency. The Launchpad's idle load fell by
-about seven times. The host's own share rose from 0.5 % to 4.5 %: the orbit is now ten canvas
-updates a second, and each one is a commit the host takes part in. That is the largest remaining
-idle cost and is looked at again with Orbital Motion (v0.2.1), which reworks the orbit.
+about seven times in this first measurement.
+
+**Corrected 14 Dec 2026.** Measured again on the finished v0.1.1 build (the run with 71 of 71
+below), the idle Launchpad in front was at about 6 % of a core in all, with the host at 0.6 %:
+about fourteen times less than v0.1. The 11.6 % and the host's 4.5 % in the table did not
+repeat; the sentence that stood here, that the host's share had risen because of the orbit's
+canvas updates, was wrong and is withdrawn. The per-process split of the second measurement
+was not kept, so the table keeps the first one, marked by this note. The orbit is still looked
+at again with Orbital Motion (v0.2.1), which reworks it.
+
+**Final check of v0.1.1 on the development Mac (13 Dec 2026).** Self-test 71 of 71, keystroke
+echo p95 3 ms, throughput 18.5 MB/s, interface boot 315 ms. Disk image
+`Okkutsu-0.1.1.dmg`, SHA-256 `8bf9c8fd36958c25b5f2e74e0d2548ad247fe525fa64da4fbe9b8f1bcbf742bf`
+(a local build; nothing was published).
 
 Not measured yet: video playing, an agent working with video playing, the floating Stage, many
 sessions, repeated project switching, a session of several hours, GPU utilization. Nothing was

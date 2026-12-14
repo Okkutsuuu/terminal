@@ -1,6 +1,6 @@
 # Testing
 
-Last updated 13 December 2026. Findings live in [FEASIBILITY.md](FEASIBILITY.md); this file says
+Last updated 14 December 2026. Findings live in [FEASIBILITY.md](FEASIBILITY.md); this file says
 how to reproduce them and what still needs a person or a different Mac.
 
 **Rule.** Only results from a real Mac count as macOS verification. Headless or cloud Chromium
@@ -11,8 +11,8 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28) and the interface unit tests. Not macOS verification | 13 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built so far, commit `198a1b5`, with a stand-in agent: A-2 (208 of 208), the crash run (17 of 17), A-3 (195 Swift, 67 interface) | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 178 of 178 with v0.2) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -125,6 +125,15 @@ is virtual, draws one device pixel per point and has no GPU, so its timings (boo
 2.5 MB/s) say nothing about a real Mac. Keystroke echo there: median 1 ms, p95 5 ms. Flood:
 Control-C to prompt 0.13 s, host memory +1 MB.
 
+**Results, v0.2 as built so far, CI Mac (macOS 26), 14 Dec 2026, commit `198a1b5`.** 208 of
+208, and 17 of 17 in the crash run, with the stand-in agent. Keystroke echo median 1 ms, p95
+5 ms; Control-C to prompt after the flood 0.13 s, host memory +1.8 MB during it (reading was
+not paused once in that run; why not on the runner was not looked into). The new steps this
+covers: agent checks and the Switch, a Unified conversation, project
+context and a handoff, pictures, and the Stage's profiles (two profiles with storage of their
+own, a removed profile's store gone from WebKit's list while the app runs, a page's own window
+refused and said, Main untouched). None of v0.2 has run on the development Mac yet.
+
 ### A-3 Unit tests
 
 ```bash
@@ -135,12 +144,38 @@ cd app && npm test
 cd app && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-33 Node tests (split layout, the 80-column rule, tab folding, shortcuts, palette matching, paste
-sanitizing, the orbit's dashes and fade) and 53 XCTest cases (signal scanner with split sequences
-and both terminators, presence, settings validation and storage, shortcuts, recents and resumable
-sessions; since v0.1.1 the replay buffer and mode tracker, and real PTY sessions: last output
-before an exit, flow control under `yes`, replay after a flood, a shell that ignores hang-up, and
-40 sessions leaving no descriptor behind). All pass on macOS 26 in CI.
+v0.1.1 had 33 Node tests (split layout, the 80-column rule, tab folding, shortcuts, palette
+matching, paste sanitizing, the orbit's dashes and fade) and 53 XCTest cases (signal scanner
+with split sequences and both terminators, presence, settings validation and storage, shortcuts,
+recents and resumable sessions, the replay buffer and mode tracker, and real PTY sessions: last
+output before an exit, flow control under `yes`, replay after a flood, a shell that ignores
+hang-up, and 40 sessions leaving no descriptor behind).
+
+v0.2 brings them to 67 Node tests and 195 XCTest cases. Added on the interface side: what the
+Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
+becomes markup), the project-context model, picture previews. Added on the host side:
+
+- `AgentCatalogTests`, `AgentProbeTests`: the bundled catalog reads; a command line quotes
+  every word the way the shell that reads it does; a typed model name cannot become a flag or
+  a command; a first message is never on the command line and arrives whole through every
+  shell without anything in it being run; a probe's answers are read into sign-in and billing,
+  and another program of the same name is told apart.
+- `UnifiedSessionTests`, `LineDiffTests`: a whole conversation with the stand-in agent
+  (`Tests/fixtures/fake-acp-agent.mjs`, a real process on real pipes): messages, thoughts, tool
+  reports, a plan, an edit allowed and refused, a cancel that never counts as allowing,
+  options, an agent that dies, a newer protocol refused in plain words, a sign-in that ended,
+  images taken and refused.
+- `ContinuityTests`: the store and its file modes, every rule of the secret filter compiled by
+  the engine that runs it, a real repository read without running the filter program it names,
+  the handoff text and its limits, fingerprints that tell which files changed across a switch.
+- `PicturesTests`, `PictureEncoderTests`: file kinds by their own bytes, sizes read from
+  headers, a path as a terminal is given it (every character a shell could read is escaped),
+  the private folder and its sweep, PNG and JPEG written from pixels.
+- `StageTests`: the platform list against the settings, which platform a page belongs to,
+  look-alike hosts, the front page another profile starts at, profile names and limits, a
+  stored file that is not taken on trust.
+
+All pass on macOS 26 in CI.
 
 ### A-5 The interface in a browser, with a stand-in host
 
@@ -152,8 +187,12 @@ cd app && npm install --no-save playwright && npx playwright install chromium &&
 it in Chromium: the orbit is on a canvas, moves, and stops when the window is inactive or motion
 is reduced; output is drawn and acknowledged in bytes; a paste cannot end itself; VoiceOver turns
 screen-reader mode on; and after a reload with live sessions the interface adopts them without
-starting anything. 28 checks. It runs in CI on Linux. Useful for the interface's own logic; it is
-not macOS verification. `npm run harness` serves the same page for looking at by hand.
+starting anything. 28 checks in v0.1.1; 178 with v0.2, which adds the Switch for each kind of
+agent, a Unified conversation from first message to a refused permission, the handoff sheet and
+what it sends, pictures by paste, drop and file panel (with the picture helper's own function
+run on real pictures), and the Stage's platforms, notes and profiles. It runs in CI on Linux.
+Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
+the same page for looking at by hand.
 
 ### A-6 CI
 

@@ -1,6 +1,6 @@
 # Tooling
 
-What the build, the tests and CI use, and at which versions. Last updated 13 December 2026.
+What the build, the tests and CI use, and at which versions. Last updated 14 December 2026.
 Change a version here in the same commit that changes it in the code.
 
 ## To build and run
@@ -31,10 +31,24 @@ The build copies the licence files of xterm.js and of both typefaces into the ap
 
 | Tool | Version | Used for |
 |---|---|---|
-| XCTest | with Swift | `swift test` (53 cases) |
-| Node's test runner | with Node | `npm test` (33 cases) |
-| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host (TESTING.md, A-5). Installed on demand, never a dependency of the app |
+| XCTest | with Swift | `swift test` (195 cases with v0.2) |
+| Node's test runner | with Node | `npm test` (67 cases with v0.2) |
+| Playwright with Chromium | 1.66.0 in CI | `npm run check`: the interface with a stand-in host, 178 checks with v0.2 (TESTING.md, A-5). Installed on demand, never a dependency of the app |
+| Node.js, again | as above | Runs the stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) that the Swift tests and the self-test talk to over the Agent Client Protocol. No package of its own |
+| git | the system's (2.31 or later for reading a repository; SECURITY.md) | `ContinuityTests` and the self-test make throwaway repositories |
 | `ffmpeg` | any | Only to remake `app/test-media/clip.mp4`; not needed to build or test |
+
+## Protocols and system interfaces (v0.2)
+
+Nothing here is bundled or downloaded; these are what the code is written against.
+
+| Interface | Version | Used for |
+|---|---|---|
+| Agent Client Protocol | wire `protocolVersion` 1; shapes read from `@agentclientprotocol/sdk` 2.15.0 | Unified Mode (`ACPConnection`, `UnifiedSession`). A newer wire version is refused in plain words |
+| WebKit website data stores by identifier | macOS 14 | One store for each Stage profile (D-042) |
+| WebKit content worlds, `callAsyncJavaScript` | macOS 11 | The Stage's control script; the picture helper |
+| CoreGraphics and ImageIO encoders | the system's | Writing PNG and JPEG from pixels (`PictureEncoder`). Never used to open a picture someone gave (D-038) |
+| Network framework proxy configuration on a data store | macOS 14 | A proxy that leads nowhere for the picture helper. Its effect is not verified yet |
 
 ## CI
 

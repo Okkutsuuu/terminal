@@ -96,9 +96,13 @@ against 18.5 before).
 | v0.1 with the animation on and the mask removed | 13.2 %, 334 MB | 7.7 % | — | — |
 
 The animation was the whole load and the mask most of it. Fixed as D-024. v0.1.1 on the same
-Mac: GPU process 3.3 % and 219 MB, web content 3.8 %, host 4.5 %; 11.6 % of a core in all against
-86 %, and nothing at all when another app is in front. The host's share rose from 0.5 %
-(RELEASE-READINESS.md says why and where that goes next).
+Mac, first measurement: GPU process 3.3 % and 219 MB, web content 3.8 %, host 4.5 %; 11.6 % of a
+core in all against 86 %, and nothing at all when another app is in front.
+
+Corrected 14 Dec 2026: measured again on the finished v0.1.1 build, the idle Launchpad was at
+about 6 % of a core in all, with the host at 0.6 %. The first measurement's 11.6 % and its
+host share of 4.5 % did not repeat, so the host's share did not rise as first written
+(RELEASE-READINESS.md carries the same correction).
 
 ### A-05 Paste could end itself (Medium, verified)
 

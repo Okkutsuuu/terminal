@@ -3,6 +3,63 @@
 What changed in each version, in plain words. Engineering detail is in DECISIONS.md and, for
 v0.1.1, AUDIT-V0.1.md.
 
+## 0.2.0 — in progress, December 2026 (Unification, not yet released)
+
+Built and passing on macOS in CI with a stand-in agent. Not yet run with the real agents, real
+screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was checked where.
+
+**New**
+
+- **The Switch.** One place to choose the agent, its model and how hard it thinks, before a
+  session starts. It shows what the agent installed on this Mac says it offers and nothing
+  else: a control an agent does not have is not there, and a choice that needs a new session
+  says so.
+- **Two ways to run an agent.** Native Mode is the agent's own interface in a terminal, exactly
+  as before, started with your choice where the agent has flags for it. Unified Mode is a
+  conversation view of Okkutsu's own, over the agent's published protocol: messages, the
+  agent's plan, what its tools did, and its permission questions, which only you answer.
+  Unified Mode is offered for Grok Build. Claude Code and Codex stay in Native Mode, because
+  that is what their makers allow with your own sign-in (PROVIDERS.md).
+- **Sign-in and billing, said plainly.** For each agent: whether it is signed in, and whether
+  it will bill a subscription or an API key. An API key in the environment is labelled, never
+  used silently. Okkutsu holds no sign-in of yours.
+- **Project context that belongs to the project.** Your notes and tasks, which agent sessions
+  worked in the folder, and every handoff you approved, kept on this Mac per project. You can
+  read, edit, clear, export and switch it off.
+- **Moving a task to another agent.** A handoff note is built from that context and from what
+  git reports, with anything shaped like a secret taken out. You read the whole text, edit it
+  or switch parts off, and only then is it given to the next agent. The first agent's session
+  is left as it was, and Okkutsu tells you if files changed during the switch.
+- **Pictures in a prompt.** Paste a screenshot with Command-V, drop a file from the Finder, or
+  choose one. In a conversation it goes as an image with your message and is marked received
+  only when the agent took it. In a terminal it becomes a private file and its path is pasted;
+  picture data is never typed into a terminal. Previews, a closer look, and removal. An agent
+  that takes no images says so before you send.
+- **More in the Stage.** YouTube Shorts, Instagram, TikTok, Twitch, X, Reddit and Spotify
+  open beside YouTube and Instagram Reels. Profiles keep separate sign-ins, so two accounts
+  of one site can both stay signed in.
+
+**Changed**
+
+- Pause and mute from Okkutsu, and Smart Focus quieting, appear only on a site where they were
+  tested on a Mac (so far: YouTube). Elsewhere the Stage says to use the site's own controls,
+  and Smart Focus notifies without touching the media.
+- A site's button that wants a window of its own (many "Continue with…" sign-ins) used to do
+  nothing. The Stage now says what happened and offers the site's own form or your browser.
+- "Open in your browser" pauses the Stage's copy and says that what plays in the browser is
+  outside Okkutsu.
+- With the keyboard in the Stage, Paste and the rest of the Edit menu go to the site's page,
+  not to a terminal. A file dragged over the Stage is not handed to the site.
+- Agents are told apart by asking the program what it is, not by its name alone.
+
+**For developers**
+
+- 195 Swift tests, 67 interface tests and 178 browser checks, all in CI on every push. A
+  stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) speaks the agent protocol in tests.
+- Continuity and Vision each had an independent security review; what they found is repaired
+  and recorded in DECISIONS.md and SECURITY.md.
+- New documents: PROVIDERS.md, CONTINUITY.md, CURRENT_STATE.md.
+
 ## 0.1.1 — 13 December 2026 (stabilization, not yet released)
 
 Nothing new to look at. v0.1 was audited and made dependable before v0.2 builds on it.
