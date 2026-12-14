@@ -69,6 +69,15 @@ final class SmartFocus: NSObject, UNUserNotificationCenterDelegate {
     /// The session went away: it no longer holds the media.
     func sessionClosed(_ id: Int) { agentContinued(id: id) }
 
+    /// The Stage's web view was replaced (another profile): what was quieted went with it.
+    func stageReplaced() {
+        guard quiet != nil else { return }
+        log.append(["event": "release", "reason": "stage replaced", "was": quiet?.rawValue ?? ""])
+        quiet = nil
+        quietedFor = []
+        onChange?()
+    }
+
     /// The person pressed play (or unmute): Smart Focus lets go.
     func personResumed() {
         guard quiet != nil else { return }

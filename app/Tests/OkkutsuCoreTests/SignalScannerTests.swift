@@ -45,11 +45,14 @@ final class SignalScannerTests: XCTestCase {
         XCTAssertEqual(scan(["\u{1b}]7501;state=working\u{18}\u{07}"]).signals, [.bell])
     }
 
-    func testOverlongSequenceIsCappedNotGrown() {
+    func testAnOverlongSequenceIsSkippedWholeAndTheNextOneIsRead() {
         let long = String(repeating: "a", count: SignalScanner.maxSequence * 2)
-        let r = scan(["\u{1b}]2;\(long)\u{07}"])
-        guard case .title(let t)? = r.signals.first else { return XCTFail("no title") }
-        XCTAssertLessThanOrEqual(t.utf8.count, SignalScanner.maxSequence)
+        // Cut short, the first title would be read as if it were complete. It is dropped instead.
+        let r = scan(["\u{1b}]2;\(long)\u{07}", "\u{1b}]2;short\u{07}"])
+        XCTAssertEqual(r.signals, [.title("short")])
+        // The same for a status report whose message would be cut in the middle.
+        let msg = String(repeating: "QUJD", count: SignalScanner.maxSequence)
+        XCTAssertEqual(scan(["\u{1b}]7501;state=blocked:msg=\(msg)\u{1b}\\"]).signals, [])
     }
 }
 

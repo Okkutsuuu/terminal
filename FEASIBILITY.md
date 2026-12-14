@@ -99,6 +99,27 @@ Full agent research: [spikes/agent-events/REPORT.md](spikes/agent-events/REPORT.
 | "Playing in Chrome" control (extension + native messaging) | Not attempted; requires installing a Chrome extension | Not verified |
 | Persistent Stage sign-ins (`WKWebsiteDataStore(forIdentifier:)`) | Spike used a non-persistent store | Not verified |
 
+#### The sites of v0.2 (14 Dec 2026)
+
+What is known about each site the Stage lists (D-041), and where it comes from. "Mac" means a
+recorded run on a Mac; everything else is the site's or WebKit's own published statement, or
+not known yet. Nothing here was tried signed in: that needs the owner's own accounts.
+
+| Site | Opens as | Known | To record on the Mac |
+|---|---|---|---|
+| YouTube | The site itself | Watch pages play signed out; pause, mute and suspension hold (Mac, v0.1 and again v0.2). Shorts, first look (Mac, v0.2, window covered): a video is there signed out and stops on pause, but WebKit's own playback state does not follow ("playing" after the pause), so Okkutsu could not say truthfully whether it is paused. Second look, window in sight: pause, mute, hold and release all worked and the state followed. Google refuses sign-in in embedded web views and names the browser as the way (Google's own post, 2021) | Shorts a third time before any "tested" mark: whether pause holds when the page moves to the next one |
+| Instagram, Reels | The site itself | Reels page loads signed out; videos did not start (Mac, Phase 0) | Signed in: playback, and whether its own sign-in form works in a web view |
+| TikTok | The site itself | First look (Mac, v0.2, window covered): no video when the page had loaded signed out; a first pause did not hold. Second look, window in sight: `/explore` plays a video signed out behind a page titled "Log in"; pause, mute, hold and release all worked | A third run before any "tested" mark; signed in |
+| Twitch | The site itself | First look (Mac, v0.2, window covered): a video element of no size and nothing playing, signed out. Second look, window in sight: the front page's live channel plays signed out; pause, mute, hold and release worked, but WebKit's own playback state said "paused" twice while the video played | A third run, reading what Okkutsu itself shows (`shown_as_playing`), before any "tested" mark |
+| X | The site itself | Not known. Most of it needs an account | Signed in only |
+| Reddit | The site itself | Not known | Signed out: videos in the feed |
+| Spotify | The site itself (`open.spotify.com`) | Its web player needs the browser's protected-media path. WebKit has an open report that a web view on Mac Catalyst is not given FairPlay through it (bugs.webkit.org 284841); for an AppKit app it is not known | Does a track play at all in the Stage. If not, the record says so and the Stage is not changed to make it |
+| Any site: a window opened by script | Not opened (D-043) | The Stage says so. Whether WebKit counts a script run from the host as a click, which the self-test relies on, is checked in CI | |
+| Any site: two accounts | A profile each (D-042) | `WKWebsiteDataStore(forIdentifier:)` is WebKit's published way (macOS 14). Separation and removal are checked in CI and on the Mac with a local page | With a real site: two accounts signed in at once |
+| Any site: its name in the Stage | From the page that has arrived (D-045) | WebKit's `url` for a web view already names a page whose load has only started. Read from WebKit's own behaviour and its source, and shown on the Mac and in CI (14 Dec 2026): a page that starts a load which never arrives leaves the Stage with the first page's name and address | Nothing more |
+| Any site: screen sharing | Never granted by Okkutsu | A page in the Stage has no `navigator.mediaDevices` at all, so it is offered neither capture nor screen sharing (Mac and CI, 14 Dec 2026, the self-test's `stage_page_screen_share`) | Nothing more |
+| Any site: a page that is not https | Not loaded | macOS refuses it for the app before anything is sent; the Stage stays on the page before and says why (Mac, 14 Dec 2026) | Nothing more |
+
 ## Found while building the v0.1 app (13 Dec 2026)
 
 Checked with the app's self-test on the development Mac (TESTING.md, A-2).
@@ -111,6 +132,25 @@ Checked with the app's self-test on the development Mac (TESTING.md, A-2).
 | From the Stage's page world: no `okkutsu` or `stage` message handler, no `__okk`, and `okkutsu://app/` cannot be fetched | Security boundary holds in the app, not only the spike | Verified (dev Mac) |
 | WebKit holds `requestAnimationFrame`, and so xterm.js drawing, while the window is covered | Interface renders on a timer (D-020); the self-test keeps its window visible and records it | Verified (dev Mac) |
 | A native view draws over HTML in the same window | Overlays cover the docked Stage with a still picture (D-016) | Verified (dev Mac) |
+
+## Found while building v0.3 Orchestration (14 Dec 2026)
+
+About git, each checked with the real git in a throwaway repository (git 2.43 on Linux, and
+the same tests on macOS 26 in CI; TESTING.md A-8).
+
+| Finding | Effect | Status |
+|---|---|---|
+| `git merge`, and `git merge-tree` unguarded, run a repository's own `merge.<name>.driver`, and `git merge` obeys `merge.autoStash`, `branch.<name>.mergeOptions`, `gpg.program` and `merge.ff` from the shared settings every working copy can write | Work is brought in with `git read-tree -m -u`, which reads none of them; a repository that names a merge program is not merged by Okkutsu (D-048) | Verified, with a test for each setting |
+| `git read-tree -m -u HEAD <tree>` refuses to overwrite a changed or untracked file, and replaces a file git ignores without a word | Okkutsu looks for ignored files in the way first and refuses itself | Verified |
+| The same command keeps what is already staged and is in neither tree | Two working copies can be brought in one after the other, each beside the other's | Verified |
+| `git merge-tree --write-tree` (git 2.38) works out a merge, conflicts included, without touching any folder | "Fits your branch" is said before anything is staged; an older git gets no answer and nothing is brought in | Verified on 2.43; an older git not tried |
+| Git starts a filter's `process` program in place of `clean` and `smudge` wherever one is named, at any level of settings; an empty `process` line switches the filter off altogether | The person's Git LFS is left whole or switched off whole, never half (D-033, amended) | Verified, after one CI round that had it wrong |
+| `git status` runs a clean filter only when it must read a file again; a changed size alone is not a reason | A test of "git runs the filter here" has to change a file's content at the same size | Verified, the same way |
+| A worktree's own `core.worktree` or a tag named like a branch can point a commit somewhere else | Commits are made by id, in the copy's own folder, after checking where its settings point | Verified |
+
+Not about git: a brief reaches an agent in Native Mode as the first message on its command
+line, which programs of the same user can read. A report file's name is in it (SECURITY.md,
+"Known risks").
 
 ## What this changes in DESIGN.md
 

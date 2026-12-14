@@ -10,8 +10,13 @@ public final class SettingsStore {
         case double(ClosedRange<Double>)
         case string(maxLength: Int)
         case stringList([String])
+        /// A list of short names, such as agent ids: lowercase letters, digits, `.`, `_`, `-`.
+        case names(max: Int)
         case shortcuts
     }
+
+    /// The ids in config/platforms.json, in its order. A test keeps the two the same.
+    public static let stagePlatforms = ["youtube", "youtube-shorts", "instagram", "instagram-reels", "tiktok", "twitch", "x", "reddit", "spotify"]
 
     public static let schema: [String: (default: Any, rule: Rule)] = [
         "general.startup": ("restore", .choice(["restore", "launchpad", "fresh"])),
@@ -34,7 +39,7 @@ public final class SettingsStore {
         "terminal.bell": ("notice", .choice(["notice", "sound", "off"])),
 
         "stage.side": ("right", .choice(["right", "left"])),
-        "stage.platforms": (["youtube", "instagram"], .stringList(["youtube", "instagram"])),
+        "stage.platforms": (stagePlatforms, .stringList(stagePlatforms)),
         "stage.pauseWhenHidden": (false, .bool),
         "stage.minColumns": (80, .int(0...200)),
         "stage.widthLandscape": (560, .int(400...2000)),
@@ -51,6 +56,14 @@ public final class SettingsStore {
         "smartFocus.onBell": (true, .bool),
         "smartFocus.onFinish": (false, .bool),
         "smartFocus.systemNotifications": (false, .bool),
+
+        "continuity.enabled": (true, .bool),
+
+        // Runs of several agents (ORCHESTRATION.md). `allowed` is the agents a run may start:
+        // none until the person names them. The two numbers are what a new run begins with.
+        "orchestration.allowed": ([String](), .names(max: 32)),
+        "orchestration.agents": (2, .int(1...4)),
+        "orchestration.attempts": (2, .int(1...5)),
 
         "shortcuts": ([String: String](), .shortcuts),
     ]
@@ -98,6 +111,8 @@ public final class SettingsStore {
         onChange?(key)
     }
 
+    private static let nameBytes = Set("abcdefghijklmnopqrstuvwxyz0123456789._-".utf8)
+
     static func validate(_ key: String, _ value: Any) -> Any? {
         guard let spec = schema[key] else { return nil }
         switch spec.rule {
@@ -121,6 +136,11 @@ public final class SettingsStore {
             return s
         case .stringList(let allowed):
             guard let list = value as? [String], list.allSatisfy(allowed.contains) else { return nil }
+            var seen = Set<String>()
+            return list.filter { seen.insert($0).inserted }
+        case .names(let max):
+            guard let list = value as? [String], list.count <= max,
+                  list.allSatisfy({ (1...40).contains($0.utf8.count) && $0.utf8.allSatisfy(nameBytes.contains) }) else { return nil }
             var seen = Set<String>()
             return list.filter { seen.insert($0).inserted }
         case .shortcuts:

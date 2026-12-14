@@ -1,27 +1,15 @@
 // The Launchpad: the window before a workspace is open. Everything on it does something.
-import { S, command, openWorkspace, resume, keyFor, shortPath, overlays, sendBarRegions, native } from './main.js';
+import { S, command, openWorkspace, resume, keyFor, shortPath, overlays, sendBarRegions, native, reducedMotion } from './main.js';
+import { still } from './motion.js';
 import { LIGHT, DARK } from './tokens.js';
 import { h, frag, menu } from './dom.js';
 import { ico, kbd, presence, mark } from './icons.js';
 import { capKeys } from './keys.js';
+import { ORBIT, OrbitView } from './orbit.js';
 
-// Eleven rings of short dashes on a tilted disc, each turning at its own pace (DESIGN.md 12).
-const ORBIT = { a0: 150, step: 38, rings: 11, tilt: -16, squash: 0.42 };
 // Where each agent's pill sits on the orbit: radius and angle, from the approved prototype.
 const SEATS = { claude: [264, 208], codex: [340, 318], opencode: [226, 78] };
 const SPARE = [[302, 150], [188, 262], [378, 28]];
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const r1 = (n) => Math.round(n * 10) / 10;
-const r2 = (n) => Math.round(n * 100) / 100;
 
 function orbitPoint(c, a, deg) {
   const th = deg * Math.PI / 180, tl = ORBIT.tilt * Math.PI / 180;
@@ -29,51 +17,16 @@ function orbitPoint(c, a, deg) {
   return [c.cx + x * Math.cos(tl) - y * Math.sin(tl), c.cy + x * Math.sin(tl) + y * Math.cos(tl)];
 }
 
-let orbitCache = { key: '', svg: '' };
-function orbitSVG(t, c, W, H) {
-  const key = `${t.name}|${W}|${H}|${c.cx}|${c.cy}`;
-  if (orbitCache.key === key) return orbitCache.svg;
-  const rand = rng(11);
-  const cols = t.orbit.cols;
-  let rings = '';
-  for (let k = 0; k < ORBIT.rings; k++) {
-    const a = ORBIT.a0 + k * ORBIT.step;
-    const n = Math.round(2 * Math.PI * a / 16);
-    const buckets = new Map();
-    for (let i = 0; i < n; i++) {
-      if (rand() < 0.16) continue;
-      const th = (i + rand() * 0.8) / n * 2 * Math.PI;
-      const rr = a + (rand() - 0.5) * 16;
-      let u = rand(), ci = cols.length - 1, acc = 0;
-      for (let j = 0; j < cols.length; j++) { acc += cols[j][1]; if (u <= acc) { ci = j; break; } }
-      const speck = ci >= 4;
-      const len = speck ? 0.01 : 3 + rand() * 9;
-      const sw = speck ? (rand() < 0.5 ? 2 : 3) : (rand() < 0.55 ? 2.2 : 3.1);
-      const d = len / (2 * rr);
-      const p = (ang) => `${r1(rr * Math.cos(ang))} ${r1(rr * Math.sin(ang))}`;
-      const bk = `${ci}|${sw}`;
-      buckets.set(bk, (buckets.get(bk) || '') + `M${p(th - d)}L${p(th + d)}`);
-    }
-    const fade = 1 - k * 0.05;
-    let paths = '';
-    for (const [bk, d] of buckets) {
-      const [ci, sw] = bk.split('|');
-      const op = r2((Number(ci) >= 4 ? 0.55 : 0.95) * fade * t.orbit.alpha);
-      paths += `<path d="${d}" stroke="${cols[ci][0]}" stroke-width="${sw}" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="${op}"/>`;
-    }
-    // The motion advances ten times a second, not at the display's rate, to keep its cost low.
-    const T = Math.round(170 * Math.pow(a / ORBIT.a0, 1.5));
-    rings += `<g class="ring" style="animation-duration:${T}s;animation-timing-function:steps(${T * 10})">${paths}</g>`;
-  }
-  const f = { x0: c.cx - 458, x1: c.cx - 152, y1: c.cy + 70, top: 0.62 };
-  const svg = `<svg class="orbit" aria-hidden="true" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="none">
-<defs><linearGradient id="lp-fx" gradientUnits="userSpaceOnUse" x1="${f.x0}" y1="0" x2="${f.x1}" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#FFF"/></linearGradient>
-<linearGradient id="lp-fy" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${f.y1}"><stop offset="0" stop-color="#000" stop-opacity="${f.top}"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
-<mask id="lp-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#lp-fx)"/><rect width="${W}" height="${H}" fill="url(#lp-fy)"/></mask></defs>
-<g mask="url(#lp-fade)"><g transform="translate(${c.cx} ${c.cy}) rotate(${ORBIT.tilt}) scale(1 ${ORBIT.squash})">${rings}</g></g></svg>`;
-  orbitCache = { key, svg };
-  return svg;
-}
+export const orbit = new OrbitView();
+
+// What is still arriving. The Launchpad is drawn again whenever something on it changes (an
+// agent is found, a project opens elsewhere), so each thing remembers when it came and a later
+// drawing carries on from there instead of starting it over or cutting it short.
+let cameAt = 0;
+const came = new Map();   // agent id -> when its pill came
+let going = 0;
+const pointer = { x: -1, y: -1 };
+const ARRIVE_MS = 700, POP_MS = 600, LEAVE_MS = 200;
 
 export function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -93,9 +46,21 @@ export function ago(ms) {
 
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
+/// The Launchpad goes. What takes its place is already there and already takes the keys and the
+/// pointer: the Launchpad only fades above it, with the orbit opening out, and is then removed.
 export function stopLaunchpad(area) {
-  const lp = area.querySelector('.launchpad');
-  if (lp) lp.remove();
+  cameAt = 0;
+  const lp = area.querySelector('.launchpad:not(.leaving)');
+  if (!lp) return;
+  // Asked of the page as it is now, not of the orbit: a narrow window has no orbit to ask.
+  if (still()) { orbit.rest(); lp.remove(); return; }
+  lp.classList.remove('arriving');
+  lp.classList.add('leaving');
+  lp.inert = true;
+  lp.setAttribute('aria-hidden', 'true');
+  orbit.leave();
+  clearTimeout(going);
+  going = setTimeout(() => { orbit.rest(); lp.remove(); }, LEAVE_MS);
 }
 
 export function renderLaunchpad(area, bar) {
@@ -111,25 +76,54 @@ export function renderLaunchpad(area, bar) {
   const set = h('button.ibtn', { 'aria-label': 'Settings', title: 'Settings', onclick: () => command('settings') }, frag(ico('sliders')));
   bar.append(h('div.grow'), h('div.right', {}, pal, set));
 
-  let lp = area.querySelector('.launchpad');
-  if (lp) lp.remove();
-  lp = h(`div.launchpad${short ? '.short' : ''}`, { role: 'main', 'aria-label': 'Launchpad' });
+  clearTimeout(going);
+  area.querySelectorAll('.launchpad').forEach((e) => e.remove());
+  // It moves only while this window is in front, and not at all under reduced motion.
+  const moving = S.active && !reducedMotion();
+  const now = performance.now();
+  const fresh = !cameAt;
+  if (fresh) { cameAt = now; came.clear(); }
+  const arriving = moving && now - cameAt < ARRIVE_MS;
+  const lp = h(`div.launchpad${short ? '.short' : ''}${arriving ? '.arriving' : ''}`, { role: 'main', 'aria-label': 'Launchpad' });
+  if (arriving) lp.style.setProperty('--since', `${Math.round(cameAt - now)}ms`);
   area.append(lp);
 
   // The orbit, with one pill per detected agent.
   const c = { cx: Math.round(W - 388), cy: Math.round(H * 452 / 900) };
-  if (wide) lp.append(frag(orbitSVG(t, c, W, H)));
+  if (wide) {
+    lp.append(orbit.canvas);
+    // In Low Power Mode it keeps turning at its calm pace and answers nothing.
+    const answering = moving && !S.a11y.lowPower;
+    orbit.show({ palette: t.orbit, name: t.name, W, H, c, moving, arrive: fresh, answering });
+    if (answering) {
+      lp.addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; orbit.pointer(e.clientX, e.clientY); }, { passive: true });
+      lp.addEventListener('pointerleave', () => { pointer.x = pointer.y = -1; orbit.pointerOut(); });
+    }
+  } else orbit.rest();
   const agents = S.agents;
   const sats = [];
   let spare = 0;
   for (const a of agents) {
     const [rad, deg] = SEATS[a.id] || SPARE[spare++ % SPARE.length];
-    const pill = h('button.sat', { 'aria-label': `Start ${a.name}`, 'aria-haspopup': 'menu', onclick: (e) => agentMenu(e.currentTarget, a) },
+    const pill = h('button.sat', { 'aria-label': `Start ${a.name}`, 'aria-haspopup': 'menu', onclick: (e) => { pick(e.currentTarget); agentMenu(e.currentTarget, a); } },
       frag(presence('done', { color: 'var(--signal)' })), h('span', {}, a.name));
     if (wide) {
       const [x, y] = orbitPoint(c, rad, deg);
       pill.style.left = Math.round(x - 19) + 'px';
       pill.style.top = Math.round(y - 18) + 'px';
+      // The dashes gather at the agent under the pointer, or the one the keyboard is on.
+      pill.addEventListener('pointerenter', () => hold(pill));
+      pill.addEventListener('pointerleave', () => { if (!pill.matches(':focus-visible')) orbit.well(null); });
+      pill.addEventListener('focus', () => { if (pill.matches(':focus-visible')) hold(pill); });
+      pill.addEventListener('blur', () => { if (!pill.matches(':hover')) orbit.well(null); });
+    }
+    if (moving) {
+      if (!came.has(a.id)) came.set(a.id, now);
+      if (now - came.get(a.id) < POP_MS) {
+        pill.classList.add('pop');
+        pill.style.setProperty('--i', String(sats.length));
+        pill.style.setProperty('--since', `${Math.round(came.get(a.id) - now)}ms`);
+      }
     }
     sats.push(pill);
   }
@@ -195,8 +189,18 @@ export function renderLaunchpad(area, bar) {
   const colH = colEl.offsetHeight;
   colEl.style.top = Math.max(76, Math.min(116, Math.round((H - colH) / 2 - 24))) + 'px';
   lp.style.overflowY = colH + 96 > H ? 'auto' : 'hidden';
+  if (arriving) [...colEl.children].forEach((el, i) => el.style.setProperty('--i', String(i)));
+  // The pills were made anew: the dashes hold on to the one the pointer is still on, if any.
+  const under = wide && moving && pointer.x >= 0 ? document.elementFromPoint(pointer.x, pointer.y) : null;
+  const pill = under && under.closest ? under.closest('.launchpad:not(.leaving) .sat') : null;
+  if (pill) hold(pill); else orbit.well(null);
   sendBarRegions();
 }
+
+const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+function hold(pill) { orbit.well(...middle(pill)); }
+/// An agent was picked: a ripple leaves its pill across the orbit.
+function pick(pill) { if (pill.style.left) orbit.ripple(...middle(pill)); }
 
 function agentMenu(el, agent) {
   const items = [{ head: `Start ${agent.name} in` }];
@@ -204,7 +208,9 @@ function agentMenu(el, agent) {
   if (S.recents.length) items.push({ sep: true });
   items.push(
     { label: 'Choose a folder', lead: ico('folder'), run: () => native('project.choose').then((r) => { if (r && r.path) command('agent.start', { agent: agent.id, path: r.path }); }) },
-    { label: 'Home folder', detail: '~', lead: ico('folder'), run: () => openWorkspace(S.home, { agent: agent.id, project: false }) });
+    { label: 'Home folder', detail: '~', lead: ico('folder'), run: () => openWorkspace(S.home, { agent: agent.id, project: false }) },
+    { sep: true },
+    { label: 'Choose mode and model', lead: ico('swap'), keys: kbd(capKeys(keyFor('switch.open'))), run: () => command('switch.open', { prefer: agent.id }) });
   const r = el.getBoundingClientRect();
   overlays.show('menu', (close) => menu(items, close), { at: { x: r.left, y: r.bottom + 6, above: r.top }, menu: true });
 }

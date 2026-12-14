@@ -14,7 +14,8 @@ for a in "$@"; do
   esac
 done
 
-[[ -d node_modules/@xterm/xterm ]] || npm install --no-audit --no-fund
+# Exactly the versions in package-lock.json.
+[[ -d node_modules/@xterm/xterm ]] || npm ci --no-audit --no-fund
 swift build -c $CONF
 
 NAME=$(python3 -c 'import json;print(json.load(open("config/branding.json"))["appName"])')
@@ -48,13 +49,6 @@ cp $X/xterm/LICENSE "$WEB/vendor/xterm-LICENSE.txt" 2>/dev/null || true
 # The icon, from the brand package.
 cp ../design/brand/Okkutsu-Final/macOS/Okkutsu.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# A six-second synthetic clip for the self-test, so media checks do not depend on any website.
-# It is not part of the app.
-if [[ ! -f build/test.mp4 ]] && command -v ffmpeg >/dev/null; then
-  ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440 -t 6 \
-    -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -y build/test.mp4
-fi
-
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,7 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>${VERSION%%-*}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
