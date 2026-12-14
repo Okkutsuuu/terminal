@@ -49,6 +49,32 @@ public enum Platforms {
 
     /// A page's words as one line of text: nothing that breaks the line, nothing that is read
     /// but not seen or turns the text around, and no longer than a title.
+    /// Why an address the person asked for did not load, in Okkutsu's own words: the site by its
+    /// address, as everywhere else, and nothing of the system's or a page's wording. Nil when
+    /// the load was only replaced by another.
+    public static func failure(domain: String, code: Int, asked: URL?) -> String? {
+        let site = host(of: asked)
+        let name = site.isEmpty ? "That address" : site
+        guard domain == NSURLErrorDomain else { return "\(name) did not load." }
+        switch code {
+        case NSURLErrorCancelled:
+            return nil
+        case NSURLErrorAppTransportSecurityRequiresSecureConnection:
+            return "\(name) did not load: the Stage opens secure pages only, those whose address begins with https."
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+            return "\(name) was not found. Check the address."
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
+            return "\(name) did not load: this Mac is not connected to the internet."
+        case NSURLErrorTimedOut, NSURLErrorCannotConnectToHost:
+            return "\(name) did not answer."
+        case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
+             NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid:
+            return "\(name) did not load: its secure connection could not be trusted."
+        default:
+            return "\(name) did not load."
+        }
+    }
+
     public static func line(_ text: String) -> String {
         let kept = text.unicodeScalars.prefix(1200).filter { !Pictures.control($0.value) && !Pictures.unseen($0.value) }
         return String(String(String.UnicodeScalarView(kept)).prefix(300))

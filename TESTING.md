@@ -11,8 +11,8 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built so far, commit `198a1b5`, with a stand-in agent: A-2 (208 of 208), the crash run (17 of 17), A-3 (195 Swift, 67 interface) | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 178 of 178 with v0.2) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface) | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 ## The v0.1 app
@@ -52,9 +52,11 @@ only into shells it opened and never runs an agent. Optional: `--test-sites` loa
 muted, and records pause, mute and suspension (needs a normal network); since v0.2 it then does
 the same for YouTube Shorts and for TikTok's and Twitch's own pages, and for each records first
 whether a video was there at all without signing in. It never signs in and never clicks on a
-page. Its records are what a platform's "tested" flags are set from, by hand (D-041). Last it
-asks for one page that is not https (`http://example.com/`) and records whether it loaded and
-how the Stage named it (`sites.more.plain_http`): a fact for SECURITY.md, not a check.
+page. Its records are what a platform's "tested" flags are set from, by hand (D-041). Each record
+has WebKit's own word for the playback state and, beside it, whether Okkutsu itself shows the
+page as playing (`shown_as_playing`): the two can differ, and only the second is what the
+person sees. Last it asks for one page that is not https (`http://example.com/`) and records
+whether it loaded, how the Stage named it and what the Stage said (`sites.more.plain_http`).
 `--test-agents` starts the detected agents and records their status reports.
 
 Since v0.2 the run also goes through the Stage's profiles (D-042) with a plain local page: a
@@ -143,7 +145,12 @@ covers: agent checks and the Switch, a Unified conversation, project
 context and a handoff, pictures, and the Stage's profiles (two profiles with storage of their
 own, a removed profile's store gone from WebKit's list while the app runs, a page's own window
 refused and said, Main untouched). Commit `15dc95f` added four checks of a conversation whose
-agent needs a sign-in: 212 of 212, crash run 17 of 17, 195 Swift tests.
+agent needs a sign-in: 212 of 212, crash run 17 of 17, 195 Swift tests. Commit `928aaa3`
+(the repairs after the Stage's security review, D-045) added nine: 221 of 221, crash run 17 of
+17, 202 Swift tests. Among the nine: a load that has not arrived does not rename the Stage,
+signing out gives the Stage another web view on the site's front page with no storage left,
+and the refused window and the page in the browser are said whether the Stage is docked or
+floating.
 
 **Results, v0.2, development Mac (M5 Max, macOS 27.2), 14 Dec 2026, commit `b1e3fd5`.** The
 first run of v0.2 on a real Mac. Build: pass. Interface tests 67 of 67. Self-test 208 of 208
@@ -174,6 +181,33 @@ window was covered during this run (above), so it is a first look and no more.
 
 Nothing here earns a "tested" mark beyond YouTube's watch page, and none was set.
 
+**Second round, development Mac, 14 Dec 2026, commit `928aaa3`.** Build: pass, no compiler
+warnings. Interface tests 67 of 67. Swift tests 202 of 202. Self-test 221 of 221 with every
+snapshot of a visible window, crash run 17 of 17, and 221 of 221 again with `--test-sites`;
+no interface errors, no rejected messages. Keystroke echo median 1 ms, p95 1 to 2 ms;
+throughput 18.7 and 19.8 MB/s; interface boot 207 to 301 ms; Control-C to prompt after the
+flood 0.13 s. The Stage was docked and floating in turn during the profile checks, and both
+ways of saying a refused window and a page in the browser passed. A page in the Stage has no
+`navigator.mediaDevices` at all, so it is offered neither the microphone nor screen sharing.
+
+**Sites, second round (`--test-sites`, signed out, muted, no clicks, window in sight).**
+
+| Site | A video without signing in | Pause | WebKit's state | Mute | Suspend and release |
+|---|---|---|---|---|---|
+| YouTube, watch page | yes | holds | follows | holds | work |
+| YouTube Shorts | yes | holds | follows | holds | work |
+| TikTok (`/explore`; the page's title is "Log in") | yes | holds | follows | holds | work |
+| Twitch (front page, a live channel) | yes | holds (the stream's clock goes back to 0) | does not follow: "paused" twice while the video was playing | holds | work |
+| A page that is not https | not loaded; the Stage stayed on the page before | | | | |
+
+One clean run after a first look that was not clean is not enough for a "tested" mark, so
+none was set. WebKit's state being wrong for Twitch is why each record now also says what
+Okkutsu itself shows (`shown_as_playing`).
+
+**The acceptance run (A-7), first try in that round: not finished.** RELEASE-READINESS.md
+says what it did and why it stopped: the Mac was in use during the run, and Claude Code
+2.1.346 asks its trust question without numbered answers.
+
 **Agents, development Mac, 14 Dec 2026 (`--test-agents`).** All three report their state to
 the tab: Claude Code 2.1.346 ("needs you: asks to trust this folder"), Codex 0.177.1 ("needs
 you: has a question"), Grok Build 2.0.21 (idle; it names its program as its host binary,
@@ -196,7 +230,7 @@ recents and resumable sessions, the replay buffer and mode tracker, and real PTY
 output before an exit, flow control under `yes`, replay after a flood, a shell that ignores
 hang-up, and 40 sessions leaving no descriptor behind).
 
-v0.2 brings them to 67 Node tests and 195 XCTest cases. Added on the interface side: what the
+v0.2 brings them to 71 Node tests and 202 XCTest cases. Added on the interface side: what the
 Switch offers for a given agent, the conversation view's Markdown (nothing an agent writes
 becomes markup), the project-context model, picture previews. Added on the host side:
 
@@ -232,7 +266,7 @@ cd app && npm install --no-save playwright && npx playwright install chromium &&
 it in Chromium: the orbit is on a canvas, moves, and stops when the window is inactive or motion
 is reduced; output is drawn and acknowledged in bytes; a paste cannot end itself; VoiceOver turns
 screen-reader mode on; and after a reload with live sessions the interface adopts them without
-starting anything. 28 checks in v0.1.1; 178 with v0.2, which adds the Switch for each kind of
+starting anything. 28 checks in v0.1.1; 193 with v0.2, which adds the Switch for each kind of
 agent, a Unified conversation from first message to a refused permission, the handoff sheet and
 what it sends, pictures by paste, drop and file panel (with the picture helper's own function
 run on real pictures), and the Stage's platforms, notes and profiles. It runs in CI on Linux.
@@ -270,6 +304,10 @@ project, and then drives the real app as a person would (D-044 says exactly what
    level). The handoff sheet must show the repository as git has it and what Grok Build was
    asked; it is approved; Claude Code is started with it as its first message and continues
    the task in its own interface. Both agents' work must be in the files and the tests pass.
+   At Claude Code's own questions (trusting the folder, editing the two files) the run reads
+   the answers off the screen, moves the agent's pointer to the plain "yes" with the arrow
+   keys, and presses Return only once the pointer is seen there
+   (`app/web/js/selftest-answers.js`, with tests of its own).
 6. The Grok Build conversation is closed and returned to from the project's record: it must
    load from Grok Build's own record and remember what it did.
 7. Failures on purpose: the agent's process is ended as it starts ("Start again" must work),
@@ -279,6 +317,9 @@ project, and then drives the real app as a person would (D-044 says exactly what
 
 It takes five to fifteen minutes and uses a little of both plans. Results:
 `app/results/accept/results.json`, with pictures. Not run in CI: there are no agents there.
+Leave the Mac alone while it runs: a key that reaches the app is a key in the run (Escape
+stops an agent's turn), and quitting the app ends it. A run that is quit still writes what
+it had found, marked "interrupted", and counts as failed.
 
 ### A-4 By hand, still to do
 

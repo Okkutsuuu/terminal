@@ -139,6 +139,12 @@ Environment variables are looked at by name only.
 - **Sessions** `--session-id <uuid>`, `-r/--resume <id>`, `-c/--continue`, `--fork-session`
   [ran] [mac]. Okkutsu gives each new Claude Code session an id of its own, so that exact session
   can be returned to. A first message is the last argument.
+- **Its question about trusting a folder** comes first in a folder it has not seen, before any
+  first message is read. In 2.1.346 its two answers have no numbers and its pointer starts on
+  "No, exit" [mac, 14 Dec 2026]; earlier versions numbered them with "Yes" first. Okkutsu
+  never answers it (the tab says "needs you: asks to trust this folder"). Only the acceptance
+  run does, in its own throwaway folder, and it reads the layout instead of assuming one
+  (D-044).
 - **Images, Native Mode** three documented ways [doc: Claude Code documentation, "Work with
   images", read 14 Dec 2026, and https://code.claude.com/docs/en/interactive-mode]: "Drag and
   drop an image into the Claude Code window", "Copy an image and paste it into the CLI with

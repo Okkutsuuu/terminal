@@ -438,7 +438,7 @@ final class SelfTest {
             page = (await Self.within(4) { await s.isolated("return location.href") } as? String) ?? ""
             if page.contains("example.com") { break }
         }
-        return ["asked": "http://example.com/", "page": page, "loaded_as_http": page.hasPrefix("http://example.com"), "named": s.place]
+        return ["asked": "http://example.com/", "page": page, "loaded_as_http": page.hasPrefix("http://example.com"), "named": s.place, "said": s.failedLoad ?? ""]
     }
 
     /// A port on this Mac, reachable from this Mac only, that takes a connection and never
@@ -513,24 +513,24 @@ final class SelfTest {
         _ = await limit { await s.play(); return true }; await wait(4)
         r["title"] = s.state["title"] ?? ""
         r["shape"] = s.state["shape"] ?? ""
-        r["after_load"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        r["after_load"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "video": await limit { await s.isolated(probe) }]
         // Mute: the element's own muted flag, set from Okkutsu's isolated world, holds while playing.
         _ = await limit { await s.mute(true); return true }; await wait(2)
-        r["mute_holds_while_playing"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        r["mute_holds_while_playing"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "video": await limit { await s.isolated(probe) }]
         _ = await limit { await s.pause(); return true }; await wait(1)
         let p1 = await limit { await s.isolated(probe) }; await wait(3); let p2 = await limit { await s.isolated(probe) }
-        r["after_pause"] = ["state": await limit { await s.playbackState() }, "t0": p1, "t3s": p2]
+        r["after_pause"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "t0": p1, "t3s": p2]
         _ = await limit { await s.play(); return true }; await wait(2)
-        r["after_play"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        r["after_play"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "video": await limit { await s.isolated(probe) }]
         _ = await limit { await s.suspend(true); return true }; await wait(1)
         let q1 = await limit { await s.isolated(probe) }; await wait(1.5); let q2 = await limit { await s.isolated(probe) }
-        r["while_suspended"] = ["state": await limit { await s.playbackState() }, "t0": q1, "t1_5s": q2]
+        r["while_suspended"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "t0": q1, "t1_5s": q2]
         _ = await limit { await s.suspend(false); return true }; await wait(2)
-        r["after_release"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        r["after_release"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "video": await limit { await s.isolated(probe) }]
         _ = await limit { await self.snapshot("site-\(id)") }
         _ = await limit { await s.pause(); return true }; await wait(0.5)
         _ = await limit { await s.mute(false); return true }; await wait(0.5)
-        r["unmute_while_paused"] = ["state": await limit { await s.playbackState() }, "video": await limit { await s.isolated(probe) }]
+        r["unmute_while_paused"] = ["state": await limit { await s.playbackState() }, "shown_as_playing": s.isPlaying, "video": await limit { await s.isolated(probe) }]
         _ = await limit { await s.mute(true); return true }
         return r
     }
@@ -561,6 +561,20 @@ final class SelfTest {
             try? data.write(to: dir.appendingPathComponent("results.json"))
         }
         NSApp.terminate(nil)
+    }
+
+    /// The app is quitting before the run ended: someone quit it or closed its window. What the
+    /// run had found until then is written, with a line that says so, instead of being lost.
+    func quitting() {
+        guard !finished else { return }
+        finished = true
+        results["interrupted"] = "The app was quit before the run ended."
+        results["interface_errors"] = errors
+        results["rejected_messages"] = app.rejectedMessages
+        results["finished"] = ISO8601DateFormatter().string(from: Date())
+        if let data = try? JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("results.json"))
+        }
     }
 
     static func openDescriptors() -> Int {

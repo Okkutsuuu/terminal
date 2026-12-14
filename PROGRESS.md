@@ -25,11 +25,12 @@ development Mac and on macOS 26 in CI ([RELEASE-READINESS.md](RELEASE-READINESS.
 
 ## Next
 
-1. v0.2 Unification, what is left: the Stage repairs (D-045) through CI, then the second
-   round on the development Mac: build, tests, self-test, and the acceptance run with Grok
-   Build and Claude Code (`scripts/acceptance.sh`). The version number moves to 0.2.0 only
-   after that run. Signed-in checks of the Stage's sites need the owner's accounts and are
-   kept for the end (TESTING.md P-4).
+1. v0.2 Unification, what is left: the acceptance run with Grok Build and Claude Code
+   (`scripts/acceptance.sh`) on the development Mac, left alone for fifteen minutes. The
+   second Mac round passed everything else (TESTING.md); the first try of the acceptance run
+   was cut short and what it showed is fixed (RELEASE-READINESS.md). The version number moves
+   to 0.2.0 only after that run. Signed-in checks of the Stage's sites need the owner's
+   accounts and are kept for the end (TESTING.md P-4).
 2. Then v0.2.1 Orbital Motion and v0.3 Orchestration.
 3. Owner, whenever convenient: the list in RELEASE-READINESS.md, "Needs the owner".
 

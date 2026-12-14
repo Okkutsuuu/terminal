@@ -3,6 +3,8 @@
 // into the shells it opened itself. It answers the questions of the tests' own stand-in agent
 // and never a real agent's. The one exception is the acceptance run (`acceptance` below),
 // which says what it answers and why.
+import { choicesOn, towardsYes } from './selftest-answers.js';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run(ctx) {
@@ -159,6 +161,20 @@ export async function run(ctx) {
     const agent = (id) => (S.agentsAll || []).find((a) => a.id === id);
     const option = (u, cat) => ((u.view.state || {}).options || []).find((o) => o.category === cat) || {};
     const rows = (s) => tail(s, s.view.term.rows);
+    /// Chooses the plain "yes, this once" of the question on `s`'s screen, as a person would:
+    /// arrow keys until the agent's own pointer is seen on that line, and only then Return
+    /// (selftest-answers.js). Returns the line chosen, or null when it could not be reached, in
+    /// which case nothing was confirmed.
+    const chooseYes = async (s) => {
+      for (let moves = 0; moves < 6; moves++) {
+        const step = towardsYes(choicesOn(tidy(rows(s))));
+        if (!step.press) return null;
+        if (step.press === 'return') { type(s, '\r'); return step.text; }
+        type(s, (s.view.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + (step.press === 'down' ? 'B' : 'A'));
+        await sleep(400);
+      }
+      return null;
+    };
     const closeSession = async (s) => {
       if (!s || !sessions.has(s.id)) return;
       command('session.focus', { id: s.id }); await sleep(120);
@@ -384,9 +400,9 @@ export async function run(ctx) {
     });
     if (!C) { did('Stopped: Claude Code was not started.'); await native('test.done'); return; }
 
-    // 9, 13: Claude Code works in its own interface. Its questions are its own: the run presses
-    // Return, as the person would, at the one about trusting the throwaway folder and at
-    // those about editing the two files, and at nothing else.
+    // 9, 13: Claude Code works in its own interface. Its questions are its own: the run chooses
+    // "yes" for this once, as the person would, at the one about trusting the throwaway folder
+    // and at those about editing the two files, and answers nothing else.
     await part('claude_task', async () => {
       command('session.focus', { id: A.id });
       const seen = new Set();
@@ -400,19 +416,23 @@ export async function run(ctx) {
           out.accept_claude_notice = { presence: { ...C.presence }, live: document.getElementById('live').textContent, quiet: S.stage.state.quiet || '' };
           await snap('accept-claude-needs-you');
         }
-        if (!trusted && /trust/i.test(text) && /1\.\s*Yes/.test(text)) {
-          trusted = true;
-          did(`Pressed Return at Claude Code's question about trusting the throwaway folder: ${text.slice(0, 160)}`);
-          type(C, '\r');
-          await sleep(2500);
-          continue;
+        if (!trusted && /trust/i.test(text) && choicesOn(tidy(rows(C))).length) {
+          const said = await chooseYes(C);
+          if (said) {
+            trusted = true;
+            did(`Chose "${said}" at Claude Code's question about trusting the throwaway folder: ${text.slice(0, 160)}`);
+            await sleep(2500);
+            continue;
+          }
         }
-        if (edits < 8 && /Do you want to (make this edit|create|overwrite|write)/i.test(text) && /1\.\s*Yes/.test(text) && /calc\.js|test\.js/.test(text)) {
-          edits += 1;
-          did(`Pressed Return at Claude Code's question: ${(/Do you want to[^?]*\?/.exec(text) || [''])[0].slice(0, 120)}`);
-          type(C, '\r');
-          await sleep(2500);
-          continue;
+        if (edits < 8 && /Do you want to (make this edit|create|overwrite|write)/i.test(text) && /calc\.js|test\.js/.test(text) && choicesOn(tidy(rows(C))).length) {
+          const said = await chooseYes(C);
+          if (said) {
+            edits += 1;
+            did(`Chose "${said}" at Claude Code's question: ${(/Do you want to[^?]*\?/.exec(text) || [''])[0].slice(0, 120)}`);
+            await sleep(2500);
+            continue;
+          }
         }
         if (performance.now() - lastCheck > 6000) {
           lastCheck = performance.now();
@@ -1325,6 +1345,18 @@ export async function run(ctx) {
     }
     await native('stage.cmd', { cmd: 'dismiss' });
     check('stage_notes_can_be_closed', await until(() => !S.stage.state.outside && !S.stage.state.windowRefused, 3000), S.stage.state);
+
+    // An address that is not https: it does not load, the page that was showing stays, and the
+    // Stage says why in its own words. macOS refuses it before anything is sent.
+    const kept = S.stage.state.url;
+    await native('stage.load', { url: 'http://neutral.okkutsu.invalid/plain' });
+    const why = await until(() => S.stage.state.failed, 8000);
+    await until(() => S.stage.state.url === kept, 3000);
+    check('plain_http_is_not_loaded_and_the_stage_says_why',
+      !!why && /https/.test(S.stage.state.failed) && S.stage.state.failed.startsWith('http://neutral.okkutsu.invalid ') && S.stage.state.url === kept,
+      { said: S.stage.state.failed, url: S.stage.state.url, kept });
+    await native('stage.cmd', { cmd: 'dismiss' });
+    check('a_note_that_a_page_did_not_load_can_be_closed', await until(() => !S.stage.state.failed, 3000), S.stage.state.failed);
 
     // Signing the profile in use out: its storage is gone, the Stage has another web view,
     // and that one shows the site's front page and never the address that was open.

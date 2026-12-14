@@ -1032,6 +1032,8 @@ function floatingNote(before, st) {
   const app = S.branding.appName || 'Okkutsu';
   if (st.signinBlocked && !before.signinBlocked) {
     notice(`${st.place || 'This site'} does not allow signing in inside the Stage. Google refuses sign-in inside apps like this one, and ${app} does not work around it. Dock the Stage to keep watching signed out, or to open the site in your browser.`);
+  } else if (st.failed && st.failed !== before.failed) {
+    notice(st.failed);
   } else if (st.windowRefused && !before.windowRefused) {
     notice('The page in the Stage asked for a window of its own. The Stage opens none. To sign in, use the site\'s email or phone form in the Stage, or choose "Open the Stage page in your browser" in the Stage menu.');
   } else if (st.outside && !before.outside) {

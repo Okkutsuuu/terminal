@@ -49,7 +49,7 @@ export function renderStage(area, mode, dock) {
   const m = { ...dock.media };
   const media = h('div.media', { style: { width: m.w + 'px', height: m.h + 'px' } });
   col.append(media);
-  const tell = st.url && !st.signinBlocked ? note(st) : null;
+  const tell = (st.url || st.failed) && !st.signinBlocked ? note(st) : null;
   if (tell) {
     col.append(tell);
     m.h = Math.max(120, m.h - tell.offsetHeight - L.STACK.gap);
@@ -122,6 +122,7 @@ function controls(st) {
 /// the page asked for and did not get, or that the page is also open in their own browser.
 function note(st) {
   const shut = h('button.ibtn', { 'aria-label': 'Close this note', onclick: () => native('stage.cmd', { cmd: 'dismiss' }) }, frag(ico('close', 14)));
+  if (st.failed) return h('div.tell', { role: 'status' }, h('span', {}, st.failed), shut);
   if (st.windowRefused) {
     return h('div.tell', { role: 'status' },
       h('span', {}, `This page asked for a window of its own. The Stage opens none. To sign in, use the site's email or phone form here${st.canOpenOutside ? ', or open the page in your browser' : ''}.`),

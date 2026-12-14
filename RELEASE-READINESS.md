@@ -12,14 +12,14 @@ self-test on the development Mac. Not yet run there with real agents, so it is n
 
 ### Verified
 
-| Check | CI Mac (macOS 26, virtual, no GPU), commit `15dc95f` | Development Mac (M5 Max, macOS 27.2), commit `b1e3fd5` |
+| Check | CI Mac (macOS 26, virtual, no GPU), commit `928aaa3` | Development Mac (M5 Max, macOS 27.2), commit `928aaa3` |
 |---|---|---|
-| Build, app | Pass | Pass (4.5 MB app, one compiler warning, since removed) |
-| Swift tests | 195 of 195 | 192 of 195. The three that failed are one test, and the fault was the test's: its stand-in "codex" loses to a real Codex on a login shell's PATH. The test now uses a name no real program has |
+| Build, app | Pass | Pass (4.7 MB app, no compiler warnings) |
+| Swift tests | 202 of 202 | 192 of 195. The three that failed are one test, and the fault was the test's: its stand-in "codex" loses to a real Codex on a login shell's PATH. The test now uses a name no real program has |
 | Interface unit tests | 67 of 67 | 67 of 67 |
-| Self-test (TESTING.md A-2), with the stand-in agent | 212 of 212 | 208 of 208, four runs (the four checks added since were not in that commit) |
+| Self-test (TESTING.md A-2), with the stand-in agent | 221 of 221 | 208 of 208, four runs (the thirteen checks added since were not in that commit) |
 | Interface process ended on purpose | 17 of 17 | 17 of 17 |
-| Interface in Chromium with a stand-in host (A-5) | 178 of 178 (Linux; not macOS verification) | — |
+| Interface in Chromium with a stand-in host (A-5) | 191 of 191 (Linux; not macOS verification) | — |
 
 On three of the Mac's runs the summary still ended as failed, for one reason: another app on
 that Mac came to the front two seconds after Okkutsu and stayed there, so the run's pictures
@@ -31,8 +31,15 @@ median 1 ms and p95 2 to 4 ms; terminal throughput 16.7 to 21.3 MB/s; interface 
 309 ms; Control-C during a flood back at the prompt in 0.13 s. These are in line with v0.1.1
 (below): v0.2 did not make the terminal slower.
 
-The repairs after the Stage's security review (below) came after both columns. Their CI
-result, and the next Mac round, are recorded here when they are in.
+Both columns are the commit with the repairs after the Stage's security review (below). The
+Mac's column is its second round, with the window in sight throughout: every snapshot was of
+a visible window. Its first round, on commit `b1e3fd5`, is in TESTING.md.
+
+The sites run of that round (`--test-sites`, signed out, muted, no clicks) is in TESTING.md
+("Sites"). It also settled two open points: a page in the Stage is offered no screen sharing
+(`navigator.mediaDevices` does not exist there), and a page that is not https does not load in
+the Stage at all. Since then the Stage says so in its own words when an address the person
+asked for does not load.
 
 What the stand-in agent proves and what it does not: `app/Tests/fixtures/fake-acp-agent.mjs`
 speaks the Agent Client Protocol as published, so the connection, the Switch, a Unified
@@ -44,8 +51,8 @@ Security reviews of their own, each by a reviewer who had not written the code: 
 profiles and windows. The Stage's review found no way from a page to the terminal side and no
 mixing of profiles. It found that a page could make the Stage show another site's name, that
 a page could outlive a change of profile with nothing refusing its loads, that signing out
-left the open page open, and smaller things; all are repaired (D-045, SECURITY.md) and wait
-for their first run in CI and on the Mac.
+left the open page open, and smaller things; all are repaired (D-045, SECURITY.md), and the
+repairs pass in CI and on the development Mac (the table above).
 
 ### Not verified yet (all of it needs the development Mac)
 
@@ -57,13 +64,12 @@ for their first run in CI and on the Mac.
 - A real handoff between Grok Build and Claude Code, and returning to the first session.
 - How the real agents read `@path` in a first message, and a pasted picture's path.
 - A real screenshot by `⌘V`, a drag from Finder, "Copy Image" from a browser.
-- The Stage's sites other than YouTube. A first signed-out look on the Mac (TESTING.md A-2,
-  "Sites") found nothing that earns a "tested" mark: YouTube's watch page behaves as recorded;
-  on YouTube Shorts the video pauses but WebKit's own state does not follow; TikTok and Twitch
-  showed no video that Okkutsu could hold. Signing in anywhere, Spotify playing, and two
-  accounts in two profiles need the owner's own accounts (TESTING.md P-4).
-- Whether a page in the Stage is offered screen sharing at all (SECURITY.md; the self-test
-  now records it).
+- The Stage's sites other than YouTube's watch page. Two signed-out looks on the Mac
+  (TESTING.md A-2, "Sites"): in the second, with the window in sight, YouTube Shorts and
+  TikTok's and Twitch's own pages each played a video that paused, muted, was held and was
+  released as asked. The first look had not shown that, so no further "tested" mark is set on
+  one clean run; a third run decides. Signing in anywhere, Spotify playing, and two accounts
+  in two profiles need the owner's own accounts (TESTING.md P-4).
 - Every measurement. CI's numbers (keystroke echo p95 5 ms, interface boot 3.8 s on a virtual
   Mac without a GPU) show only that nothing broke; they are not the app's speed.
 
@@ -75,6 +81,22 @@ switch agents with an approved handoff, continue the task, return to the first a
 paste a screenshot, play something in the Stage, get Smart Focus notices, and then break things
 on purpose: an agent that fails to start, a sign-in that has expired. Modified files and the
 workspace must survive all of it. Results will be recorded here.
+
+**First try, development Mac, 14 Dec 2026, commit `928aaa3`: not finished, so not counted.**
+What it did before it was cut short, read from its pictures, Grok Build's own log and the
+repository: both agents were found signed in on plans; Grok Build 2.0.21 started in Unified
+Mode with its default model and a reasoning level; it read both files, asked before each edit
+(the tab said "needs you", Smart Focus paused the Stage), added `multiply` and its test, and
+the tests passed; the pasted picture was taken ("Grok Build received the image."); the
+handoff to Claude Code was approved and Claude Code 2.1.346 started in Native Mode with the
+model chosen in the Switch. Two things then stopped it. The Mac was in use: a key press
+reached the app and stopped Grok Build's turn about the picture, and later the app was quit
+from its menu, so no results file was written. And Claude Code's question about trusting a
+folder no longer has numbered answers and starts on "No, exit"; the run looked for
+"1. Yes", found none and rightly pressed nothing, so Claude Code was never given the task
+(none of that plan was used). Since then: the run reads an agent's question whatever its
+layout and moves to the plain "yes" before confirming (D-044, amended), and a run that is
+quit writes what it had found. It needs the Mac left alone for about fifteen minutes.
 
 ### Known limits
 

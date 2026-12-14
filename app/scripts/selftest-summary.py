@@ -31,6 +31,8 @@ def main(path):
                     failures.append(f"{name}{detail}")
     if r.get("fatal"):
         failures.append(f"fatal: {r['fatal']}")
+    if r.get("interrupted"):
+        failures.append(f"interrupted: {r['interrupted']} The checks above are those it had made until then.")
     if "interface" not in r:
         failures.append("the interface reported nothing")
     for e in r.get("interface_errors") or []:

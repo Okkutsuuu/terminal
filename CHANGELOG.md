@@ -54,6 +54,9 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
   before the title.
 - Signing a profile out closes the page that was open and brings up the site's front page,
   signed out, instead of loading the same page again.
+- When an address you asked the Stage to open does not load, the Stage says so and why:
+  not found, no answer, no internet, a connection that could not be trusted, or an address
+  that is not https (the Stage opens secure pages only). Before, nothing happened.
 - A floating Stage now says in the main window what the docked one says beside the page: that
   a page asked for a window and got none, that a sign-in was refused, that the page is also
   open in your browser.
@@ -75,7 +78,7 @@ screenshots or real sites on a Mac; RELEASE-READINESS.md says exactly what was c
 
 **For developers**
 
-- 195 Swift tests, 67 interface tests and 178 browser checks, all in CI on every push. A
+- 202 Swift tests, 71 interface tests and 193 browser checks, all in CI on every push. A
   stand-in agent (`app/Tests/fixtures/fake-acp-agent.mjs`) speaks the agent protocol in tests.
 - Continuity, Vision and the Stage each had an independent security review; what they found
   is repaired and recorded in DECISIONS.md and SECURITY.md.

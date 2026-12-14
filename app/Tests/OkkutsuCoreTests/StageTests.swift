@@ -81,6 +81,24 @@ final class StagePlatformTests: XCTestCase {
         XCTAssertNil(id(list, "https://www.youtube.com@evil.example/watch"))
     }
 
+    func testAnAddressThatDidNotLoadIsSaidInOkkutsusOwnWords() {
+        let said = { (code: Int, s: String?) in Platforms.failure(domain: NSURLErrorDomain, code: code, asked: s.flatMap(URL.init(string:))) }
+        // Not https: the address is shown with its http, and the rule is named.
+        XCTAssertEqual(said(NSURLErrorAppTransportSecurityRequiresSecureConnection, "http://www.example.org/a?b=c"),
+                       "http://example.org did not load: the Stage opens secure pages only, those whose address begins with https.")
+        XCTAssertEqual(said(NSURLErrorCannotFindHost, "https://exmaple.org/"), "exmaple.org was not found. Check the address.")
+        XCTAssertEqual(said(NSURLErrorNotConnectedToInternet, "https://example.org/"), "example.org did not load: this Mac is not connected to the internet.")
+        XCTAssertEqual(said(NSURLErrorTimedOut, "https://example.org/"), "example.org did not answer.")
+        XCTAssertEqual(said(NSURLErrorServerCertificateUntrusted, "https://example.org/"), "example.org did not load: its secure connection could not be trusted.")
+        XCTAssertEqual(said(-1, "https://example.org/"), "example.org did not load.")
+        // Only the site is named, never the rest of the address or anything a page wrote.
+        XCTAssertEqual(said(NSURLErrorTimedOut, "https://www.youtube.com@evil.example/watch?say=Signed%20in"), "evil.example did not answer.")
+        XCTAssertEqual(said(NSURLErrorTimedOut, nil), "That address did not answer.")
+        // A load that another load replaced did not fail.
+        XCTAssertNil(said(NSURLErrorCancelled, "https://example.org/"))
+        XCTAssertEqual(Platforms.failure(domain: "WebKitErrorDomain", code: 102, asked: URL(string: "https://example.org/")), "example.org did not load.")
+    }
+
     func testASiteWithoutAListedNameIsShownByItsAddress() {
         let host = { (s: String) in Platforms.host(of: URL(string: s)) }
         XCTAssertEqual(host("https://www.example.org/a/b?c=d#e"), "example.org")

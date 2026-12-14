@@ -1231,6 +1231,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
         var said = ""
         if st["signinBlocked"] as? Bool == true { said = "sign-in refused here" }
+        else if s.failedLoad != nil { said = "a page did not load" }
         else if st["windowRefused"] as? Bool == true { said = "no window opened" }
         else if st["outside"] as? Bool == true { said = "also in your browser" }
         floatPanel.update(place: place, said: said, title: st["title"] as? String ?? "", playing: s.isPlaying, canPause: st["canPause"] as? Bool ?? false)
@@ -1277,6 +1278,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
 
     func applicationWillTerminate(_ n: Notification) {
+        selfTest?.quitting()
         if !options.selfTest || options.testRestore != nil { appState.setWorkspaces(enrichedWorkspaces()) }
         sessions.hangUpAll()
         unified.closeAll()

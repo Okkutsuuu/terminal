@@ -777,11 +777,20 @@ supported way to do that; it would mean taking the browser's cookies).
   questions and never a real agent's. The acceptance run alone goes further, in a throwaway
   git repository it made itself: it sends real messages to Grok Build and Claude Code (a
   little of the owner's plans with them is used), it approves its own handoff, it presses the
-  agent's own "allow once" at a request in a conversation, and it presses Return at Claude
-  Code's question about trusting that folder and at its questions about editing the
+  agent's own "allow once" at a request in a conversation, and it chooses the plain "yes" at
+  Claude Code's question about trusting that folder and at its questions about editing the
   repository's two files. It answers nothing whose files are outside the repository, and
   nothing that is not about an edit: such a request is left unanswered and the turn is
   stopped. Every answer it gave is listed in the results (`accept_log`).
+- **How it chooses "yes" (amended 14 Dec 2026, after the first try on the Mac).** The run
+  used to press Return where it read "1. Yes". Claude Code 2.1.346 asks about trusting a
+  folder without numbers and with "No, exit" first, so that would have pressed nothing, or
+  with a looser match the wrong answer. It now reads the lines of choice and the agent's own
+  pointer off the screen, moves the pointer with the arrow keys, and presses Return only when
+  the pointer is seen on a line that begins with "Yes" and allows no more than was asked
+  (never "all edits", "always", "for this session" or "do not ask again"). If it cannot get
+  there, it presses nothing. The reading is in `app/web/js/selftest-answers.js` and has unit
+  tests, because it presses real keys in a real agent.
 - **What does not change.** The app itself still answers no agent's question, starts no agent
   with a permission mode of Okkutsu's choosing, and writes no agent's configuration. The run
   uses the same buttons and keys a person has, and the code for it is only reached with

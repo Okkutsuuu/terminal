@@ -1107,6 +1107,16 @@ try {
   check('where no browser could open the page, "Open in your browser" is not offered',
     (await page.locator('.stage .tell .small-btn').count()) === 0 && !/your browser/.test(await page.locator('.stage .tell').textContent()), await page.locator('.stage .tell').textContent());
 
+  // An address that did not load: the host's sentence is shown as it is, and can be closed.
+  await showing({ failed: 'http://example.org did not load: the Stage opens secure pages only, those whose address begins with https.' });
+  const failedNote = await page.locator('.stage .tell').textContent();
+  await page.locator('.stage .tell .ibtn').click();
+  check('an address that did not load is said in the Stage, and the note can be closed',
+    /^http:\/\/example\.org did not load: the Stage opens secure pages only/.test(failedNote) && (await page.evaluate(() => window.__host.stageCmds.slice(-1)[0])) === 'dismiss', failedNote);
+  await showing({ failed: 'example.org was not found. Check the address.', url: '', loaded: false, place: '', platform: '' });
+  check('it is said as well when the Stage shows no page', /was not found/.test(await page.locator('.stage .tell').textContent()) && (await page.locator('.stage .empty').count()) === 1);
+  await showing({});
+
   // The site's name is the host's word for it, never the page's, and never blank.
   await showing({ artist: 'Some Artist' });
   check('the site is named before the page\'s own word for who made it', (await page.locator('.stage .caption .by').textContent()) === 'TikTok · Some Artist');
@@ -1134,7 +1144,7 @@ try {
   await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode === 'floating', null, { timeout: 4000 });
   const said = [];
   let again = 0;
-  for (const extra of [{ windowRefused: true }, { outside: true }, { signinBlocked: true }]) {
+  for (const extra of [{ windowRefused: true }, { outside: true }, { signinBlocked: true }, { failed: 'example.org did not answer.' }]) {
     await showing(extra);
     said.push(await page.waitForSelector('.dialog', { timeout: 3000 }).then((d) => d.textContent(), () => ''));
     await page.click('.dialog .pill.primary').catch(() => null);
@@ -1143,8 +1153,8 @@ try {
     again += await page.locator('.dialog').count();
     await showing({});
   }
-  check('a floating Stage says a refused window, the browser and a refused sign-in in the main window',
-    /opens none/.test(said[0]) && /outside Okkutsu/.test(said[1]) && /does not allow signing in/.test(said[2]), said);
+  check('a floating Stage says a refused window, the browser, a refused sign-in and a page that did not load in the main window',
+    /opens none/.test(said[0]) && /outside Okkutsu/.test(said[1]) && /does not allow signing in/.test(said[2]) && /example\.org did not answer\./.test(said[3]), said);
   check('each is said once, not again while it still applies', again === 0, again);
   await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('stage.float'); });
   await page.waitForFunction(() => window.__host.stageLayout && window.__host.stageLayout.mode === 'docked', null, { timeout: 4000 });

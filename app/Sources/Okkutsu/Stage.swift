@@ -20,6 +20,10 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     /// Set when the page asked for a window of its own after a click: often a sign-in window.
     /// The Stage opens none, and says so instead of leaving a button that seems to do nothing.
     private(set) var windowRefused = false
+    /// Why the address the person last asked for did not load (`Platforms.failure`), until
+    /// another page arrives or the note is closed. Only loads Okkutsu itself started are said.
+    private(set) var failedLoad: String?
+    private var asked: URL?
     /// The page the person last opened in their own browser. While the Stage still shows it,
     /// the interface says that what plays there is outside Okkutsu.
     private(set) var openedOutside: URL?
@@ -168,6 +172,8 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
         arriving = nil
         following = false
         shown = url
+        failedLoad = nil
+        asked = url
         // A restored page shows paused: it never starts making sound at launch. The hold is
         // set when this load's page arrives (`didCommit`).
         holdNext = holdPlayback
@@ -243,6 +249,7 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
             "shape": shape,
             "signinBlocked": signinBlocked,
             "windowRefused": windowRefused,
+            "failed": failedLoad ?? "",
             "outside": openedOutside != nil && openedOutside == url,
             "canOpenOutside": outsideURL != nil,
             "canPause": config.tested(p, "pause"),
@@ -313,6 +320,7 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     /// The person read a note in the Stage and closed it.
     func dismissNotes() {
         windowRefused = false
+        failedLoad = nil
         openedOutside = nil
         onChange?()
     }
@@ -432,6 +440,7 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
         following = false
         let now = currentURL
         windowRefused = false
+        failedLoad = nil
         if openedOutside != now { openedOutside = nil }
         if holdNext, ours == nil || ours === navigation { holdNext = false; ours = nil; hold() }
         onChange?()
@@ -450,6 +459,10 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
     /// newer one, which is still on its way.
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if arriving == nil || arriving === navigation { pending = false; arriving = nil }
+        if let ours, ours === navigation {
+            let e = error as NSError
+            failedLoad = Platforms.failure(domain: e.domain, code: e.code, asked: asked)
+        }
         if ours == nil || ours === navigation { holdNext = false; ours = nil }
         loading = false
         onChange?()
