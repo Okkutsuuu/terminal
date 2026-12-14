@@ -1887,7 +1887,8 @@ export async function run(ctx) {
       const first = await until(() => overlays.kind === 'handoff' && sheet() && sheet().querySelector('.part') && sheet().querySelector('.sw-foot .pill.primary') && !sheet().querySelector('.sw-foot .pill.primary').disabled, 20000);
       if (first) sheet().querySelector('.sw-foot .pill.primary').click();
       await until(() => { const r = live(); return r && r.tasks.some((t) => t.status === 'working'); }, 60000);
-      const other = (live() ? live().tasks : []).find((t) => t.status === 'brief');
+      // The second task's brief is offered once its working copy is made, while the first works.
+      const other = await until(() => { const r = live(); return r && r.tasks[0].status === 'working' && r.tasks.find((t) => t.status === 'brief'); }, 20000);
       if (other) await sendBrief(other.id);
       const both = await until(() => { const r = live(); return r && r.tasks[0].status === 'working' && r.tasks[1].status === 'working'; }, 60000);
       const at = (id) => mine().find((x) => x.task === id && x.exited === null);

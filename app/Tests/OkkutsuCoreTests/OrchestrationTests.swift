@@ -261,7 +261,9 @@ final class OrchestrationTests: XCTestCase {
             try write("untracked.txt", "mine too\n")
         }
 
-        func status() throws -> String { try run(["status", "--porcelain"]) }
+        /// Asked for with the branch's line first, which is then left out: `run` trims what git
+        /// printed, and would otherwise take the leading space of a first line like " M b.txt".
+        func status() throws -> String { try run(["status", "--porcelain", "--branch"]).split(separator: "\n").dropFirst().joined(separator: "\n") }
     }
 
     private func repository(_ name: String = "repo") throws -> Repo {
