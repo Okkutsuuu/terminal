@@ -1160,14 +1160,16 @@ export async function run(ctx) {
     type(A, 'clear; cat\r');
     await sleep(600);
     try {
+      // A key's echo is waited for up to three seconds, so that one that came late can be told
+      // from one that never came (3000). Half a second or more fails the check either way.
       const echo = () => new Promise((resolve) => {
         const t0 = performance.now();
         const sub = A.view.term.onWriteParsed(() => { sub.dispose(); resolve(performance.now() - t0); });
         type(A, 'k');
-        setTimeout(() => { sub.dispose(); resolve(500); }, 500);
+        setTimeout(() => { sub.dispose(); resolve(3000); }, 3000);
       });
       const round = async () => {
-        const keys = [], gaps = [], shown = [];
+        const keys = [], gaps = [], shown = [], slow = [];
         let eased = 0, lost = false;
         const fades0 = (await stageState()).fades;
         for (let i = 0; i < 6; i++) {
@@ -1178,6 +1180,10 @@ export async function run(ctx) {
           if (document.querySelector('.area.easing')) eased++;
           for (let k = 0; k < 4; k++) { keys.push(await echo()); await sleep(40); }
           gaps.push(await pace);
+          // Where a key was slow: which change of the six, each of its four keys, and the
+          // longest the display went without a frame in that change. A key and the display
+          // stalling together is the whole interface standing still, not a key held back.
+          if (Math.max(...keys.slice(-4)) >= 100) slow.push({ change: i + 1, keys_ms: keys.slice(-4).map((x) => Math.round(x)), worst_frame_gap_ms: Math.round(gaps[gaps.length - 1].worst_ms || 0) });
           await sleep(260);
           if (S.stage.visible) shown.push((await stageState()).opacity);
           // The line is ended, and what that writes has arrived before the next key is timed.
@@ -1185,7 +1191,7 @@ export async function run(ctx) {
           await sleep(150);
         }
         const worst = Math.max(...gaps.map((g) => g.worst_ms || 0)), per = gaps.reduce((n, g) => n + (g.per_s || 0), 0) / gaps.length;
-        return { keys: spread(keys), eased, shown, lost: lost || !S.active, fades: (await stageState()).fades - fades0, display: { per_s: +per.toFixed(1), worst_ms: +worst.toFixed(1) } };
+        return { keys: spread(keys), slow, eased, shown, lost: lost || !S.active, fades: (await stageState()).fades - fades0, display: { per_s: +per.toFixed(1), worst_ms: +worst.toFixed(1) } };
       };
       const eases = await round();
       await setSetting('appearance.motion', 'reduced');
@@ -1205,8 +1211,9 @@ export async function run(ctx) {
       }
       check('stage_view_fully_shown_after_it_arrives', [...eases.shown, ...cuts.shown].every((o) => o === 1) && eases.shown.length === 3 && cuts.shown.length === 3, { eases: eases.shown, cuts: cuts.shown });
       // Easing may not make a key slower than the same change made as a cut does, beyond noise.
-      // (500 stands for a key that was never echoed.)
-      check('keys_are_echoed_as_fast_while_the_layout_eases', eases.keys.max < 500 && cuts.keys.max < 500 && eases.keys.median <= Math.max(cuts.keys.median * 2, cuts.keys.median + 15), { eases: eases.keys, cuts: cuts.keys });
+      // No key may take half a second (3000 stands for one that was never echoed). What was
+      // slow, if anything, is said with the display's own gap in that change.
+      check('keys_are_echoed_as_fast_while_the_layout_eases', eases.keys.max < 500 && cuts.keys.max < 500 && eases.keys.median <= Math.max(cuts.keys.median * 2, cuts.keys.median + 15), { eases: eases.keys, cuts: cuts.keys, slow: { eases: eases.slow, cuts: cuts.slow } });
     } finally {
       if (S.settings['appearance.motion'] !== motionWas) await setSetting('appearance.motion', motionWas);
       type(A, '\x03'); await sleep(200); type(A, 'clear\r'); await sleep(300);
