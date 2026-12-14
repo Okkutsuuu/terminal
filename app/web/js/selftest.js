@@ -649,6 +649,8 @@ export async function run(ctx) {
       // As a screenshot is: every pixel the display has for the window. (A picture with one
       // pixel to a point, as the run's other pictures are, has letters eleven pixels tall.)
       out.accept_shot = await native('test.snap', { name: 'accept-shot', real: true });
+      check('accept_screenshot_is_drawn_all_over', !!out.accept_shot && out.accept_shot.drawn === true, out.accept_shot);
+      if (!out.accept_shot || out.accept_shot.drawn !== true) return;
       command('session.focus', { id: U.id });
       await until(() => focused() === U && phase(U) === 'ready', 8000);
       check('accept_attach_button_where_grok_takes_images', U.view.state.images === true, U.view.state.images);
@@ -1716,6 +1718,8 @@ export async function run(ctx) {
     const shot = (await native('test.snap', { name: 'vision-shot', real: true })) || {};
     const px = Array.isArray(shot.pixels) ? shot.pixels : [0, 0];
     check('vision_window_shot_has_the_displays_own_pixels', !!shot.file && shot.scale === devicePixelRatio && px[0] === Math.round(innerWidth * shot.scale) && px[1] === Math.round(innerHeight * shot.scale), [shot, devicePixelRatio, innerWidth, innerHeight]);
+    // The first such picture had the right size and the window in one corner of it.
+    check('vision_window_shot_is_drawn_all_over', shot.drawn === true, shot);
     await native('test.paste', { what: 'shot', name: 'vision-shot' });
     const shotThumb = await until(() => thumbs(U)[0], 30000);
     let shotSeen = '';

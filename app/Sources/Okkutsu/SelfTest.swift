@@ -419,16 +419,42 @@ final class SelfTest {
                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
                   let context = NSGraphicsContext(bitmapImageRep: rep) else { return ["error": "encode failed"] }
-            // The bitmap is as large as the window in points, with `scale` pixels to a point.
-            rep.size = size
+            // A context made from a bitmap counts in the bitmap's pixels. It is scaled here to
+            // count in points, as the window does, so the window fills all of it. (Without
+            // this the window was drawn into one corner, one pixel to a point: seen on the
+            // development Mac, 14 December.) WebKit's own pictures hold the display's pixels,
+            // so they are drawn as they are, not through the one-to-a-point picture above.
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = context
-            image.draw(in: NSRect(origin: .zero, size: size))
+            context.cgContext.scaleBy(x: scale, y: scale)
+            ui.draw(in: NSRect(origin: .zero, size: size))
+            if let stage, let f = frame {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                stage.draw(in: f)
+                NSGraphicsContext.restoreGraphicsState()
+            }
             context.flushGraphics()
             NSGraphicsContext.restoreGraphicsState()
+            // Whether something was drawn in each quarter of it: a picture of the right size
+            // with the window in one corner is not a picture of the window.
+            var drawn = true
+            for qx in 0..<2 {
+                for qy in 0..<2 {
+                    var any = false
+                    for i in 1...5 {
+                        for j in 1...5 where !any {
+                            let x = (qx * rep.pixelsWide + i * rep.pixelsWide / 6) / 2
+                            let y = (qy * rep.pixelsHigh + j * rep.pixelsHigh / 6) / 2
+                            if let c = rep.colorAt(x: x, y: y), c.alphaComponent > 0 { any = true }
+                        }
+                    }
+                    if !any { drawn = false }
+                }
+            }
             guard let png = rep.representation(using: .png, properties: [:]) else { return ["error": "encode failed"] }
             do { try png.write(to: url) } catch { return ["error": "write failed"] }
-            return ["file": url.lastPathComponent, "pixels": [rep.pixelsWide, rep.pixelsHigh], "scale": Double(scale)]
+            return ["file": url.lastPathComponent, "pixels": [rep.pixelsWide, rep.pixelsHigh], "scale": Double(scale), "drawn": drawn]
         }
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return ["error": "encode failed"] }

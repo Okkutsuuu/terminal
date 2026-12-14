@@ -857,7 +857,10 @@ supported way to do that; it would mean taking the browser's cookies).
   and Grok Build answered `OKXRPAE9` for `OKKRPAE9`. Two changes. The picture that is sent
   is now taken with every pixel the display has for the window (`test.snap` with `real`),
   because that is what a person's screenshot is; the self-test checks on every run that such
-  a picture has those pixels and is taken in at its size. And the question the check answers
+  a picture has those pixels, is drawn all over and is taken in at its size. (The first
+  version of it had the right size and the window in one corner, one pixel to a point. The
+  development Mac's round caught that by looking at the picture before any agent was sent
+  one, and the acceptance run now sends no picture that is not drawn all over.) And the question the check answers
   is whether the picture itself reached the agent and was read, not how well a model reads
   small letters: the code is eight characters, five of them random and in no text the agent
   is given, and it counts as read when the answer holds it, or holds it with one character
