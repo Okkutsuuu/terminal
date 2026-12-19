@@ -37,12 +37,18 @@ terminal themes are Paper and Ink, with Midnight and Graphite to choose.
   terminal engine was told its background was transparent black, and drew that behind every
   dim or inverse character. It is now told the sheet's real colour.
 - Programs that ask the terminal for its background colour are told the theme's, not black.
+- On a site that changes page without loading one, the Stage's address and its back and
+  forward follow a press at once instead of up to a second later.
+- A session that macOS refuses to start for a moment is asked for again before Okkutsu
+  says it could not start.
 
 **Not verified yet.** All of this was checked in Chromium with a stand-in host (339 interface
-checks) and by unit tests, and it builds and passes in CI on macOS. It has not been built or
-seen on the development Mac; shift-return, the Stage's back button on a real site, pasting a
-screenshot and dragging a file from the Finder need a person at that Mac.
-RELEASE-READINESS.md has the list.
+checks) and by unit tests, and it builds and passes in CI on macOS, where the app's own
+self-test also goes through the composer and the Stage's back, forward and reload (322
+checks). It builds on the development Mac and is installed there for the owner to try; its
+self-test has not run on that Mac yet. Shift-return, a typed first message to a real agent,
+the Stage's back button on a real site, pasting a screenshot and dragging a file from the
+Finder need a person at that Mac. RELEASE-READINESS.md has the list.
 
 ## 0.3.0 — 14 December 2026 (Orchestration, not yet released)
 

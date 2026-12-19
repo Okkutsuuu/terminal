@@ -90,6 +90,8 @@ is merged or released. CHANGELOG.md says what changed for a person; D-053 to D-0
 | The interface's unit tests (`npm test`) | Cloud container, Node 22 | 123 of 123. New: the board and the headline, the composer's rules, the terminal's colours as the engine is told them (D-054), the four themes, the figure's model and drawing, a tab's name |
 | The interface in Chromium with a stand-in host (`npm run check`) | Cloud container, and CI on Linux | 339 of 339 (328 at `e3c083b`, before the composer's own checks). New: the composer from the first key to the agent's first message, with a dash refused, files named and nothing typed into a terminal; the Stage's back, forward, reload and address; a tab renamed, kept, and given back; everything earlier on the new markup |
 | Build, XCTest, self-test and crash run | CI, macOS 26, commit `e3c083b` | Compiles; 234 XCTest cases (two new, for a typed first message); self-test 302 of 302 with the new interface; crash run 17 of 17; interface unit tests 123 of 123. The same numbers at `f60b85a`, with the build script's repair |
+| The Stage's back, forward and reload, and the Launchpad's composer, in the real app | CI, macOS 26, commit `9f42e8b`, both of its runs | Self-test 322 of 322: twenty new checks in two new steps (TESTING.md A-2). On a page of the run's own, a step inside the site can be gone back from and forward to again, on the Stage's own controls; a page asked for again that cannot arrive is said, the page showing keeps its name, and asking again asks for the same address. The composer: the stand-in agent picked in its own menu, words that start with a dash start nothing, return opens a conversation in the run's folder that begins with the words typed and is answered. 234 XCTest cases, crash run 17 of 17, 123 interface tests |
+| A session's start that the system refuses | CI, macOS 26 | At `eebdfbf` (documents only) one of that commit's two runs failed in `PTYLeakTests`: one of 42 sessions did not start. Nothing kept the reason, so the cause is not known. Since `9f42e8b` a refused start is asked for again, three more times at most, and its reason is kept and written to the test's log. Both runs at `9f42e8b` passed with no refusal |
 | Build, disk image and unit tests | Development Mac, commit `f60b85a` | No compiler warnings (the four linker search-path warnings only). `Okkutsu-0.3.0.dmg`: 2,555,239 bytes, SHA-256 `efa2367b3a5ac9fd40b47ccdb3fbc3bac6f36ab6919ad7b3279bbeca6e80e41b`, a local build, published nowhere. The bundle holds the two Hanken Grotesk and two Fragment Mono files and the four licences; `codesign --verify --deep --strict` passes. 123 interface tests, 234 Swift tests. The app was not opened |
 | The build script on a checkout that held an earlier version's packages | Development Mac | The first build there (`0dc2e17`) compiled and then failed copying the new fonts: the script installed packages only when xterm.js was missing. Repaired in `f60b85a` (it installs whenever the lock file is newer than npm's record of what is installed); the same Mac then installed them by itself, and a second build skipped the install and took 21 seconds |
 | Every screen in both appearances | Chromium, 1440 by 900 and narrower, by eye | Launchpad (empty, with history, with live sessions, narrow), workspace, split, Stage (empty, playing, menu, profiles), palette, menus, Settings, a conversation and its permission request, the Switch, project context, a handoff, Agents (draft, run, brief, review) |
@@ -98,12 +100,16 @@ is merged or released. CHANGELOG.md says what changed for a person; D-053 to D-0
 ### Not verified yet
 
 - **The host's new paths, run for real.** They were written without a compiler and now
-  build and pass in CI, but no test on macOS goes through them: `spawn` with typed words, the
-  file panel, back, forward and reload in the Stage, the Rename Session menu item and its
-  key, the window's and the floating Stage's colours, the docked media without shadow or
+  build and pass in CI. The self-test there goes through two of them with a stand-in
+  (above): the Stage's back, forward and reload on steps inside a site, and the composer
+  into a conversation. No test on macOS goes through the rest: an agent's own terminal
+  interface started with typed words (`spawn` with `ask`), Back to a page that has to be
+  loaded again on a real site, the file panel, the Rename Session menu item and its key,
+  the window's and the floating Stage's colours, the docked media without shadow or
   corners. A Mac and a person are the test.
-- **The real app on the Mac.** It is built there and not yet opened: no self-test of this
-  build on a Mac, and nobody has looked at it.
+- **The real app on the Mac.** The build of `f60b85a` is installed in Applications there,
+  with the owner's approval, for the owner to try (the 0.3.0 that met its gates is in the
+  Trash, and its disk image is kept). No self-test of this build has run on a Mac yet.
 - **The look in WebKit on a Mac display:** 1 px hairlines, Hanken Grotesk at weight 470, the
   figure on its canvas at the display's own density, the window's own background at the
   edges while it resizes.

@@ -32,8 +32,9 @@ and Ghostty as a terminal, not beside chat applications.
 | The black block (D-054) | Fixed in `tokens.js`; unit tests; seen fixed in Chromium with the DOM renderer. Not seen with WebGL on a Mac |
 | `⇧⌘U` to the session that needs you; a tab's own name (`⇧⌘I` or a double click); shift-return as a new line in an agent's terminal | Done in the interface; browser checks for the name. The menu item and its enabling compile in CI. Shift-return needs a Mac and a real agent |
 | Swift touched: `App.swift` (`ask`, `files.choose`, Stage history, window colour, menu enabling), `Agents.swift` (`typedFirstMessage`), `Stage.swift` (history, flat media), `FloatingStage.swift` (colours), `Menus.swift`, `Settings.swift` (themes), `AgentCatalogTests.swift` | Written without a compiler, then CI on macOS at commit `e3c083b`: it compiles, 234 XCTest cases pass, self-test 302 of 302, crash run 17 of 17. What that proves: it builds, the new unit tests pass, and nothing that worked broke. What it does not: the new paths themselves (`ask` on `spawn`, the file panel, the Stage's history, the window's colours) run in no test on macOS |
-| `web/js/selftest.js` | The headline check follows the new Launchpad. 302 of 302 in CI on macOS with the new interface |
-| Development Mac | Commit `f60b85a`: builds with no compiler warnings (the four linker search-path warnings only); the disk image made, 2,555,239 bytes, SHA-256 `efa2367b3a5ac9fd40b47ccdb3fbc3bac6f36ab6919ad7b3279bbeca6e80e41b`; the bundle holds the two Hanken Grotesk and two Fragment Mono files and the four licences; its signature verifies; 123 interface tests and 234 Swift tests pass. The app was not opened: no self-test yet. The clone there is checked out at that commit; the disk image of the 0.3.0 that met its gates is kept beside the new one as `Okkutsu-0.3.0-gates.dmg` |
+| `web/js/selftest.js` | The headline check follows the new Launchpad. Two new steps: the Stage's back, forward and reload on a page of the run's own, and the Launchpad's composer into a conversation with the stand-in agent. 322 of 322 in CI on macOS at commit `9f42e8b` |
+| `Sources/CPTY/cpty.c`, `PTYSession.swift` | A session's start that the system refuses is asked for again, three more times at most, and its reason is kept (`PTYSession.lastSpawnRefusal`). One of 42 starts failed once in CI at `eebdfbf` with nothing to say why; the cause is not known. Builds and passes in CI at `9f42e8b` |
+| Development Mac | Commit `f60b85a`: builds with no compiler warnings (the four linker search-path warnings only); the disk image made, 2,555,239 bytes, SHA-256 `efa2367b3a5ac9fd40b47ccdb3fbc3bac6f36ab6919ad7b3279bbeca6e80e41b`; the bundle holds the two Hanken Grotesk and two Fragment Mono files and the four licences; its signature verifies; 123 interface tests and 234 Swift tests pass. That build is installed in Applications there, with the owner's approval, for the owner to try; the 0.3.0 that met its gates is in the Trash. No self-test of it yet. The clone there is checked out at that commit; the disk image of the 0.3.0 that met its gates is kept beside the new one as `Okkutsu-0.3.0-gates.dmg` |
 
 ## What works, and how sure we are
 
@@ -96,9 +97,10 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 ## How to resume
 
 0. The polish is in flight (above), in draft pull request #5 against
-   `claude/project-thread-aay4yc`. CI is green for it and it builds on the development Mac.
-   Its next step is the self-test there and a person's look at the real app, to see it in
-   WebKit and to try what no test reaches
+   `claude/project-thread-aay4yc`. CI is green for it (commit `9f42e8b`), it builds on the
+   development Mac, and the build of `f60b85a` is installed there for the owner to try.
+   Its next step is the owner's word on the look, the self-test there, and what no test
+   reaches
    (RELEASE-READINESS.md, "0.3.0, polished").
 1. Read AGENTS.md, then this file, then PROGRESS.md. Every gate up to 0.3.0 is met; what
    comes next is the owner's to choose (ROADMAP.md, "After v0.3"), and a build ahead of its
