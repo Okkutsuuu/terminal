@@ -1,7 +1,7 @@
 # Progress
 
 Read this first when picking up the work (after CURRENT_STATE.md, which is shorter). Last updated
-14 December 2026.
+19 December 2026.
 
 ## Where things stand
 
@@ -14,6 +14,11 @@ was measured again (3.1 % of a core in all), and a run of two tasks with the rea
 passed 26 of 26. So the tree is labeled `0.3.0` (D-052). It is on `claude/project-thread-aay4yc`
 (stacked on `feat/v0.1-app`), in draft pull request #4, which supersedes #3.
 Nothing is merged or released until the owner says so ("Next" below).
+
+**Since 19 December 0.3.0 is being polished for release** on `claude/project-thread-nveubp`
+(stacked on the branch above): the owner asked for a new look with the feel of ontivum.com,
+a Launchpad that does things, a Stage that reads like a browser, and the black block in the
+terminal gone. The row "0.3.0, polished" below says where that stands.
 
 | Area | State |
 |---|---|
@@ -28,9 +33,15 @@ Nothing is merged or released until the owner says so ("Next" below).
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
 | v0.2.1 | Orbital Motion: the orbit answers the pointer and the agent being chosen, things arrive and leave, layout eases without moving terminal text, all of it off under reduced motion (D-046). Reviewed independently and repaired; green in CI; built, tested and measured on the development Mac (self-test 242 of 242, later 311 of 311 with everything since). The working arc's cost found there is repaired and measured again: 3.1 % of a core in all, what an idle shell costs |
 | v0.3 | Orchestration: a run of tasks the person writes, a working copy per task, briefs read before they are sent, evidence from git and the tests, bounded loops, changes shown and staged, limits counted by the host (ORCHESTRATION.md, D-047 to D-051). Reviewed twice independently and repaired. In CI on macOS and on the development Mac the self-test works two whole runs with a stand-in agent and the real git (311 of 311 there; last at commit `0ca4dca`, with the copy installed from the disk image). Run once with the real Claude Code and Grok Build on the development Mac: 26 of 26 (RELEASE-READINESS.md) |
+| 0.3.0, polished | A new look (DESIGN.md 21, D-053): one typeface, hairlines, words for controls, one blue; light and dark. The Launchpad has a composer that starts an agent with what is typed (D-055), a board of sessions, recent projects and a rail of agents. The Stage has back, forward, reload and an address. The black block behind dim and inverse terminal text is fixed (D-054). `⇧⌘U` goes to the session that needs you; a tab can be renamed; shift-return in an agent's terminal is a new line. Verified in Chromium with a stand-in host only: 123 unit tests, 328 browser checks, every screen looked at in both appearances. The app's own code for it was written without a compiler: CI and a Mac build are the next step (RELEASE-READINESS.md) |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, the disk image `Okkutsu-0.3.0.dmg`, from the lock file. Ad-hoc signed; not notarized. Built from commit `0ca4dca` on the development Mac, verified, and the app installed from it passed the self-test (RELEASE-READINESS.md, "What is handed over") |
 
 ## Next
+
+First, the polish of 19 December (above): CI on macOS for its Swift, then a build on the
+development Mac to look at the new look in WebKit and to try what only a Mac can show
+(RELEASE-READINESS.md, "0.3.0, polished", "Not verified yet"). The owner has been sent
+pictures of the new look and has not yet said that it is the one.
 
 Nothing after 0.3.0 is planned work until the owner says so. ROADMAP.md, "After v0.3", lists
 what would do most for a person using it, in order. In short:
@@ -121,3 +132,12 @@ what would do most for a person using it, in order. In short:
   before a self-test, or it waits at that question for ever.
 - Never leave a raw invisible or direction-changing character in a source file, even in a
   test of them: write it as an escape, and check the file afterwards.
+- The look is section 21 of DESIGN.md. Before adding a control, read its "Controls": a word
+  before an icon, a hairline before a box, and the blue only for what is live, chosen or
+  waiting. A new colour, radius, shadow or fill is a change to the design, which is the
+  owner's.
+- Pictures of the interface taken in headless Chromium at two pixels to a point do not show
+  the terminal's WebGL drawing; a script that takes them must switch the engine to its DOM
+  renderer first. The checks themselves run with WebGL as shipped.
+- ontivum.com cannot be reached from the cloud containers. What was read of it, on the
+  development Mac, is in `app/results/ref-ontivum/` there (not committed).

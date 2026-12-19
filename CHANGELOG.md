@@ -3,6 +3,47 @@
 What changed in each version, in plain words. Engineering detail is in DECISIONS.md and, for
 v0.1.1, AUDIT-V0.1.md.
 
+## 0.3.0, polished — 19 December 2026 (not yet released)
+
+Still 0.3.0: nothing had been released, and the owner asked for this version to be made
+ready to release rather than built on. What changed since 14 December:
+
+**A new look.** The owner asked for the feel of ontivum.com in place of the grey one, and
+the whole interface was redrawn in that language (DESIGN.md section 21, D-053): one typeface
+(Hanken Grotesk), big plain headlines, hairlines instead of boxes, words instead of icons, no
+shadows or rounded corners, and one blue that only ever marks what is live, chosen or
+waiting on you. Light and dark are the same page with ink and paper changed over. The
+terminal themes are Paper and Ink, with Midnight and Graphite to choose.
+
+**New**
+
+- **A Launchpad that does things.** A composer ("Ask anything, or describe a task"): write
+  what you want, pick the agent and the folder, attach files by name, press return, and the
+  agent starts with your words (D-055). A board of your sessions, the ones that need you
+  first, with filters for Needs you, Open and Stopped; return goes to the first. Recent
+  projects with their keys, and a rail of the agents on this Mac that shows which are at
+  work.
+- **The Stage reads like a browser.** Back, forward and reload, and an address you can read
+  and type into, above every page.
+- **Go to the session that needs you** has a key: `⇧⌘U`.
+- **Rename a tab.** Double-click it, or Rename session (`⇧⌘I`). The name is yours: it is kept
+  with the session and told to no agent.
+- **Shift-return in an agent's terminal** starts a new line in your message instead of
+  sending it. A shell still gets a plain return.
+
+**Fixed**
+
+- **The black block behind the cursor and an agent's placeholder text** (D-054). The
+  terminal engine was told its background was transparent black, and drew that behind every
+  dim or inverse character. It is now told the sheet's real colour.
+- Programs that ask the terminal for its background colour are told the theme's, not black.
+
+**Not verified yet.** All of this was checked in Chromium with a stand-in host (328 interface
+checks) and by unit tests. The app's own code for it was written without a compiler and
+waits for CI and for a build on the development Mac; shift-return, pasting a screenshot and
+dragging a file from the Finder need a person at that Mac. RELEASE-READINESS.md has the
+list.
+
 ## 0.3.0 — 14 December 2026 (Orchestration, not yet released)
 
 What 0.3.0 gives you: everything of 0.2 Unification and 0.2.1 Orbital Motion (their sections

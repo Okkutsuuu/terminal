@@ -22,10 +22,12 @@ Change a version here in the same commit that changes it in the code.
 | `@xterm/addon-unicode11` | 0.9.0 | MIT | Character widths |
 | `@xterm/addon-search` | 0.16.0 | MIT | Find |
 | `@xterm/addon-web-links` | 0.12.0 | MIT | Clickable links |
-| `geist` | 1.10.0 | OFL-1.1 | Interface typeface (approved in DESIGN.md) |
+| `@fontsource-variable/hanken-grotesk` | 5.3.1 | OFL-1.1 | Interface typeface (DESIGN.md 21), as a variable web font |
+| `@fontsource/fragment-mono` | 5.3.1 | OFL-1.1 | The interface's caption typeface |
 | `@fontsource/jetbrains-mono` | 5.3.1 | OFL-1.1 | Terminal typeface |
+| `geist` | 1.10.0 | OFL-1.1 | Two font files for the floating Stage's bar, which AppKit draws. Not used by the interface since D-053 |
 
-The build copies the licence files of xterm.js and of both typefaces into the app.
+The build copies the licence files of xterm.js and of all four typefaces into the app.
 
 ## For testing only
 

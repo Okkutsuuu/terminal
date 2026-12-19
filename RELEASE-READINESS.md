@@ -78,6 +78,65 @@ The commits after `main`, oldest first (`git log --reverse main..claude/project-
   a place named through `/private`, found by the Mac's round at `8cdc859`. The commits after
   `0ca4dca` change documents only.
 
+## 0.3.0, polished (19 December 2026, in flight)
+
+Branch `claude/project-thread-nveubp`, on top of the 0.3.0 that met its gates. Nothing of it
+is merged or released. CHANGELOG.md says what changed for a person; D-053 to D-055 why.
+
+### Verified
+
+| What | Where | Result |
+|---|---|---|
+| The interface's unit tests (`npm test`) | Cloud container, Node 22 | 123 of 123. New: the board and the headline, the composer's rules, the terminal's colours as the engine is told them (D-054), the four themes, the figure's model and drawing, a tab's name |
+| The interface in Chromium with a stand-in host (`npm run check`) | Cloud container | 328 of 328. New: the Stage's back, forward, reload and address; a tab renamed, kept, and given back; everything earlier on the new markup |
+| Every screen in both appearances | Chromium, 1440 by 900 and narrower, by eye | Launchpad (empty, with history, with live sessions, narrow), workspace, split, Stage (empty, playing, menu, profiles), palette, menus, Settings, a conversation and its permission request, the Switch, project context, a handoff, Agents (draft, run, brief, review) |
+| Contrast of the colour pairs the look relies on | Computed | Ink 17.0 and second ink 6.7 on the light page, third ink 5.1, the blue as text 5.9 on both pages, second and third ink 8.2 and 5.6 on the dark page, white on the blue 6.2 |
+
+### Not verified yet
+
+- **Everything in Swift.** The host's part (a typed first message, the file panel, the
+  Stage's history, the window's and the floating Stage's colours, the docked media without
+  shadow or corners, the Rename Session menu item, the theme list) was written without a
+  compiler. CI on macOS is the first place it is compiled, tested and driven by the
+  self-test.
+- **The look in WebKit on a Mac display:** 1 px hairlines, Hanken Grotesk at weight 470, the
+  figure on its canvas at the display's own density, the window's own background at the
+  edges while it resizes.
+- **The black block with the WebGL renderer** the app uses. In Chromium it was seen fixed
+  with the DOM renderer.
+- **Shift-return** as a new line with the real Claude Code, Codex and Grok Build.
+- **A typed first message** with a real agent, and how each agent treats a file named in it.
+- **A screenshot pasted with `⌘V`** and **a file dragged from the Finder**: still open from
+  v0.2 (TESTING.md A-4). They need a person at the Mac.
+- The self-test's measurements with the new drawing: the figure left alone, keys while the
+  layout eases, the working arc.
+
+### Known limits
+
+- The dark appearance is Okkutsu's own inversion of a light reference; the owner has seen
+  pictures of both and not yet chosen.
+- The floating Stage's bar is drawn by AppKit in Geist, not Hanken Grotesk, and its window
+  keeps macOS's rounded corners.
+- A tab's name is kept with the saved layout. A session that is closed and resumed from the
+  Launchpad starts with the program's name again.
+- The composer names attached files by their paths; it gives an agent no picture. Pictures
+  go through a session, as before (Vision).
+- What was known of 0.3.0 still holds (below).
+
+### Needs the owner
+
+- A look at the pictures, and then at the real app: is this the look, and which appearance.
+- A Mac that is awake and unlocked for the build check, and one click on macOS's question
+  about the Downloads folder for the new build.
+- The checks by hand above (shift-return, `⌘V`, a drag), which are the owner's keys.
+
+### Rollback
+
+`claude/project-thread-aay4yc` at `f849663` is 0.3.0 as it met its gates. The polish stores
+two new things: `appearance.themeDark` may hold `ink` or `midnight`, which the earlier build
+does not know and reads as its default; and a saved layout may hold a session's `title`,
+which the earlier build ignores.
+
 ## v0.3 Orchestration (0.3.0, 14 December 2026)
 
 **State: done. Built, reviewed twice by reviewers who had not written it, repaired, and

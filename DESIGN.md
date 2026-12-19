@@ -5,6 +5,12 @@ the targeted refinements and answers to section 18 recorded in [PRODUCT.md](PROD
 only for verified technical limits, logged in [DECISIONS.md](DECISIONS.md). Scope: version 0.1.
 Written 13 December 2026.
 
+**Since 19 December 2026 the look is the one in [section 21](#21-the-look-since-19-december-2026)**,
+by the owner's direction (D-053): type, colour, shape, depth and the drawing of every component
+are section 21's, and where sections 5 to 7 and 9 to 11 say otherwise they are history. What
+the interface does (section 8), how it moves (section 12, with the changes section 21 names),
+window sizes, accessibility, words and release boundaries stand as written.
+
 This document replaces the visual direction of the three earlier approach boards. It keeps the
 functional idea of the third one (a Stage that docks, floats and hides) and changes how
 everything looks and behaves around it. Nothing in the production interface has been changed.
@@ -31,6 +37,7 @@ Contents
 18. [Not verified, and decisions needed](#18-not-verified-and-decisions-needed)
 19. [How the prototypes were checked](#19-how-the-prototypes-were-checked)
 20. [Sources](#20-sources)
+21. [The look since 19 December 2026](#21-the-look-since-19-december-2026)
 
 ## 1. What to look at
 
@@ -552,6 +559,8 @@ controls are reached with the shortcuts above and the palette.
 
 ## 9. Typography
 
+> Replaced by section 21 (D-053). Kept as the record of what v0.1 to v0.3's first build used.
+
 Two families. The interface is never monospace, and the terminal is never anything else.
 
 | Role | Face | Size on line height | Weight | Tracking | Used for |
@@ -579,6 +588,9 @@ Two families. The interface is never monospace, and the terminal is never anythi
   checked again when the fonts are bundled.
 
 ## 10. Colour and appearance tokens
+
+> Replaced by section 21 (D-053): the tokens, the terminal themes and their source of truth
+> (`app/web/js/tokens.js`) are named there. Kept as the record of the earlier palette.
 
 Okkutsu follows the system appearance by default and can be set to light or dark by hand. The
 values below are the ones in the prototypes. The source of truth is
@@ -708,6 +720,9 @@ Every pair passes.
 | Faint text on a removed row, as tinted in the prototypes | 5.17 | 4.86 |
 
 ## 11. Space, shape and depth
+
+> Replaced by section 21 (D-053): there are no radii, no shadows and no fills now. The 4 px
+> spacing base and the bar's height stand.
 
 **Spacing** uses a 4 px base: 2, 4, 8, 12, 16, 20, 24, 32, 48. Fixed heights: top bar 52,
 controls in the bar 32, pills 36, palette rows and fields 38, the Launchpad's primary action 40,
@@ -984,3 +999,177 @@ performance of any kind.
 - [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/), for the contrast
   and target-size thresholds
 - [Geist](https://vercel.com/font) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
+- [ontivum.com](https://ontivum.com/), the owner's reference for section 21, read on the
+  development Mac on 19 December 2026
+- [Hanken Grotesk](https://fonts.google.com/specimen/Hanken+Grotesk) and
+  [Fragment Mono](https://fonts.google.com/specimen/Fragment+Mono)
+
+## 21. The look since 19 December 2026
+
+The owner saw the first v0.3 build and a first dark rework of it, and said of both that the
+interface "still looks AI-ish and lacks personality", naming ontivum.com as the design it
+should have the feel of. That site was read on the development Mac (its styles, measures and
+how its figure is drawn), and the interface was redrawn in its language. This section is the
+specification; D-053 is the decision. The source of truth for values is
+`app/web/js/tokens.js` and `app/web/css/app.css`.
+
+### The idea
+
+The window is set like a page of print. One page colour, four greys of ink, hairlines in two
+weights and one blue. **Nothing is filled, shaded or rounded.** A control is a word. What is
+chosen or at work is a 1 px line of the blue along a hairline that was already there. The one
+thing that is ever filled is what waits on the person.
+
+The reference is a light site. The light appearance follows it closely; the dark appearance
+is the same page with the ink and the paper changed over. That inversion is Okkutsu's own
+choice, made because a terminal is used in the dark at least as much as in the light.
+
+### Type
+
+| Role | Face | Size on line height | Weight | Tracking | Used for |
+|---|---|---|---|---|---|
+| Display | Hanken Grotesk | clamp(44, 5.4 % of the window width, 80), line height 0.98 | 470 | -0.036em | The Launchpad's headline; an empty Stage |
+| Wordmark | Hanken Grotesk | 22 | 560 | -0.035em | The name beside the mark |
+| Title | Hanken Grotesk | 34 on 36 (26 in a dialog) | 470 | -0.03em | Panel titles |
+| Composer | Hanken Grotesk | 20 on 30 (18 on 26 in a conversation) | 400 | -0.01em | The Launchpad's composer, a conversation's field |
+| Lead | Hanken Grotesk | 18 on 27 | 400 | 0 | The tagline |
+| Label | Hanken Grotesk | 15 on 20 | 500 | 0 | Section labels ("Sessions", "Recent projects"), in the second ink |
+| Body | Hanken Grotesk | 14 on 20 | 400 | 0 | Default interface text |
+| Caption | Fragment Mono | 12 on 17 | 400 | 0 | What names a figure, a path, an address, a state; nothing else |
+| Key cap | Fragment Mono | 11 | 400 | 0 | Inside key caps |
+| Terminal | JetBrains Mono | 14 on 22 | 400, 700 for bold | 0 | Everything on a sheet, and code in a conversation |
+
+- One face for the interface. The second, monospaced, is for captions only. The terminal and
+  code keep JetBrains Mono.
+- Weight 470 for display type is the reference's: between regular and medium, on a variable
+  font. Sentence case everywhere; no capitals for labels, no letterspacing.
+- The fallbacks are the system faces, so the page reads before the fonts load.
+- All three families are under the SIL Open Font License; their licence files are in the
+  bundle beside them (TOOLING.md). Geist stays in the bundle only for the floating Stage's
+  bar, which AppKit draws and which cannot load a web font.
+- The three interface text sizes in Settings stand (0.93, 1, 1.1).
+
+### Colour
+
+| Token | Role | Light | Dark |
+|---|---|---|---|
+| `canvas`, `surface` | The page, and the sheets on it | `#FAFAF8` | `#0B0C0B` |
+| `raised` | Panels and menus over the veil | `#FFFFFF` | `#111211` |
+| `sunken` | A code block in a conversation | `#F2F2EF` | `#171817` |
+| `text` | Ink | `#171817` | `#F2F2EE` |
+| `text2` | Second ink: secondary text, idle words | `#575A57` | `#A6A9A4` |
+| `icon` | Third ink: captions, glyphs, placeholders | `#696C6A` | `#878A85` |
+| `line` | Hairline | `#E2E3DF` | `#222422` |
+| `line2` | Rule: a stronger hairline, field underlines, panel edges | `#C9CBC7` | `#3B3E3B` |
+| `signal`, `ok`, `attn` | The blue as text or a line | `#1747FF` | `#6685FF` |
+| `inv` with `inv-text` | The blue as a fill, with white on it | `#1747FF`, `#FFFFFF` | the same |
+| `veil` | Behind a panel | the page at 84 % | the page at 84 % |
+
+- **One blue, and it means one thing:** this is live, chosen, or needs you. It is the focus
+  ring (1 px, offset 3), the selection, the line under what is at work, the row that is
+  selected, a link under the pointer, and the tab of a session that waits on the person,
+  which is the only filled control in the interface.
+- There is no second accent, no status green or amber in the interface, and no gradient.
+  An agent's own colours on a terminal sheet are the agent's.
+- Contrast on the page, measured: ink 17.0 and second ink 6.7 on light; third ink 5.1; the
+  blue as text 5.9 on light and 5.9 on dark; second ink 8.2 and third ink 5.6 on dark; white
+  on the blue fill 6.2. Nothing that is read is under 4.5.
+- Increased contrast (macOS) folds the second and third inks into the ink and the hairline
+  into the rule.
+
+**Terminal themes** are four, each with all sixteen colours, a resting tone for a sheet that
+is not the focused one of several, and the blue for selection: Paper (`#FAFAF8`, the light
+default), Ink (`#0B0C0B`, the dark default), Midnight (`#0A0F1F`) and Graphite (`#222326`).
+The engine is told the sheet's real colour with no opacity, never "transparent" (D-054).
+
+### Shape, space and depth
+
+- No radius anywhere but 2 px on a key cap. No shadow. No fill but the notice tab, the
+  selection, a switch that is on and a chosen radio.
+- Hierarchy comes from hairlines: `line` between rows and around nothing; `line2` under a
+  field; one full-ink rule at the head of each list (the board, a conversation's composer, a
+  panel's top edge).
+- Space keeps the 4 px base. The page's margin is 3.4 % of the window width, between 28 and
+  48; the gutter between its two halves is 24. The top bar is 52 high and has a hairline
+  under it.
+- Sheets fill the window under the bar, edge to edge, divided by the hairline. With several
+  in sight the focused one carries a 1 px line of the blue along its top; the others rest in
+  the theme's resting tone.
+- Panels (palette, Settings, the Switch, project context, a handoff, Agents) are flat
+  rectangles in `raised` with a `line2` edge and an ink top edge, over the veil. Menus the
+  same.
+- The docked Stage's media is a plain rectangle with square corners and no shadow. The
+  floating Stage is a macOS window and keeps the system's corners.
+
+### Controls
+
+- A button is a word in the second ink that turns to ink under the pointer. The main action
+  of a place is a word with a 1 px underline ("Start", "Send", "Hand over to Claude Code");
+  it turns blue under the pointer. A destructive one is worded, not coloured.
+- A key cap follows the word it belongs to, in the caption face, in a hairline box.
+- Tabs are words on the bar; the one in front has a 1 px ink line on the bar's hairline. A
+  tab can be given a name by the person (double click, or Rename session); the name is kept
+  with the session and told to no agent.
+- A filter is a row of words with small counts; the chosen one is underlined.
+- A field is a line: no box, a `line2` underline that turns blue with the keyboard in it.
+- A switch is a small square track with a square knob; on, it is filled with the blue. A
+  segmented choice is a row of words, the chosen one underlined.
+- Icons remain only where a word cannot stand: the mark, presence glyphs, back, forward and
+  reload in the Stage's address row, close, the chevron of a menu, and the narrow bar.
+
+### The Launchpad
+
+Everything on it does something.
+
+- **Left half:** the mark and name; the headline, which says what the board holds ("Claude
+  Code needs you.", "Two sessions at work.", "Pick up where you left off.", "What are we
+  building?"); the tagline; the composer; the board.
+- **The composer** ("Ask anything, or describe a task"): a field on an ink rule, and under it
+  a row of words: the agent, the folder ("in terminal"), Attach, and Start with its key.
+  Return starts the chosen agent in the chosen folder with the words as its first message
+  (D-055). Attached files are named in the message by their paths; Okkutsu opens none.
+- **The board** ("Sessions"): one row for every session that is open and every one that can
+  be resumed, the ones that need the person first. Filters: All, Needs you, Open, Stopped.
+  Return on the page does what the first row does.
+- **Right half, from 1180 points wide:** a round window, drawn as a 1 px ring in the rule's
+  grey, holding the figure: about 4,500 grains of the ink, 1 to 2 points each, on eleven
+  tilted rings, about one in a hundred of them blue, fading out before the ring. It is the
+  orbit of section 12 redrawn as a stippled figure, with the same behaviour and the same
+  cost limits: ten drawings a second left alone, with the display only while something
+  answers, still under reduced motion and when the window is not in front.
+- Under the figure: a caption in the caption face ("Three agents on this Mac"), New
+  workspace and Open folder with their keys, and the recent projects as a grid of cells
+  under hairlines, each with its key.
+- **Along the foot:** a rail with one column for each agent found, under a hairline. An
+  agent with open sessions says how many and what they do, and its hairline carries the
+  blue; one that is working shows the blue travelling along it. Picking a column opens that
+  agent's start menu.
+- Under 1180 points wide the page is one column with no figure, and scrolls if it must.
+
+### The workspace, the Stage and a conversation
+
+- The bar: project name, tabs as words, New session, then on the right the now-playing
+  chip, Agents, Stage and Commands as words (icons once the window is under 1100 wide).
+- The Stage column: the platform's name and the profile as words with chevrons; Float and
+  Hide as words; an address row with back, forward, reload, the address on an underline in
+  the caption face, and open-in-browser; the media; the title, and a caption line naming the
+  site and that it plays in the Stage; Pause and Mute as words; Smart Focus's state.
+- Back, forward and reload act on the Stage's own history. The address shown is always the
+  host's (`StageController.currentURL`), never the page's own claim (D-045).
+- A conversation is a transcript, not bubbles: the person's turns under a rule with a small
+  "You" caption, the agent's as plain text, a permission request under a blue rule with its
+  answers as words, the composer under an ink rule with Model, Attach and Send.
+
+### Motion
+
+Section 12's four rules stand unchanged. The curves are now the reference's: `cubic-bezier(0.22,
+1, 0.36, 1)` for what arrives and changes, `cubic-bezier(0.65, 0, 0.35, 1)` where something
+travels. Under the pointer 170 ms; a state changing 280 ms. Underlines and the blue lines grow
+from their left end. Nothing new moves when nothing is happening.
+
+### Not verified
+
+Everything in this section was looked at in Chromium with a stand-in host, in both
+appearances, at 1440 by 900 and narrower. How Hanken Grotesk's weight 470 and the 1 px
+hairlines look in WebKit on a Mac display, and the native window's and floating Stage's
+colours, are not verified until a Mac build is looked at (RELEASE-READINESS.md).

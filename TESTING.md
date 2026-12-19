@@ -13,7 +13,7 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
 | Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 with the real agents (55 of 58: not a pass). Commit `b898598`: A-1 with the disk image, A-3 (114 interface), A-2 (311 of 311, the window in front, nothing "not checked"), and A-7 with the real agents, 62 of 62: v0.2's gate, the last of the three. Commits `8cdc859` and `0ca4dca`, labeled 0.3.0: A-1 with the disk image, A-3, and A-2 of the copy installed from the disk image (below) | 14 Dec 2026 |
 | CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface); commit `985286e`: A-1 with the disk image, A-2 (302 of 302), the crash run (17 of 17), A-3 (231 Swift, 114 interface); commit `0ca4dca`, the code of 0.3.0: the same, with 232 Swift tests | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3, 328 with the polish of 19 Dec) and the interface unit tests (123). Not macOS verification | 19 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 **The release, 14 December.** The development Mac built `0.3.0` twice, and each time checked
@@ -35,7 +35,7 @@ cd app && scripts/build.sh
 
 Produces `app/build/Okkutsu.app` (ad-hoc signed, 5.5 MB with v0.3; the disk image 2.5 MB); `--dmg` also writes
 `app/build/Okkutsu-<version>.dmg`; `--debug` enables the web inspector. The first build installs the npm
-packages (xterm.js, Geist, JetBrains Mono).
+packages (xterm.js and the typefaces: Hanken Grotesk, Fragment Mono, JetBrains Mono, Geist).
 
 **First launch (ad-hoc signed, not notarized).** macOS refuses to open a downloaded copy the first
 time. Control-click `Okkutsu.app`, choose Open, then Open in the dialog; or allow it in System
@@ -396,7 +396,10 @@ adds the orbit answering a pointer and an agent, Low Power Mode, what arrives an
 that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
 bar's controls measured where they come to stand, and all of it cut under reduced motion. 312
 with v0.3, which adds the Agents panel from an empty allow list to three agents side by side
-(A-8), and that each answer of a permission request says which kind it is. It runs in CI on Linux.
+(A-8), and that each answer of a permission request says which kind it is. 328 with the polish
+of 19 December, which adds the Stage's back, forward, reload and address, and a tab's own name;
+its pictures (`--shots <dir>`) are how the new look (DESIGN.md 21) was gone through screen by
+screen. It runs in CI on Linux.
 Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
 the same page for looking at by hand.
 

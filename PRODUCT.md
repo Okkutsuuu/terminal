@@ -10,9 +10,10 @@ terminal is the product: real pseudo-terminals, a native shell, and the agents p
 (Claude Code, Codex, Grok Build, OpenCode) running unmodified. Around it, Okkutsu adds a Stage for media while
 an agent works, and Smart Focus, which tells the person when an agent is waiting for them.
 
-The approved visual direction is **Zero Gravity** ([DESIGN.md](DESIGN.md)). It is not to be
-redesigned. Changes to it happen only when a verified technical limit requires one, and are
-recorded in [DECISIONS.md](DECISIONS.md).
+The approved design is [DESIGN.md](DESIGN.md): **Zero Gravity** for what the interface does, and
+since 19 December 2026 its section 21 for how it looks, by the owner's direction (D-053). It is
+not to be redesigned. Changes to it happen only when the owner asks or a verified technical
+limit requires one, and are recorded in [DECISIONS.md](DECISIONS.md).
 
 ## Who it is for
 
@@ -37,7 +38,7 @@ no telemetry.
 | Sign-in | Browser-connected fallback where a site refuses sign-in inside an embedded view |
 | Smart Focus | Knows when an agent waits for the person; marks the session; optionally quiets media |
 | Palette | Command palette (`⇧⌘P`) reaching every action |
-| Appearance | Light and dark interface, independent terminal themes (Paper, Graphite) |
+| Appearance | Light and dark interface, independent terminal themes (Paper, Ink, Midnight, Graphite since 0.3.0) |
 | Packaging | Standard macOS application packaging |
 
 ## Behaviour decided by the product owner
@@ -55,6 +56,12 @@ the agent continues working. Okkutsu never resumes something the person paused b
 **Launch.** Show the Launchpad when there is no workspace to restore; otherwise restore the previous
 workspace where technically possible. Startup preference: Restore previous workspace, Always show
 Launchpad, or Open a fresh terminal.
+
+**The look (19 December 2026).** The owner asked for the interface to be redrawn with the feel
+of ontivum.com, and for 0.3 to be polished to the point of release before anything is built on
+it. Okkutsu is a terminal for people who work in a command line, set beside Warp and Ghostty
+rather than beside chat applications. DESIGN.md section 21 and DECISIONS.md D-053 hold the
+result; where the lines below name Zero Gravity's look, section 21 has replaced it.
 
 **Logo (13 December 2026).** The sleeping cat in `design/brand/Okkutsu-Final` is the final logo:
 the app icon and the mark inside the app (DECISIONS.md D-021).
