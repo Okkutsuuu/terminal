@@ -14,8 +14,10 @@ for a in "$@"; do
   esac
 done
 
-# Exactly the versions in package-lock.json.
-[[ -d node_modules/@xterm/xterm ]] || npm ci --no-audit --no-fund
+# Exactly the versions in package-lock.json. They are installed again whenever the lock file
+# is newer than what is installed (npm's own record of it): a checkout that still holds an
+# earlier version's packages would otherwise build without the ones added since.
+[[ -e node_modules/.package-lock.json && ! package-lock.json -nt node_modules/.package-lock.json ]] || npm ci --no-audit --no-fund
 swift build -c $CONF
 
 NAME=$(python3 -c 'import json;print(json.load(open("config/branding.json"))["appName"])')
