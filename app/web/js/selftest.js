@@ -885,6 +885,13 @@ export async function run(ctx) {
     // The headline says what the board holds: nothing is open yet, so it greets, with or without a history.
     const head = lp ? lp.querySelector('h1').textContent.replace(/\s+/g, ' ').trim() : '';
     check('launchpad_headline', head === 'Pick up where you left off.' || head === 'What are we building?', head);
+    // The interface's faces are its own, from the bundle. One that did not load would be drawn
+    // in a face of the system's, and nothing else in this run would notice.
+    const faces = {};
+    for (const f of ['470 16px "Hanken Grotesk"', '400 12px "Fragment Mono"', '400 13px "JetBrains Mono"']) {
+      faces[f] = await document.fonts.load(f).then((l) => l.map((x) => x.status).join() || 'none', (e) => `failed: ${e && e.name}`);
+    }
+    check('interface_faces_loaded', Object.values(faces).every((v) => /^loaded(,loaded)*$/.test(v)), faces);
     const canvas = document.querySelector('.launchpad canvas.orbit');
     // Under 1180 points wide the Launchpad has no orbit (DESIGN.md), so a small screen cannot check it.
     const wide = innerWidth >= 1180;

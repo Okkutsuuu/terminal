@@ -422,7 +422,7 @@ final class SelfTest {
             ui.draw(in: rect)
             if let stage, let f = frame {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                NSBezierPath(rect: f).addClip()
                 stage.draw(in: f)
                 NSGraphicsContext.restoreGraphicsState()
             }
@@ -446,7 +446,7 @@ final class SelfTest {
             ui.draw(in: NSRect(origin: .zero, size: size))
             if let stage, let f = frame {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                NSBezierPath(rect: f).addClip()
                 stage.draw(in: f)
                 NSGraphicsContext.restoreGraphicsState()
             }
