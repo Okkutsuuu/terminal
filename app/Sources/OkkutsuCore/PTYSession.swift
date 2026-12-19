@@ -29,15 +29,21 @@ public final class PTYSession {
     /// True once the process has ended. Its process id means nothing after that.
     public var exited: Bool { exitCode != nil }
 
+    /// Why the system last refused a terminal or a process to a session being started (an
+    /// `errno`), also when asking again then worked; 0 while it never has. Main queue only.
+    public private(set) static var lastSpawnRefusal: Int32 = 0
+
     /// Spawns `argv` on a new terminal. `argv[0]` may differ from `path` ("-zsh" for a login shell).
     public init?(id: Int, path: String, argv: [String], env: [String: String], cwd: String?, cols: UInt16, rows: UInt16,
                  replayCapacity: Int = ReplayBuffer.defaultCapacity) {
         self.id = id
         let envList = env.map { "\($0.key)=\($0.value)" }
         var master: Int32 = -1
+        var refused: Int32 = 0
         let child: pid_t = withCStrings(argv) { argvPtr in
-            withCStrings(envList) { envPtr in okk_pty_spawn(path, argvPtr, envPtr, cwd, cols, rows, &master) }
+            withCStrings(envList) { envPtr in okk_pty_spawn(path, argvPtr, envPtr, cwd, cols, rows, &master, &refused) }
         }
+        if refused != 0 { PTYSession.lastSpawnRefusal = refused }
         guard child > 0, master >= 0 else { return nil }
         pid = child
         size = (cols, rows)
