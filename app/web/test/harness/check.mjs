@@ -133,6 +133,66 @@ try {
   await page.mouse.move(300, 700);
   await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false, lowPower: false }));
 
+  // ---------- the Launchpad's composer: an agent started with what the person typed (D-055) ----------
+  {
+    const twoAgents = [{ id: 'claude', name: 'Claude Code', path: '/x/claude', canResume: true }, { id: 'opencode', name: 'OpenCode', path: '/x/opencode', canResume: false }];
+    const recents = [{ name: 'api', path: '/Users/you/api', openedAt: Date.now() - 3600e3 }];
+    const p2 = await open({ agents: twoAgents, recents, files: ['/Users/you/api/src/retry.ts', '/Users/you/api/notes.txt'] });
+    const spawns = () => p2.evaluate(() => window.__host.log.filter((m) => m.type === 'spawn').map((m) => ({ agent: m.agent || null, cwd: m.cwd, ask: m.ask === undefined ? null : m.ask, handoff: m.handoff === undefined ? null : m.handoff })));
+    const note = () => p2.locator('.lp-ask .lpa-note').textContent();
+    const startOff = () => p2.evaluate(() => document.querySelector('.lp-ask .lpa-send').disabled);
+    await p2.waitForSelector('.lp-ask textarea');
+    const row = await p2.evaluate(() => ({ chips: [...document.querySelectorAll('.lp-ask .lpa-chip')].map((b) => b.textContent.trim()), send: document.querySelector('.lp-ask .lpa-send').disabled, label: document.querySelector('.lp-ask textarea').getAttribute('aria-label') }));
+    check('the composer names the agent and the folder it would start, and waits for words', row.chips.join('|') === 'Claude Code|inapi' && row.send === true && !!row.label, row);
+    // Any key that types, anywhere on the page, goes to the composer.
+    await p2.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+    await p2.keyboard.type('f');
+    check('a key that types goes to the composer wherever the keyboard was', await p2.evaluate(() => document.activeElement === document.querySelector('.lp-ask textarea') && document.activeElement.value === 'f'));
+    // Words an agent would read as one of its options are refused here, before anything starts.
+    await p2.fill('.lp-ask textarea', '--dangerously-skip-permissions');
+    await p2.keyboard.press('Enter');
+    await p2.waitForTimeout(150);
+    check('words that start with a dash start nothing, and the composer says why', /cannot start with a dash/.test(await note()) && await startOff() && (await spawns()).length === 0 && await p2.evaluate(() => !!document.querySelector('.launchpad')), { note: await note(), spawns: await spawns() });
+    // An agent with no place for a first message is not started with one.
+    await p2.fill('.lp-ask textarea', 'fix the build');
+    await p2.click('.lp-ask .lpa-chip >> nth=0');
+    await p2.waitForSelector('.menu');
+    const offered = await p2.evaluate(() => [...document.querySelectorAll('.menu .mrow, .menu .row')].map((r) => ({ t: r.textContent, off: r.disabled || r.getAttribute('aria-disabled') === 'true' })));
+    check('the agent menu marks an agent that takes no first message', offered.some((r) => /OpenCode/.test(r.t) && /Takes no first message/.test(r.t) && r.off) && offered.some((r) => /Claude Code/.test(r.t) && !r.off), offered);
+    await p2.keyboard.press('Escape');
+    await p2.waitForFunction(() => !document.querySelector('.menu'), null, { timeout: 2000 }).catch(() => null);
+    // Attached files are named after the words, one path a line; shift-return is a new line.
+    await p2.click('.lp-ask .lpa-btn');
+    await p2.waitForSelector('.lp-ask .lpa-file');
+    const chips = await p2.locator('.lp-ask .lpa-file').allTextContents();
+    check('attached files are shown by name', chips.map((c) => c.trim()).join('|') === 'retry.ts|notes.txt', chips);
+    await p2.focus('.lp-ask textarea');
+    await p2.keyboard.press('End');
+    await p2.keyboard.press('Shift+Enter');
+    await p2.keyboard.type('then run the tests');
+    check('shift-return is a new line and starts nothing', (await p2.inputValue('.lp-ask textarea')) === 'fix the build\nthen run the tests' && (await spawns()).length === 0);
+    await p2.keyboard.press('Enter');
+    await p2.waitForFunction(() => window.__host.log.some((m) => m.type === 'spawn'), null, { timeout: 4000 }).catch(() => null);
+    await p2.waitForFunction(() => !document.querySelector('.launchpad:not(.leaving)'), null, { timeout: 4000 }).catch(() => null);
+    const started = await spawns();
+    check('return starts the chosen agent in the chosen folder with the words and the files named', started.length === 1 && started[0].agent === 'claude' && started[0].cwd === '/Users/you/api'
+      && started[0].ask === 'fix the build\nthen run the tests\n\n/Users/you/api/src/retry.ts\n/Users/you/api/notes.txt' && started[0].handoff === null, started);
+    const given = await p2.evaluate(() => Object.values(window.__host.sessions).filter((x) => x.agent).map((x) => ({ prompt: x.prompt, asked: x.asked })));
+    check('the host gave the agent those words as its first message', given.length === 1 && given[0].asked === true && given[0].prompt === started[0].ask, given);
+    check('nothing was typed into the terminal for it', await p2.evaluate(() => !window.__host.log.some((m) => m.type === 'input' && /fix the build/.test(m.data || ''))));
+    // Back on the Launchpad the composer is empty: what was sent is gone from it.
+    await p2.evaluate(() => window.okk.command('workspace.launchpad'));
+    await p2.waitForSelector('.launchpad:not(.leaving) .lp-ask textarea');
+    check('what was sent is gone from the composer', (await p2.inputValue('.lp-ask textarea')) === '' && (await p2.locator('.lp-ask .lpa-file').count()) === 0);
+    // Return on nothing typed starts no agent: it does what the board's first row does.
+    const before = (await spawns()).length;
+    await p2.focus('.lp-ask textarea');
+    await p2.keyboard.press('Enter');
+    await p2.waitForTimeout(300);
+    check('return on nothing typed starts no agent with a message', (await spawns()).slice(before).every((x) => x.ask === null), (await spawns()).slice(before));
+    await p2.context().close();
+  }
+
   // ---------- a session: output is drawn and acknowledged ----------
   await page.evaluate(() => window.okk.command('workspace.new'));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });

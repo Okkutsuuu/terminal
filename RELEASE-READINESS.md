@@ -88,17 +88,18 @@ is merged or released. CHANGELOG.md says what changed for a person; D-053 to D-0
 | What | Where | Result |
 |---|---|---|
 | The interface's unit tests (`npm test`) | Cloud container, Node 22 | 123 of 123. New: the board and the headline, the composer's rules, the terminal's colours as the engine is told them (D-054), the four themes, the figure's model and drawing, a tab's name |
-| The interface in Chromium with a stand-in host (`npm run check`) | Cloud container | 328 of 328. New: the Stage's back, forward, reload and address; a tab renamed, kept, and given back; everything earlier on the new markup |
+| The interface in Chromium with a stand-in host (`npm run check`) | Cloud container, and CI on Linux | 339 of 339 (328 at `e3c083b`, before the composer's own checks). New: the composer from the first key to the agent's first message, with a dash refused, files named and nothing typed into a terminal; the Stage's back, forward, reload and address; a tab renamed, kept, and given back; everything earlier on the new markup |
+| Build, XCTest, self-test and crash run | CI, macOS 26, commit `e3c083b` | Compiles; 234 XCTest cases (two new, for a typed first message); self-test 302 of 302 with the new interface; crash run 17 of 17; interface unit tests 123 of 123 |
 | Every screen in both appearances | Chromium, 1440 by 900 and narrower, by eye | Launchpad (empty, with history, with live sessions, narrow), workspace, split, Stage (empty, playing, menu, profiles), palette, menus, Settings, a conversation and its permission request, the Switch, project context, a handoff, Agents (draft, run, brief, review) |
 | Contrast of the colour pairs the look relies on | Computed | Ink 17.0 and second ink 6.7 on the light page, third ink 5.1, the blue as text 5.9 on both pages, second and third ink 8.2 and 5.6 on the dark page, white on the blue 6.2 |
 
 ### Not verified yet
 
-- **Everything in Swift.** The host's part (a typed first message, the file panel, the
-  Stage's history, the window's and the floating Stage's colours, the docked media without
-  shadow or corners, the Rename Session menu item, the theme list) was written without a
-  compiler. CI on macOS is the first place it is compiled, tested and driven by the
-  self-test.
+- **The host's new paths, run for real.** They were written without a compiler and now
+  build and pass in CI, but no test on macOS goes through them: `spawn` with typed words, the
+  file panel, back, forward and reload in the Stage, the Rename Session menu item and its
+  key, the window's and the floating Stage's colours, the docked media without shadow or
+  corners. A Mac and a person are the test.
 - **The look in WebKit on a Mac display:** 1 px hairlines, Hanken Grotesk at weight 470, the
   figure on its canvas at the display's own density, the window's own background at the
   edges while it resizes.

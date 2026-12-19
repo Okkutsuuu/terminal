@@ -60,7 +60,7 @@ function refusal() {
   const a = agent();
   if (!S.agentsChecked) return 'Looking for coding agents on this Mac…';
   if (!a) return 'No coding agent found on this Mac.';
-  if (!takes(a.id)) return `${a.name} has no place for a first message. Start it from its own pill instead.`;
+  if (!takes(a.id)) return `${a.name} has no place for a first message. Start it from its name at the foot of the page instead.`;
   return askRefusal(composed(input.value, st.files));
 }
 

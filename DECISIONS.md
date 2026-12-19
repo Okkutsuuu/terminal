@@ -1216,7 +1216,8 @@ dark; an interface kit or an animation library (AGENTS.md).
 Verified: every screen in Chromium with a stand-in host, both appearances, by the interface
 checks (TESTING.md A-5) and by eye. Not verified: WebKit on a Mac display (hairlines at
 1 px, weight 470 of a variable font), and the native window's and the floating Stage's
-colours, which were written without a compiler.
+colours, which were written without a compiler; they build in CI (commit `e3c083b`) and
+have not been seen.
 
 ## D-054 The terminal engine is told the sheet's real colour, with no opacity (accepted, 19 Dec 2026)
 
@@ -1268,5 +1269,6 @@ Rejected: opening the agent and typing the words into its terminal (Okkutsu neve
 an agent); a confirmation sheet like a handoff's (there is nothing to review that the person
 did not just type).
 
-Verified: unit tests in the interface; the host's tests (`AgentCatalogTests`) were written
-without a compiler and wait for CI. Not verified: with a real agent on a Mac.
+Verified: unit tests and browser checks in the interface; the host's tests
+(`AgentCatalogTests`) pass in CI on macOS (commit `e3c083b`). Not verified: `spawn` taking
+the words in the real app, and a real agent given them.

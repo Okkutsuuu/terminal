@@ -26,13 +26,13 @@ and Ghostty as a terminal, not beside chat applications.
 
 | Part | State |
 |---|---|
-| The look (DESIGN.md 21, D-053): `web/js/tokens.js`, `web/css/app.css` rewritten, every screen redrawn | Done in the interface. 328 browser checks and 123 unit tests pass; every screen looked at in both appearances in Chromium. Pictures sent to the owner, whose verdict is open. Not seen in WebKit on a Mac |
-| The Launchpad: composer, board, recent projects, agent rail, the figure (`launchpad.js`, `ask.js`, `board.js`, `orbit.js`) | Done; unit tests and browser checks. A typed first message (D-055) reaches the host as `ask` on `spawn` |
-| The Stage: back, forward, reload, address (`stageui.js`, `Stage.swift`) | Interface done and checked in the browser. The Swift was written without a compiler |
+| The look (DESIGN.md 21, D-053): `web/js/tokens.js`, `web/css/app.css` rewritten, every screen redrawn | Done in the interface. 339 browser checks and 123 unit tests pass; every screen looked at in both appearances in Chromium. Pictures sent to the owner, whose verdict is open. Not seen in WebKit on a Mac |
+| The Launchpad: composer, board, recent projects, agent rail, the figure (`launchpad.js`, `ask.js`, `board.js`, `orbit.js`) | Done; unit tests and browser checks (the composer from the first key to the agent's first message). A typed first message (D-055) reaches the host as `ask` on `spawn`; the host's cleaning of it has XCTest cases, its `spawn` branch no test on macOS |
+| The Stage: back, forward, reload, address (`stageui.js`, `Stage.swift`) | Interface done and checked in the browser. The Swift compiles and the self-test still passes with it; no test on macOS presses back, forward or reload |
 | The black block (D-054) | Fixed in `tokens.js`; unit tests; seen fixed in Chromium with the DOM renderer. Not seen with WebGL on a Mac |
-| `⇧⌘U` to the session that needs you; a tab's own name (`⇧⌘I` or a double click); shift-return as a new line in an agent's terminal | Done in the interface; browser checks for the name. The menu item and its enabling are Swift written without a compiler. Shift-return needs a Mac and a real agent |
-| Swift touched: `App.swift` (`ask`, `files.choose`, Stage history, window colour, menu enabling), `Agents.swift` (`typedFirstMessage`), `Stage.swift` (history, flat media), `FloatingStage.swift` (colours), `Menus.swift`, `Settings.swift` (themes), `AgentCatalogTests.swift` | **Unverified until CI compiles and runs it.** Read the CI result before believing any of it |
-| `web/js/selftest.js` | The headline check follows the new Launchpad. Every class it names still exists; whether each step still passes is CI's to say |
+| `⇧⌘U` to the session that needs you; a tab's own name (`⇧⌘I` or a double click); shift-return as a new line in an agent's terminal | Done in the interface; browser checks for the name. The menu item and its enabling compile in CI. Shift-return needs a Mac and a real agent |
+| Swift touched: `App.swift` (`ask`, `files.choose`, Stage history, window colour, menu enabling), `Agents.swift` (`typedFirstMessage`), `Stage.swift` (history, flat media), `FloatingStage.swift` (colours), `Menus.swift`, `Settings.swift` (themes), `AgentCatalogTests.swift` | Written without a compiler, then CI on macOS at commit `e3c083b`: it compiles, 234 XCTest cases pass, self-test 302 of 302, crash run 17 of 17. What that proves: it builds, the new unit tests pass, and nothing that worked broke. What it does not: the new paths themselves (`ask` on `spawn`, the file panel, the Stage's history, the window's colours) run in no test on macOS |
+| `web/js/selftest.js` | The headline check follows the new Launchpad. 302 of 302 in CI on macOS with the new interface |
 
 ## What works, and how sure we are
 
@@ -94,8 +94,10 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 
 ## How to resume
 
-0. The polish is in flight (above). Its next steps: read CI for the branch's head, repair
-   what the compiler or the self-test finds, then build on the development Mac and look.
+0. The polish is in flight (above), in draft pull request #5 against
+   `claude/project-thread-aay4yc`. CI is green for it. Its next step is a build on the
+   development Mac, to look at it in WebKit and to try what no test reaches
+   (RELEASE-READINESS.md, "0.3.0, polished").
 1. Read AGENTS.md, then this file, then PROGRESS.md. Every gate up to 0.3.0 is met; what
    comes next is the owner's to choose (ROADMAP.md, "After v0.3"), and a build ahead of its
    gates is labeled a candidate (D-052). Still unproven with the real programs: how they

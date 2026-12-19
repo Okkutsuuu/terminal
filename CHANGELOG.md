@@ -38,11 +38,11 @@ terminal themes are Paper and Ink, with Midnight and Graphite to choose.
   dim or inverse character. It is now told the sheet's real colour.
 - Programs that ask the terminal for its background colour are told the theme's, not black.
 
-**Not verified yet.** All of this was checked in Chromium with a stand-in host (328 interface
-checks) and by unit tests. The app's own code for it was written without a compiler and
-waits for CI and for a build on the development Mac; shift-return, pasting a screenshot and
-dragging a file from the Finder need a person at that Mac. RELEASE-READINESS.md has the
-list.
+**Not verified yet.** All of this was checked in Chromium with a stand-in host (339 interface
+checks) and by unit tests, and it builds and passes in CI on macOS. It has not been built or
+seen on the development Mac; shift-return, the Stage's back button on a real site, pasting a
+screenshot and dragging a file from the Finder need a person at that Mac.
+RELEASE-READINESS.md has the list.
 
 ## 0.3.0 — 14 December 2026 (Orchestration, not yet released)
 
