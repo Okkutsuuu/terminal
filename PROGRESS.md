@@ -33,13 +33,13 @@ terminal gone. The row "0.3.0, polished" below says where that stands.
 | Brand | The owner's sleeping-cat logo is the app icon and the in-app mark (D-021) |
 | v0.2.1 | Orbital Motion: the orbit answers the pointer and the agent being chosen, things arrive and leave, layout eases without moving terminal text, all of it off under reduced motion (D-046). Reviewed independently and repaired; green in CI; built, tested and measured on the development Mac (self-test 242 of 242, later 311 of 311 with everything since). The working arc's cost found there is repaired and measured again: 3.1 % of a core in all, what an idle shell costs |
 | v0.3 | Orchestration: a run of tasks the person writes, a working copy per task, briefs read before they are sent, evidence from git and the tests, bounded loops, changes shown and staged, limits counted by the host (ORCHESTRATION.md, D-047 to D-051). Reviewed twice independently and repaired. In CI on macOS and on the development Mac the self-test works two whole runs with a stand-in agent and the real git (311 of 311 there; last at commit `0ca4dca`, with the copy installed from the disk image). Run once with the real Claude Code and Grok Build on the development Mac: 26 of 26 (RELEASE-READINESS.md) |
-| 0.3.0, polished | A new look (DESIGN.md 21, D-053): one typeface, hairlines, words for controls, one blue; light and dark. The Launchpad has a composer that starts an agent with what is typed (D-055), a board of sessions, recent projects and a rail of agents. The Stage has back, forward, reload and an address. The black block behind dim and inverse terminal text is fixed (D-054). `⇧⌘U` goes to the session that needs you; a tab can be renamed; shift-return in an agent's terminal is a new line. Verified in Chromium with a stand-in host (123 unit tests, 339 browser checks, every screen looked at in both appearances) and in CI on macOS (commit `e3c083b`: builds, 234 XCTest cases, self-test 302 of 302, crash run 17 of 17). Not yet built or seen on the development Mac; the host's new paths run in no test there (RELEASE-READINESS.md) |
+| 0.3.0, polished | A new look (DESIGN.md 21, D-053): one typeface, hairlines, words for controls, one blue; light and dark. The Launchpad has a composer that starts an agent with what is typed (D-055), a board of sessions, recent projects and a rail of agents. The Stage has back, forward, reload and an address. The black block behind dim and inverse terminal text is fixed (D-054). `⇧⌘U` goes to the session that needs you; a tab can be renamed; shift-return in an agent's terminal is a new line. Verified in Chromium with a stand-in host (123 unit tests, 339 browser checks, every screen looked at in both appearances) and in CI on macOS (commit `e3c083b`: builds, 234 XCTest cases, self-test 302 of 302, crash run 17 of 17). Built on the development Mac (commit `f60b85a`: no compiler warnings, the disk image made, 123 interface and 234 Swift tests) but not yet opened there; the host's new paths run in no test (RELEASE-READINESS.md) |
 | Packaging | `scripts/build.sh` builds the app and, with `--dmg`, the disk image `Okkutsu-0.3.0.dmg`, from the lock file. Ad-hoc signed; not notarized. Built from commit `0ca4dca` on the development Mac, verified, and the app installed from it passed the self-test (RELEASE-READINESS.md, "What is handed over") |
 
 ## Next
 
-First, the polish of 19 December (above, draft pull request #5): a build on the
-development Mac to look at the new look in WebKit and to try what only a Mac can show
+First, the polish of 19 December (above, draft pull request #5): the self-test of the
+build on the development Mac, and a look at the new look in WebKit there, to try what only a Mac can show
 (RELEASE-READINESS.md, "0.3.0, polished", "Not verified yet"). The owner has been sent
 pictures of the new look and has not yet said that it is the one.
 
@@ -139,5 +139,10 @@ what would do most for a person using it, in order. In short:
 - Pictures of the interface taken in headless Chromium at two pixels to a point do not show
   the terminal's WebGL drawing; a script that takes them must switch the engine to its DOM
   renderer first. The checks themselves run with WebGL as shipped.
+- `scripts/build.sh` installs the packages whenever `package-lock.json` is newer than
+  `node_modules/.package-lock.json`. Before `f60b85a` it looked only for xterm.js, so a
+  checkout with an older `node_modules` built without packages added since. CI never sees
+  that: it starts clean. A change to the packages is worth one build on a Mac that has the
+  old ones.
 - ontivum.com cannot be reached from the cloud containers. What was read of it, on the
   development Mac, is in `app/results/ref-ontivum/` there (not committed).
