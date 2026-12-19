@@ -133,6 +133,9 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
       document.addEventListener('play', (e) => { if (hold) { hold = false; if (Date.now() - touched > 1000) e.target.pause(); } keep(e); post(); }, true);
       document.addEventListener('volumechange', (e) => { keep(e); post(); }, true);
       for (const ev of ['pause', 'ended', 'loadedmetadata', 'emptied']) document.addEventListener(ev, post, true);
+      // A site that goes back or forward among its own pages without loading one: said at
+      // once, so the Stage's address and its back and forward controls follow the press.
+      for (const ev of ['popstate', 'hashchange']) window.addEventListener(ev, post);
       setInterval(post, 1000);
       window.__okk = {
         play() { const v = main(); if (v) return v.play().then(() => true, () => false); return false; },

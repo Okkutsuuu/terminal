@@ -190,6 +190,16 @@ final class SelfTest {
             s.webView.loadHTMLString("<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>",
                                      baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
             reply(nil, nil)
+        case "test.stageStep":
+            // As a site does that shows another of its pages without loading one: a new entry
+            // in the Stage's history, on the run's own page. Nothing is asked of the network.
+            let named = (b["path"] as? String ?? "/").filter { $0.isLetter || $0 == "/" }
+            let step = named.hasPrefix("/") ? named : "/"
+            Task {
+                guard let s = self.app.stageController else { reply(["error": "no Stage"], nil); return }
+                let r = await s.pageWorld("history.pushState(null, '', '\(step)'); return { path: location.pathname, entries: history.length };")
+                reply(r ?? NSNull(), nil)
+            }
         case "test.stageMark":
             // Reads, and with `set` first writes, a mark in the page's own storage. It lives in
             // the website data store of the profile in use.
