@@ -44,7 +44,7 @@ terminal themes are Paper and Ink, with Midnight and Graphite to choose.
 
 **Not verified yet.** All of this was checked in Chromium with a stand-in host (339 interface
 checks) and by unit tests, and it builds and passes in CI on macOS, where the app's own
-self-test also goes through the composer and the Stage's back, forward and reload (322
+self-test also goes through the composer and the Stage's back, forward and reload (323
 checks). It builds on the development Mac and is installed there for the owner to try; its
 self-test has not run on that Mac yet. Shift-return, a typed first message to a real agent,
 the Stage's back button on a real site, pasting a screenshot and dragging a file from the
