@@ -11,7 +11,8 @@ const app = path.resolve(here, '../../..');
 const mod = path.join(app, 'node_modules');
 const X = path.join(mod, '@xterm');
 const J = path.join(mod, '@fontsource/jetbrains-mono');
-const G = path.join(mod, 'geist/dist/fonts/geist-sans');
+const HG = path.join(mod, '@fontsource-variable/hanken-grotesk/files');
+const FM = path.join(mod, '@fontsource/fragment-mono/files');
 
 const vendor = {
   'xterm.js': `${X}/xterm/lib/xterm.js`, 'xterm.css': `${X}/xterm/css/xterm.css`,
@@ -46,7 +47,8 @@ function resolve(url) {
     return { body: css, type: 'text/css' };
   }
   if (u.startsWith('/fonts/jetbrains/')) return { file: path.join(J, 'files', path.basename(u)) };
-  if (u.startsWith('/fonts/')) return { file: path.join(G, path.basename(u)) };
+  if (u.startsWith('/fonts/hanken/')) return { file: path.join(HG, path.basename(u)) };
+  if (u.startsWith('/fonts/fragment/')) return { file: path.join(FM, path.basename(u)) };
   if (u.startsWith('/config/')) return { file: path.join(app, 'config', path.basename(u)) };
   if (u.startsWith('/js/') || u.startsWith('/css/')) {
     const f = path.join(app, 'web', u);

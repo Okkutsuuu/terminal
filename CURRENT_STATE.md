@@ -1,10 +1,12 @@
 # Current state
 
-One page for whoever picks this up next, person or agent. Updated 14 December 2026.
+One page for whoever picks this up next, person or agent. Updated 19 December 2026.
 
 ## Where the code is
 
-- Working branch: `claude/project-thread-aay4yc`, in draft pull request #4 against
+- Working branch since 19 December: `claude/project-thread-nveubp`, the polish of 0.3.0,
+  stacked on `claude/project-thread-aay4yc`. "In flight" below says what it holds.
+- The 0.3.0 that met its gates: `claude/project-thread-aay4yc`, in draft pull request #4 against
   `feat/v0.1-app`. It holds everything of `claude/project-thread-zzyu4e` (draft pull request
   #3, which it supersedes) and the commits since. `feat/v0.1-app` is pull request #2, stacked
   on `phase0/feasibility` (pull request #1). `main` holds only the design commit. Nothing is
@@ -14,6 +16,25 @@ One page for whoever picks this up next, person or agent. Updated 14 December 20
   (D-052, RELEASE-READINESS.md): v0.2's acceptance run with the real agents (62 of 62, at its
   fourth try), v0.2.1's working arc measured again, and v0.3's run of two tasks with the real
   agents (26 of 26). The disk image is `Okkutsu-0.3.0.dmg`, signed ad hoc and not notarized.
+
+## In flight: 0.3.0, polished (19 December 2026)
+
+The owner used 0.3.0 and asked for it to be made ready to release before anything is built
+on it: a new look with the feel of ontivum.com, a Launchpad that does things, a Stage that
+reads like a browser, the black block in the terminal gone. Okkutsu is to stand beside Warp
+and Ghostty as a terminal, not beside chat applications.
+
+| Part | State |
+|---|---|
+| The look (DESIGN.md 21, D-053): `web/js/tokens.js`, `web/css/app.css` rewritten, every screen redrawn | Done in the interface. 339 browser checks and 123 unit tests pass; every screen looked at in both appearances in Chromium. Pictures sent to the owner, whose verdict is open. Not seen in WebKit on a Mac |
+| The Launchpad: composer, board, recent projects, agent rail, the figure (`launchpad.js`, `ask.js`, `board.js`, `orbit.js`) | Done; unit tests and browser checks (the composer from the first key to the agent's first message). A typed first message (D-055) reaches the host as `ask` on `spawn`; the host's cleaning of it has XCTest cases, its `spawn` branch no test on macOS |
+| The Stage: back, forward, reload, address (`stageui.js`, `Stage.swift`) | Interface done and checked in the browser. The Swift compiles and the self-test still passes with it; no test on macOS presses back, forward or reload |
+| The black block (D-054) | Fixed in `tokens.js`; unit tests; seen fixed in Chromium with the DOM renderer. Not seen with WebGL on a Mac |
+| `⇧⌘U` to the session that needs you; a tab's own name (`⇧⌘I` or a double click); shift-return as a new line in an agent's terminal | Done in the interface; browser checks for the name. The menu item and its enabling compile in CI. Shift-return needs a Mac and a real agent |
+| Swift touched: `App.swift` (`ask`, `files.choose`, Stage history, window colour, menu enabling), `Agents.swift` (`typedFirstMessage`), `Stage.swift` (history, flat media), `FloatingStage.swift` (colours), `Menus.swift`, `Settings.swift` (themes), `AgentCatalogTests.swift` | Written without a compiler, then CI on macOS at commit `e3c083b`: it compiles, 234 XCTest cases pass, self-test 302 of 302, crash run 17 of 17. What that proves: it builds, the new unit tests pass, and nothing that worked broke. What it does not: the new paths themselves (`ask` on `spawn`, the file panel, the Stage's history, the window's colours) run in no test on macOS |
+| `web/js/selftest.js` | The headline check follows the new Launchpad. Two new steps: the Stage's back, forward and reload on a page of the run's own, and the Launchpad's composer into a conversation with the stand-in agent. A check that the three typefaces load from the bundle. 323 of 323 in CI on macOS at commit `7b70580` |
+| `Sources/CPTY/cpty.c`, `PTYSession.swift` | A session's start that the system refuses is asked for again, three more times at most, and its reason is kept (`PTYSession.lastSpawnRefusal`). One of 42 starts failed once in CI at `eebdfbf` with nothing to say why; the cause is not known. Builds and passes in CI at `9f42e8b` |
+| Development Mac | Commit `f60b85a`: builds with no compiler warnings (the four linker search-path warnings only); the disk image made, 2,555,239 bytes, SHA-256 `efa2367b3a5ac9fd40b47ccdb3fbc3bac6f36ab6919ad7b3279bbeca6e80e41b`; the bundle holds the two Hanken Grotesk and two Fragment Mono files and the four licences; its signature verifies; 123 interface tests and 234 Swift tests pass. That build is installed in Applications there, with the owner's approval, for the owner to try; the 0.3.0 that met its gates is in the Trash. No self-test of it yet. The clone there is checked out at that commit; the disk image of the 0.3.0 that met its gates is kept beside the new one as `Okkutsu-0.3.0-gates.dmg` |
 
 ## What works, and how sure we are
 
@@ -75,6 +96,12 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 
 ## How to resume
 
+0. The polish is in flight (above), in draft pull request #5 against
+   `claude/project-thread-aay4yc`. CI is green for it (commit `7b70580`), it builds on the
+   development Mac, and the build of `f60b85a` is installed there for the owner to try.
+   Its next step is the owner's word on the look, the self-test there, and what no test
+   reaches
+   (RELEASE-READINESS.md, "0.3.0, polished").
 1. Read AGENTS.md, then this file, then PROGRESS.md. Every gate up to 0.3.0 is met; what
    comes next is the owner's to choose (ROADMAP.md, "After v0.3"), and a build ahead of its
    gates is labeled a candidate (D-052). Still unproven with the real programs: how they
@@ -91,7 +118,8 @@ and SECURITY.md ("Orchestration") before touching `Orchestration.swift`, `GitWor
 
 ## Waiting on the owner
 
-The merge and release decision. The pull requests are stacked (#1, #2, then
+Whether the new look (DESIGN.md 21) is the one, in light, in dark or in both: pictures were
+sent on 19 December. Then the merge and release decision. The pull requests are stacked (#1, #2, then
 #4, which supersedes #3), nothing is merged, and the disk image is published
 nowhere. Nothing else blocks. The checks by hand (TESTING.md A-4, P-3) and the signed-in
 checks of the Stage's sites (P-4) need the owner's hands and accounts; RELEASE-READINESS.md

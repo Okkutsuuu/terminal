@@ -78,6 +78,78 @@ The commits after `main`, oldest first (`git log --reverse main..claude/project-
   a place named through `/private`, found by the Mac's round at `8cdc859`. The commits after
   `0ca4dca` change documents only.
 
+## 0.3.0, polished (19 December 2026, in flight)
+
+Branch `claude/project-thread-nveubp`, on top of the 0.3.0 that met its gates. Nothing of it
+is merged or released. CHANGELOG.md says what changed for a person; D-053 to D-055 why.
+
+### Verified
+
+| What | Where | Result |
+|---|---|---|
+| The interface's unit tests (`npm test`) | Cloud container, Node 22 | 123 of 123. New: the board and the headline, the composer's rules, the terminal's colours as the engine is told them (D-054), the four themes, the figure's model and drawing, a tab's name |
+| The interface in Chromium with a stand-in host (`npm run check`) | Cloud container, and CI on Linux | 339 of 339 (328 at `e3c083b`, before the composer's own checks). New: the composer from the first key to the agent's first message, with a dash refused, files named and nothing typed into a terminal; the Stage's back, forward, reload and address; a tab renamed, kept, and given back; everything earlier on the new markup |
+| Build, XCTest, self-test and crash run | CI, macOS 26, commit `e3c083b` | Compiles; 234 XCTest cases (two new, for a typed first message); self-test 302 of 302 with the new interface; crash run 17 of 17; interface unit tests 123 of 123. The same numbers at `f60b85a`, with the build script's repair |
+| The Stage's back, forward and reload, and the Launchpad's composer, in the real app | CI, macOS 26, commit `9f42e8b`, both of its runs | Self-test 322 of 322: twenty new checks in two new steps (TESTING.md A-2). On a page of the run's own, a step inside the site can be gone back from and forward to again, on the Stage's own controls; a page asked for again that cannot arrive is said, the page showing keeps its name, and asking again asks for the same address. The composer: the stand-in agent picked in its own menu, words that start with a dash start nothing, return opens a conversation in the run's folder that begins with the words typed and is answered. 234 XCTest cases, crash run 17 of 17, 123 interface tests |
+| The interface's typefaces in the real app | CI, macOS 26, commit `7b70580`, both of its runs | Self-test 323 of 323: Hanken Grotesk, Fragment Mono and JetBrains Mono each load from the bundle in WebKit. How they look on a Mac display is still a person's to say |
+| A session's start that the system refuses | CI, macOS 26 | At `eebdfbf` (documents only) one of that commit's two runs failed in `PTYLeakTests`: one of 42 sessions did not start. Nothing kept the reason, so the cause is not known. Since `9f42e8b` a refused start is asked for again, three more times at most, and its reason is kept and written to the test's log. Both runs at `9f42e8b` passed with no refusal |
+| Build, disk image and unit tests | Development Mac, commit `f60b85a` | No compiler warnings (the four linker search-path warnings only). `Okkutsu-0.3.0.dmg`: 2,555,239 bytes, SHA-256 `efa2367b3a5ac9fd40b47ccdb3fbc3bac6f36ab6919ad7b3279bbeca6e80e41b`, a local build, published nowhere. The bundle holds the two Hanken Grotesk and two Fragment Mono files and the four licences; `codesign --verify --deep --strict` passes. 123 interface tests, 234 Swift tests. The app was not opened |
+| The build script on a checkout that held an earlier version's packages | Development Mac | The first build there (`0dc2e17`) compiled and then failed copying the new fonts: the script installed packages only when xterm.js was missing. Repaired in `f60b85a` (it installs whenever the lock file is newer than npm's record of what is installed); the same Mac then installed them by itself, and a second build skipped the install and took 21 seconds |
+| Every screen in both appearances | Chromium, 1440 by 900 and narrower, by eye | Launchpad (empty, with history, with live sessions, narrow), workspace, split, Stage (empty, playing, menu, profiles), palette, menus, Settings, a conversation and its permission request, the Switch, project context, a handoff, Agents (draft, run, brief, review) |
+| Contrast of the colour pairs the look relies on | Computed | Ink 17.0 and second ink 6.7 on the light page, third ink 5.1, the blue as text 5.9 on both pages, second and third ink 8.2 and 5.6 on the dark page, white on the blue 6.2 |
+
+### Not verified yet
+
+- **The host's new paths, run for real.** They were written without a compiler and now
+  build and pass in CI. The self-test there goes through two of them with a stand-in
+  (above): the Stage's back, forward and reload on steps inside a site, and the composer
+  into a conversation. No test on macOS goes through the rest: an agent's own terminal
+  interface started with typed words (`spawn` with `ask`), Back to a page that has to be
+  loaded again on a real site, the file panel, the Rename Session menu item and its key,
+  the window's and the floating Stage's colours, the docked media without shadow or
+  corners. A Mac and a person are the test.
+- **The real app on the Mac.** The build of `f60b85a` is installed in Applications there,
+  with the owner's approval, for the owner to try (the 0.3.0 that met its gates is in the
+  Trash, and its disk image is kept). No self-test of this build has run on a Mac yet.
+- **The look in WebKit on a Mac display:** 1 px hairlines, Hanken Grotesk at weight 470, the
+  figure on its canvas at the display's own density, the window's own background at the
+  edges while it resizes.
+- **The black block with the WebGL renderer** the app uses. In Chromium it was seen fixed
+  with the DOM renderer.
+- **Shift-return** as a new line with the real Claude Code, Codex and Grok Build.
+- **A typed first message** with a real agent, and how each agent treats a file named in it.
+- **A screenshot pasted with `⌘V`** and **a file dragged from the Finder**: still open from
+  v0.2 (TESTING.md A-4). They need a person at the Mac.
+- The self-test's measurements with the new drawing: the figure left alone, keys while the
+  layout eases, the working arc.
+
+### Known limits
+
+- The dark appearance is Okkutsu's own inversion of a light reference; the owner has seen
+  pictures of both and not yet chosen.
+- The floating Stage's bar is drawn by AppKit in Geist, not Hanken Grotesk, and its window
+  keeps macOS's rounded corners.
+- A tab's name is kept with the saved layout. A session that is closed and resumed from the
+  Launchpad starts with the program's name again.
+- The composer names attached files by their paths; it gives an agent no picture. Pictures
+  go through a session, as before (Vision).
+- What was known of 0.3.0 still holds (below).
+
+### Needs the owner
+
+- A look at the pictures, and then at the real app: is this the look, and which appearance.
+- A Mac that is awake and unlocked for the build check, and one click on macOS's question
+  about the Downloads folder for the new build.
+- The checks by hand above (shift-return, `⌘V`, a drag), which are the owner's keys.
+
+### Rollback
+
+`claude/project-thread-aay4yc` at `f849663` is 0.3.0 as it met its gates; its disk image is
+kept on the development Mac as `app/build/Okkutsu-0.3.0-gates.dmg` (SHA-256 `50ba7dc8…73e9b2`). The polish stores
+two new things: `appearance.themeDark` may hold `ink` or `midnight`, which the earlier build
+does not know and reads as its default; and a saved layout may hold a session's `title`,
+which the earlier build ignores.
+
 ## v0.3 Orchestration (0.3.0, 14 December 2026)
 
 **State: done. Built, reviewed twice by reviewers who had not written it, repaired, and

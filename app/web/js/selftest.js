@@ -5,6 +5,7 @@
 // which says what it answers and why.
 import { choicesOn, towardsYes, requestAnswer, codeRead } from './selftest-answers.js';
 import { orbit } from './launchpad.js';
+import { ask as composer } from './ask.js';
 import { leavingNow, still } from './motion.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -881,7 +882,16 @@ export async function run(ctx) {
     await until(() => S.agentsChecked, 15000);
     const lp = document.querySelector('.launchpad');
     check('launchpad_shown', S.screen === 'launchpad' && lp);
-    check('launchpad_headline', lp && /Pick up where\s*you left off\./.test(lp.querySelector('h1').textContent));
+    // The headline says what the board holds: nothing is open yet, so it greets, with or without a history.
+    const head = lp ? lp.querySelector('h1').textContent.replace(/\s+/g, ' ').trim() : '';
+    check('launchpad_headline', head === 'Pick up where you left off.' || head === 'What are we building?', head);
+    // The interface's faces are its own, from the bundle. One that did not load would be drawn
+    // in a face of the system's, and nothing else in this run would notice.
+    const faces = {};
+    for (const f of ['470 16px "Hanken Grotesk"', '400 12px "Fragment Mono"', '400 13px "JetBrains Mono"']) {
+      faces[f] = await document.fonts.load(f).then((l) => l.map((x) => x.status).join() || 'none', (e) => `failed: ${e && e.name}`);
+    }
+    check('interface_faces_loaded', Object.values(faces).every((v) => /^loaded(,loaded)*$/.test(v)), faces);
     const canvas = document.querySelector('.launchpad canvas.orbit');
     // Under 1180 points wide the Launchpad has no orbit (DESIGN.md), so a small screen cannot check it.
     const wide = innerWidth >= 1180;
@@ -1944,6 +1954,52 @@ export async function run(ctx) {
     check('main_profile_cannot_be_removed', (took(await native('stage.profile.remove', { id: 'main' })).profiles || []).length === 1);
   });
 
+  // ---------- the Stage's history: back, forward and the page again ----------
+  // The run's own page, and steps of the kind a site takes without loading a page, so going
+  // back and forward waits on no network. The page again is asked of the network, and the
+  // neutral host is nowhere: what is checked there is that the Stage says so and keeps the page.
+  if (A) await step('stageHistory', async () => {
+    const at = (path) => `https://neutral.okkutsu.invalid${path}`;
+    const st = () => S.stage.state;
+    const now = () => ({ url: st().url, back: st().canBack, forward: st().canForward, failed: st().failed, loading: st().loading });
+    // The Stage's own controls where it is docked. A floating Stage's bar is the host's.
+    const press = (label, cmd) => {
+      const b = S.stage.live && S.stage.live.mode === 'docked' && document.querySelector(`.hrow.nav button[aria-label="${label}"]`);
+      if (b && !b.disabled) { b.click(); return 'control'; }
+      native('stage.cmd', { cmd });
+      return 'host';
+    };
+    if (!S.stage.visible) command('stage.toggle');
+    await until(() => S.stage.live && S.stage.live.mode !== 'hidden', 3000);
+    // A page of the run's own that is in the Stage's history, as a page from a site is.
+    await native('test.stagePage', { path: '/history/one', history: true });
+    check('history_first_page_showing', await until(() => st().url === at('/history/one'), 6000), now());
+    const stepped = await native('test.stageStep', { path: '/history/two' });
+    check('history_a_step_inside_the_site_is_named', await until(() => st().url === at('/history/two') && st().canBack === true && st().canForward === false, 4000), { stepped, ...now() });
+    let by = press('Back', 'back');
+    check('history_back_shows_the_page_before', await until(() => st().url === at('/history/one') && st().canForward === true, 4000), { by, ...now() });
+    by = press('Forward', 'forward');
+    check('history_forward_shows_the_page_after', await until(() => st().url === at('/history/two') && st().canForward === false, 4000), { by, ...now() });
+
+    // The page again: it never arrives, the Stage says whose page did not, and what is showing stays.
+    by = press('Reload this page', 'reload');
+    const why = await until(() => st().failed, 20000);
+    await until(() => !st().loading, 3000);
+    check('history_reload_that_cannot_arrive_is_said', !!why && /neutral\.okkutsu\.invalid/.test(st().failed) && st().url === at('/history/two') && !st().loading, { by, ...now() });
+    // And again after that: the address that was asked for is asked for once more.
+    const told = [], tell = window.okk.stage;
+    window.okk.stage = (s) => { told.push(s.failed || ''); return tell(s); };
+    by = press('Reload this page', 'reload');
+    const again = await until(() => told.includes('') && told[told.length - 1] !== '', 20000);
+    window.okk.stage = tell;
+    check('history_reload_after_a_failure_asks_again', !!again && /neutral\.okkutsu\.invalid/.test(st().failed) && st().url === at('/history/two'), { by, told: told.slice(-6), ...now() });
+    await native('stage.cmd', { cmd: 'dismiss' });
+    check('history_note_can_be_closed', await until(() => !st().failed, 3000), st().failed);
+    // The Stage as the steps after this one expect it: the run's plain page.
+    await native('test.stagePage');
+    check('history_plain_page_back', await until(() => st().url === at('/'), 6000), now());
+  });
+
   // ---------- several agents on one project: a run, from writing it to staging its changes ----------
   // The real host, real git and real working copies; the agents are the tests' stand-in, which
   // does what its task's requirements say after `FAKE:` (Tests/fixtures/fake-acp-agent.mjs). No
@@ -2357,6 +2413,72 @@ export async function run(ctx) {
     if (await until(() => overlays.kind === 'dialog', 800)) document.querySelector('.dialog .pill.primary').click();
     check('launchpad_after_last_workspace', await until(() => S.screen === 'launchpad' && document.querySelector('.launchpad'), 4000));
     await snap('launchpad-after');
+  });
+
+  // ---------- the Launchpad's composer, with the tests' stand-in agent (D-055) ----------
+  // Only the stand-in is ever started here: the step stops before return is pressed unless the
+  // composer names it, as a conversation. Its words go to that conversation, in the run's own folder.
+  if (A && opts.fakeAgent) await step('composer', async () => {
+    const lp = () => S.screen === 'launchpad' && document.querySelector('.launchpad:not(.leaving)');
+    const inRun = (p) => String(p || '') === opts.scratch;
+    const leave = async () => {
+      if (overlays.open) overlays.close();
+      command('workspace.close');
+      if (await until(() => overlays.kind === 'dialog', 800)) document.querySelector('.dialog .pill.primary').click();
+      return !!await until(() => !S.workspaces.length && lp(), 5000);
+    };
+    // The run's own folder becomes the project last opened: that is where the composer starts.
+    command('workspace.openPath', { path: opts.scratch });
+    const first = await until(() => S.screen === 'workspace' && ws() && ws().root === opts.scratch && focused(), 10000);
+    const last = !!first && !!await until(() => inRun((S.recents[0] || {}).path), 3000);
+    check('composer_folder_is_the_project_last_opened', last, (S.recents[0] || {}).path);
+    if (first) check('composer_launchpad_is_back', await leave());
+    if (!last || !lp()) return;
+
+    const q = (sel) => document.querySelector(`.launchpad:not(.leaving) .lp-ask ${sel}`);
+    const chips = () => [...document.querySelectorAll('.launchpad:not(.leaving) .lp-ask .lpa-chip')].map((c) => c.textContent.trim());
+    const note = () => (q('.lpa-note') || {}).textContent || '';
+    const put = (v) => { const b = q('textarea'); b.focus(); b.value = v; b.dispatchEvent(new Event('input', { bubbles: true })); };
+    const ret = () => q('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const have = await until(() => q('textarea') && q('.lpa-send') && chips().length === 2, 4000);
+    check('composer_on_the_launchpad', !!have, chips());
+    if (!have) return;
+    composer.reset();
+    put('');
+    check('composer_waits_for_words_and_names_the_folder', q('.lpa-send').disabled === true && /scratch$/.test(chips()[1]), [q('.lpa-send').disabled, chips()]);
+
+    // The agent is picked in the composer's own menu.
+    document.querySelector('.launchpad:not(.leaving) .lp-ask .lpa-chip').click();
+    await until(() => overlays.kind === 'menu' && document.querySelector('.menu .row'), 2000);
+    const offered = [...document.querySelectorAll('.menu .row')].map((r) => r.textContent.trim());
+    const standIn = offered.find((t) => t.startsWith('Fake Agent')) || '';
+    if (/Unified/.test(standIn)) clickText('.menu .row', 'Fake Agent');
+    if (overlays.open) { await sleep(150); if (overlays.open) overlays.close(); }
+    const named = /Unified/.test(standIn) && !!await until(() => chips()[0] === 'Fake Agent', 2000);
+    check('composer_agent_is_picked_in_its_own_menu', named, { offered, chips: chips() });
+    if (!named) return;
+
+    // Words an agent would read as one of its options start nothing.
+    put('--version');
+    ret();
+    await sleep(250);
+    check('composer_words_that_start_with_a_dash_start_nothing', /dash/.test(note()) && q('.lpa-send').disabled === true && !!lp() && !S.workspaces.length, { note: note(), workspaces: S.workspaces.length });
+    if (S.workspaces.length) { await leave(); return; }
+
+    const words = 'say hello from the composer';
+    put(words);
+    check('composer_is_ready_once_there_are_words', !!await until(() => q('.lpa-send') && q('.lpa-send').disabled === false && !note(), 2000), { note: note(), chips: chips() });
+    await snap('composer-typed');
+    if (!q('.lpa-send') || q('.lpa-send').disabled || chips()[0] !== 'Fake Agent') return;
+    ret();
+    const U = await until(() => S.screen === 'workspace' && focused() && focused().kind === 'unified' && focused(), 10000);
+    check('composer_opens_a_conversation_in_that_folder', !!U && U.agent === 'fake' && inRun(ws() && ws().root), U ? [U.agent, ws() && ws().root] : S.screen);
+    if (!U) { if (S.workspaces.length) await leave(); return; }
+    check('composer_words_are_the_first_message', !!await until(() => said(U, 'user').includes(words), 20000), said(U, 'user').slice(0, 200));
+    check('composer_agent_answers_them', !!await until(() => said(U).includes('hello from the composer') && phase(U) === 'ready', 15000), said(U).slice(0, 200));
+    check('composer_is_empty_after_the_start', composer.input.value === '', composer.input.value);
+    await snap('composer-conversation');
+    check('composer_conversation_closed_and_the_launchpad_is_back', await leave());
   });
 
   out.window = { w: innerWidth, h: innerHeight, dpr: devicePixelRatio };

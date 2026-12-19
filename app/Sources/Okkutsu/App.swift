@@ -691,6 +691,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             reply(nil, nil)
         case "project.choose":
             chooseFolder { path in reply(["path": path.map { $0 as Any } ?? NSNull()], nil) }
+        case "files.choose":
+            chooseFiles { paths in reply(["paths": paths], nil) }
         case "project.opened":
             if let p = b["path"] as? String { appState.opened(p) }
             reply(["recents": recents()], nil)
@@ -792,8 +794,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 // The agent is given an id for its new session, so the session can be returned to.
                 choice.sessionID = UUID().uuidString.lowercased()
             }
-            // A first message is only ever a handoff the person approved, named by its token:
-            // the interface cannot have an agent started with a text of its own.
+            // A first message is a handoff the person approved, named by its token so the text
+            // is the one they read, or what the person typed in the Launchpad's composer
+            // (`ask`, D-055). The second gives the interface nothing it did not have: it is
+            // the person's keyboard, and what it can start an agent with here it could as
+            // well type into that agent's terminal a moment later.
             if let token = b["handoff"] as? String {
                 // A run's brief is such a handoff. The run's limits may refuse it, and its agent
                 // starts in its task's folder, whatever folder the interface names: a folder
@@ -803,6 +808,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 if let folder = orchestration.folder(of: token) { cwd = folder; brief = token }
                 guard let text = continuity.take(token, agent: agent) else { reply(nil, "This handoff is no longer open."); return }
                 choice.prompt = text
+            } else if let typed = b["ask"] as? String {
+                choice.prompt = AgentCatalog.typedFirstMessage(typed)
             }
         }
         do {
@@ -899,6 +906,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         panel.beginSheetModal(for: window) { resp in done(resp == .OK ? panel.url?.path : nil) }
     }
 
+    /// Files and folders to name in a first message (the Launchpad's composer). The interface
+    /// is given their paths and nothing else; Okkutsu opens none of them. A path that holds a
+    /// character that is read but not seen, or a control character, is left out.
+    private func chooseFiles(_ done: @escaping ([String]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Attach"
+        panel.message = "Choose files or folders to name in your message."
+        if let first = appState.recents.first { panel.directoryURL = URL(fileURLWithPath: first.path) }
+        panel.beginSheetModal(for: window) { resp in
+            done(resp == .OK ? Array(panel.urls.compactMap { Pictures.spoken($0.path) }.prefix(12)) : [])
+        }
+    }
+
     // MARK: Commands from the menu bar
 
     func command(_ id: String) {
@@ -928,7 +951,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             return inWorkspace && n <= (interfaceState["sessionCount"] as? Int ?? 0)
         }
         switch id {
-        case "session.close", "session.next", "session.prev", "session.splitRight", "session.splitDown", "session.attachImage",
+        case "session.close", "session.rename", "session.next", "session.prev", "session.splitRight", "session.splitDown", "session.attachImage",
              "session.focusLeft", "session.focusRight", "session.focusUp", "session.focusDown", "workspace.close", "continuity.open", "agents.open":
             return inWorkspace && !overlay
         case "terminal.find", "terminal.clear":
@@ -1009,7 +1032,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         let dark = window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         stageHost?.applyAppearance(dark: dark)
         floatPanel.applyAppearance(dark: dark)
-        window?.backgroundColor = dark ? NSColor(hex: 0x18191B) : NSColor(hex: 0xF7F7F5)
+        window?.backgroundColor = dark ? NSColor(hex: 0x0B0C0B) : NSColor(hex: 0xFAFAF8)
     }
 
     // MARK: Stage
@@ -1086,6 +1109,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             // Said to be open in the browser only once the browser has been given the page.
             // A self-test run opens nothing; there the page only counts as opened.
             if let u = s.outsideURL, options.selfTest || NSWorkspace.shared.open(u) { s.wentOutside(u) }
+        case "back":
+            s.goBack()
+        case "forward":
+            s.goForward()
+        case "reload":
+            s.reload()
         case "dismiss":
             s.dismissNotes()
         case "signedOut":

@@ -17,7 +17,13 @@ final class PTYLeakTests: XCTestCase {
             // shell has gone, so the terminal never reports its end.
             let script = i % 2 == 0 ? "echo hi" : "sleep 3 & echo hi"
             guard let s = PTYSession(id: i, path: "/bin/sh", argv: ["sh", "-c", script], env: ["PATH": "/usr/bin:/bin"],
-                                     cwd: nil, cols: 80, rows: 24) else { XCTFail("spawn failed"); all.fulfill(); continue }
+                                     cwd: nil, cols: 80, rows: 24) else {
+                // Said with the system's own reason and how many descriptors were open, so a
+                // failure here can be told from a limit that was reached.
+                let why = PTYSession.lastSpawnRefusal
+                XCTFail("spawn failed: \(String(cString: strerror(why))) (errno \(why)), \(openDescriptors()) descriptors open")
+                all.fulfill(); continue
+            }
             s.onExit = { _ in sessions[i] = nil; all.fulfill() }
             sessions[i] = s
         }
@@ -38,5 +44,9 @@ final class PTYLeakTests: XCTestCase {
         runSessions(40)
         settle(1)               // descriptors are closed off the main queue
         XCTAssertEqual(openDescriptors(), before, "descriptors left open after 40 sessions ended")
+        // Not a failure: the system refused a terminal for a moment and gave one when asked
+        // again. Written to the log, so the reason is known the next time it happens.
+        let refused = PTYSession.lastSpawnRefusal
+        if refused != 0 { print("note: a session's start was asked for again after \(String(cString: strerror(refused))) (errno \(refused))") }
     }
 }

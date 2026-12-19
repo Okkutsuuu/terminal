@@ -19,7 +19,7 @@ released until the owner says so. The app is in `app/`. Work follows ROADMAP.md.
 | File | Holds | Update when |
 |---|---|---|
 | [PRODUCT.md](PRODUCT.md) | What v0.1 is, owner decisions, what is out of scope | Scope or an owner decision changes |
-| [DESIGN.md](DESIGN.md) | The approved Zero Gravity visual specification | Only when a verified technical limit forces a change (log it in DECISIONS.md) |
+| [DESIGN.md](DESIGN.md) | The approved design: what the interface does (Zero Gravity), and how it looks since 19 December 2026 (section 21) | Only when the owner asks, or a verified technical limit forces a change (log it in DECISIONS.md) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the app is built: processes, modules, data flow | Structure changes |
 | [SECURITY.md](SECURITY.md) | Trust zones and rules | Any change near the web views, the bridge, PTYs or hooks |
 | [FEASIBILITY.md](FEASIBILITY.md) | What was proven on a Mac, what was not | A spike or test changes a finding |
@@ -40,7 +40,7 @@ released until the owner says so. The app is in `app/`. Work follows ROADMAP.md.
 
 ```
 DESIGN.md, *.md        project documents (root)
-design/                approved Zero Gravity prototypes and previews (do not edit casually)
+design/                the Zero Gravity prototypes and previews of v0.1 (history; do not edit casually)
 design/brand/          the owner's logo package and app icon (D-021)
 spikes/host/           Phase 0 spike: Swift host + WKWebView + xterm.js + PTY + Stage self-test
 spikes/agent-events/   Phase 0 spike: agent hook and notification research
@@ -83,8 +83,9 @@ host (A-5), which is useful but is not macOS verification.
 
 ## Rules
 
-- **Zero Gravity is approved.** Do not redesign. Implement DESIGN.md; deviations need a verified
-  technical reason recorded in DECISIONS.md.
+- **The design is approved.** Do not redesign. Implement DESIGN.md: section 21 for the look
+  (the owner's direction of 19 December 2026, D-053), the rest for what the interface does.
+  Deviations need the owner's word or a verified technical reason, recorded in DECISIONS.md.
 - **No fake functionality.** A visible control works, is clearly marked unavailable, or is absent.
 - **Security boundary.** Remote content never loads in the interface web view and never reaches
   the PTY bridge. Read SECURITY.md before touching web views, the bridge, PTYs or hooks.

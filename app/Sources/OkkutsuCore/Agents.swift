@@ -93,7 +93,8 @@ public struct AgentChoice: Equatable, Sendable {
     public var resume: Resume?
     /// A new session id for agents that take one, so this session can be returned to later.
     public var sessionID: String?
-    /// A first message: the handoff the person approved.
+    /// A first message: the handoff the person approved, or what the person typed in the
+    /// Launchpad's composer (`AgentCatalog.typedFirstMessage`).
     public var prompt: String?
 
     public init(model: String? = nil, effort: String? = nil, resume: Resume? = nil, sessionID: String? = nil, prompt: String? = nil) {
@@ -173,6 +174,22 @@ public struct AgentCatalog: Sendable {
         !s.isEmpty && s.count <= 100 && !s.hasPrefix("-") && s.unicodeScalars.allSatisfy { c in
             (c.value < 128 && CharacterSet.alphanumerics.contains(c)) || "._-".unicodeScalars.contains(c)
         }
+    }
+
+    /// The most a typed first message may hold: more than anyone types, and far less than a
+    /// program's arguments and environment may hold together.
+    public static let typedFirstMessageMax = 32_000
+
+    /// What the person typed in the Launchpad's composer, as an agent's first message (D-055).
+    /// These are the person's own words to their own agent, so nothing is taken out for what
+    /// it says. Only what cannot be typed is: characters that are read but not seen
+    /// (`Redactor.plain`), and control characters other than a line end and a tab, which a
+    /// terminal would read as keys. Nil when nothing is left.
+    public static func typedFirstMessage(_ text: String) -> String? {
+        let seen = Redactor.plain(text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let kept = seen.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || !Pictures.control($0.value) }
+        let words = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : String(words.prefix(typedFirstMessageMax))
     }
 
     /// The arguments that start an agent in Native Mode with the person's choice. Only what the

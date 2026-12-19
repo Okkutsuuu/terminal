@@ -184,12 +184,28 @@ final class SelfTest {
             // A plain page of the run's own in the Stage, on the neutral host: somewhere to keep
             // a mark in a profile's website data without any website.
             // `path` makes it a page inside the site, to see that only the front page comes back.
+            // `history` makes it a page the Stage can go back to: WebKit keeps a page made from
+            // a string out of a web view's history unless it is given as the answer to a request.
             let s = app.ensureStage()
             let asked = (b["path"] as? String ?? "/").filter { $0.isLetter || $0 == "/" }
             let path = asked.hasPrefix("/") ? asked : "/"
-            s.webView.loadHTMLString("<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>",
-                                     baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
+            let html = "<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>"
+            if b["history"] as? Bool == true, let url = URL(string: "https://\(Self.neutralHost)\(path)") {
+                _ = s.webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
+            } else {
+                s.webView.loadHTMLString(html, baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
+            }
             reply(nil, nil)
+        case "test.stageStep":
+            // As a site does that shows another of its pages without loading one: a new entry
+            // in the Stage's history, on the run's own page. Nothing is asked of the network.
+            let named = (b["path"] as? String ?? "/").filter { $0.isLetter || $0 == "/" }
+            let step = named.hasPrefix("/") ? named : "/"
+            Task {
+                guard let s = self.app.stageController else { reply(["error": "no Stage"], nil); return }
+                let r = await s.pageWorld("history.pushState(null, '', '\(step)'); return { path: location.pathname, entries: history.length };")
+                reply(r ?? NSNull(), nil)
+            }
         case "test.stageMark":
             // Reads, and with `set` first writes, a mark in the page's own storage. It lives in
             // the website data store of the profile in use.
@@ -406,7 +422,7 @@ final class SelfTest {
             ui.draw(in: rect)
             if let stage, let f = frame {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                NSBezierPath(rect: f).addClip()
                 stage.draw(in: f)
                 NSGraphicsContext.restoreGraphicsState()
             }
@@ -430,7 +446,7 @@ final class SelfTest {
             ui.draw(in: NSRect(origin: .zero, size: size))
             if let stage, let f = frame {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: f, xRadius: 16, yRadius: 16).addClip()
+                NSBezierPath(rect: f).addClip()
                 stage.draw(in: f)
                 NSGraphicsContext.restoreGraphicsState()
             }

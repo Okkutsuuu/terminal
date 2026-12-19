@@ -74,10 +74,11 @@ function general() {
   ];
 }
 
+/// A small picture of the window in one appearance: the bar, the hairline under it, and a sheet.
 function miniWindow(t, term, w, hgt) {
-  const bar = (x, y, bw, col, op = 1) => `<span style="position:absolute;left:${x}px;top:${y}px;width:${bw}px;height:3px;border-radius:2px;background:${col};opacity:${op}"></span>`;
+  const bar = (x, y, bw, col, op = 1) => `<span style="position:absolute;left:${x}px;top:${y}px;width:${bw}px;height:2px;background:${col};opacity:${op}"></span>`;
   const a = term.ansi;
-  return `<div style="position:absolute;inset:0;background:${t.canvas}"><span style="position:absolute;left:8px;top:8px;width:5px;height:5px;border-radius:50%;background:${t.icon};opacity:.6"></span><span style="position:absolute;left:16px;top:8px;width:5px;height:5px;border-radius:50%;background:${t.icon};opacity:.6"></span><span style="position:absolute;left:32px;top:6px;width:34px;height:9px;border-radius:4px;background:${t.surface};box-shadow:0 0 0 1px ${t.line}"></span><div style="position:absolute;left:6px;top:22px;width:${w - 12}px;height:${hgt - 28}px;border-radius:7px;background:${term.bg};box-shadow:0 0 0 1px ${t.line}">${bar(10, 12, 74, term.fg, 0.8)}${bar(10, 24, 40, a[2])}${bar(56, 24, 60, term.dim, 0.7)}${bar(10, 36, 96, term.dim, 0.7)}${bar(10, 48, 30, a[4])}${bar(46, 48, 52, term.fg, 0.8)}${bar(10, 60, 66, term.dim, 0.7)}</div></div>`;
+  return `<div style="position:absolute;inset:0;background:${t.canvas}">${bar(30, 9, 26, t.text)}${bar(64, 9, 20, t.text2, 0.7)}${bar(30, 17, 26, t.text)}<div style="position:absolute;left:0;top:18px;width:${w}px;height:${hgt - 18}px;background:${term.bg};box-shadow:inset 0 1px 0 ${t.line}">${bar(12, 16, 74, term.fg, 0.8)}${bar(12, 28, 40, a[2])}${bar(58, 28, 60, term.dim, 0.7)}${bar(12, 40, 96, term.dim, 0.7)}${bar(12, 52, 30, a[4])}${bar(48, 52, 52, term.fg, 0.8)}${bar(12, 64, 66, term.dim, 0.7)}</div></div>`;
 }
 
 function appearance() {

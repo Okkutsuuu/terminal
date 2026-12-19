@@ -1,5 +1,6 @@
 #include "cpty.h"
 #include <util.h>
+#include <errno.h>
 #include <unistd.h>
 #include <signal.h>
 #include <string.h>
@@ -11,10 +12,21 @@
 #include <mach/mach_time.h>
 
 pid_t okk_pty_spawn(const char *path, char *const argv[], char *const envp[],
-                    const char *cwd, unsigned short cols, unsigned short rows, int *master_fd) {
+                    const char *cwd, unsigned short cols, unsigned short rows, int *master_fd, int *refused) {
     struct winsize ws = { .ws_row = rows, .ws_col = cols, .ws_xpixel = 0, .ws_ypixel = 0 };
     int fd = -1;
-    pid_t pid = forkpty(&fd, NULL, NULL, &ws);
+    pid_t pid = -1;
+    if (refused) *refused = 0;
+    // The system can refuse a terminal or a process for a moment: seen once in CI while forty
+    // sessions were started as others ended. It is asked again, three more times at most and
+    // 20 ms apart, and why it refused is kept for whoever has to say so.
+    for (int tries = 0; tries < 4; tries++) {
+        if (tries) usleep(20000);
+        fd = -1;
+        pid = forkpty(&fd, NULL, NULL, &ws);
+        if (pid >= 0) break;
+        if (refused) *refused = errno;
+    }
     if (pid < 0) return -1;
     if (pid == 0) {
         // Child: only async-signal-safe calls from here to exec.

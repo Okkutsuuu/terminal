@@ -24,8 +24,8 @@ public final class SettingsStore {
         "general.confirmClose": (true, .bool),
 
         "appearance.interface": ("system", .choice(["system", "light", "dark"])),
-        "appearance.themeLight": ("paper", .choice(["paper", "graphite"])),
-        "appearance.themeDark": ("graphite", .choice(["paper", "graphite"])),
+        "appearance.themeLight": ("paper", .choice(["paper", "ink", "midnight", "graphite"])),
+        "appearance.themeDark": ("ink", .choice(["paper", "ink", "midnight", "graphite"])),
         "appearance.textSize": ("default", .choice(["small", "default", "large"])),
         "appearance.motion": ("system", .choice(["system", "reduced", "full"])),
 

@@ -8,7 +8,7 @@ December 2026.
 ## Shape
 
 A native Swift app (AppKit + WebKit) hosts three web views: a privileged interface web view that
-draws the Zero Gravity chrome, the terminals (xterm.js) and Unified conversations; an
+draws the chrome (DESIGN.md), the terminals (xterm.js) and Unified conversations; an
 unprivileged Stage web view for remote media; and a sealed helper that only opens pictures.
 PTYs, agent processes, settings, presence, project context and Smart Focus live in the native
 host.
@@ -101,8 +101,8 @@ scripts/                 build.sh (app bundle, optional DMG), selftest.sh and it
   and builds with Swift Package Manager.
 - **xterm.js** is the most widely deployed open-source terminal emulator for agent TUIs. It supports
   synchronized output (DECSET 2026), bracketed paste, OSC handlers and a WebGL renderer.
-- **Web interface** lets the approved Zero Gravity design (HTML/CSS tokens, Geist, JetBrains Mono)
-  carry over directly. Orbital Motion (v0.2.1) is CSS and about a hundred lines of script on
+- **Web interface** lets the approved design (HTML/CSS tokens, Hanken Grotesk, JetBrains Mono;
+  DESIGN.md 21) carry over directly. Orbital Motion (v0.2.1) is CSS and about a hundred lines of script on
   top of it, with no animation library.
 - **Plain ES modules, no bundler.** The interface is a few thousand lines; WebKit loads modules
   from the bundle directly, so there is no build step to keep in sync (D-019).

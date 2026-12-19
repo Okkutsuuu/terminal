@@ -163,8 +163,9 @@ between them is the most important boundary in the product.
   the button. What was sent is kept, word for word, in the project's record.
 - The approved text is kept by the host and named by a token. `spawn` and `unified.prompt` take
   the token, never a handoff's text; the host gives the text once, to the agent it was prepared
-  for, and only when the approval made it ready. The interface cannot have an agent started
-  with words of its own.
+  for, and only when the approval made it ready. The interface cannot pass off words of its
+  own as a handoff. (The one other first message is what the person types in the Launchpad's
+  composer: see "The Launchpad's composer" below.)
 - Secrets are excluded by default: text shaped like a key, token, password, credential in a
   URL or e-mail address is removed before a message, reply or plan is stored and before a draft
   is shown, and looked for again before sending. Text is filtered before it is shortened. The
@@ -255,6 +256,32 @@ answer, nothing is assumed: no project is shown, offered or recorded under a gue
   has no handler to call and no way to learn that a picture exists. The Stage takes no file
   drops, so a file dragged over the window cannot land on a site. Cut, copy and paste go to
   the Stage only when the keyboard is in it.
+
+### The Launchpad's composer, tab names and the Stage's history (v0.3, D-055)
+
+- **A typed first message.** What the person types in the Launchpad's composer starts the
+  agent they picked, in the folder they picked, with those words as its first message.
+  Nothing starts before return or the Start button, and Okkutsu adds no words. The host
+  removes what cannot be typed (characters that are read but not seen, and control
+  characters other than a line end and a tab) and keeps at most 32,000 characters. The words
+  travel as a handoff does: in the new session's environment, as one argument to the agent,
+  never in a command line a shell reads and never typed into a terminal (D-037). Words that
+  begin with a dash are not passed, because the agent would read them as one of its
+  options; the agent is started without them, and the interface says so.
+- This gives the interface no reach it did not have. It already carries the person's keys to
+  every terminal; what it can start an agent with here, it could type into that agent a
+  moment later. A handoff's text is still only ever the host's, by its token.
+- **Attached files are names.** The system's open panel gives the interface the paths the
+  person chose: at most twelve, as text, and none that holds a character that is read but
+  not seen. Okkutsu opens and reads none of them; the agent, which runs as the person, may.
+- **A tab's name** is the person's own: one line of at most 40 characters that can be seen,
+  drawn as text, kept with the saved layout on the Mac, and used in Okkutsu's own notices.
+  No agent or program is told it.
+- **Back, forward and reload** in the Stage act on the Stage's own history, through WebKit.
+  They are counted as Okkutsu's loads, so a page that does not arrive is said. The address
+  shown is still the host's reading of the page that has arrived (D-045); the page learns
+  nothing new and gains no message to the host. Whether there is a page to go back or
+  forward to reaches the interface as two yes-or-no values.
 
 ### Motion (v0.2.1, D-046)
 
@@ -512,6 +539,7 @@ this says so rather than guess.
 | A read-only task changes files anyway | Okkutsu cannot stop an agent writing. It compares the folder afterwards and says what changed; in the project's own folder it cannot say who changed it |
 | A cost limit is taken for a spending cap | It counts only what a conversation's agent reports about itself, and the panel says so beside the field. An agent in its own terminal reports nothing |
 | A git older than 2.38 cannot work out a merge without touching a folder | Bringing in is then not offered; the panel says why and gives the line to run by hand |
+| What the person types in the Launchpad's composer is on the agent's command line (Native Mode), which the same user's programs can read, and an agent may read `@path` in it as "attach this file" | As with a handoff's text (D-037). They are the person's own words and the files they named themselves; the agent runs as the person. Not yet tried with a real agent on a Mac |
 
 ## Checked on every self-test run
 

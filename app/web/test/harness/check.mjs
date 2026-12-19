@@ -133,6 +133,66 @@ try {
   await page.mouse.move(300, 700);
   await page.evaluate(() => window.okk.a11y({ reduceMotion: false, increaseContrast: false, reduceTransparency: false, voiceOver: false, lowPower: false }));
 
+  // ---------- the Launchpad's composer: an agent started with what the person typed (D-055) ----------
+  {
+    const twoAgents = [{ id: 'claude', name: 'Claude Code', path: '/x/claude', canResume: true }, { id: 'opencode', name: 'OpenCode', path: '/x/opencode', canResume: false }];
+    const recents = [{ name: 'api', path: '/Users/you/api', openedAt: Date.now() - 3600e3 }];
+    const p2 = await open({ agents: twoAgents, recents, files: ['/Users/you/api/src/retry.ts', '/Users/you/api/notes.txt'] });
+    const spawns = () => p2.evaluate(() => window.__host.log.filter((m) => m.type === 'spawn').map((m) => ({ agent: m.agent || null, cwd: m.cwd, ask: m.ask === undefined ? null : m.ask, handoff: m.handoff === undefined ? null : m.handoff })));
+    const note = () => p2.locator('.lp-ask .lpa-note').textContent();
+    const startOff = () => p2.evaluate(() => document.querySelector('.lp-ask .lpa-send').disabled);
+    await p2.waitForSelector('.lp-ask textarea');
+    const row = await p2.evaluate(() => ({ chips: [...document.querySelectorAll('.lp-ask .lpa-chip')].map((b) => b.textContent.trim()), send: document.querySelector('.lp-ask .lpa-send').disabled, label: document.querySelector('.lp-ask textarea').getAttribute('aria-label') }));
+    check('the composer names the agent and the folder it would start, and waits for words', row.chips.join('|') === 'Claude Code|inapi' && row.send === true && !!row.label, row);
+    // Any key that types, anywhere on the page, goes to the composer.
+    await p2.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+    await p2.keyboard.type('f');
+    check('a key that types goes to the composer wherever the keyboard was', await p2.evaluate(() => document.activeElement === document.querySelector('.lp-ask textarea') && document.activeElement.value === 'f'));
+    // Words an agent would read as one of its options are refused here, before anything starts.
+    await p2.fill('.lp-ask textarea', '--dangerously-skip-permissions');
+    await p2.keyboard.press('Enter');
+    await p2.waitForTimeout(150);
+    check('words that start with a dash start nothing, and the composer says why', /cannot start with a dash/.test(await note()) && await startOff() && (await spawns()).length === 0 && await p2.evaluate(() => !!document.querySelector('.launchpad')), { note: await note(), spawns: await spawns() });
+    // An agent with no place for a first message is not started with one.
+    await p2.fill('.lp-ask textarea', 'fix the build');
+    await p2.click('.lp-ask .lpa-chip >> nth=0');
+    await p2.waitForSelector('.menu');
+    const offered = await p2.evaluate(() => [...document.querySelectorAll('.menu .mrow, .menu .row')].map((r) => ({ t: r.textContent, off: r.disabled || r.getAttribute('aria-disabled') === 'true' })));
+    check('the agent menu marks an agent that takes no first message', offered.some((r) => /OpenCode/.test(r.t) && /Takes no first message/.test(r.t) && r.off) && offered.some((r) => /Claude Code/.test(r.t) && !r.off), offered);
+    await p2.keyboard.press('Escape');
+    await p2.waitForFunction(() => !document.querySelector('.menu'), null, { timeout: 2000 }).catch(() => null);
+    // Attached files are named after the words, one path a line; shift-return is a new line.
+    await p2.click('.lp-ask .lpa-btn');
+    await p2.waitForSelector('.lp-ask .lpa-file');
+    const chips = await p2.locator('.lp-ask .lpa-file').allTextContents();
+    check('attached files are shown by name', chips.map((c) => c.trim()).join('|') === 'retry.ts|notes.txt', chips);
+    await p2.focus('.lp-ask textarea');
+    await p2.keyboard.press('End');
+    await p2.keyboard.press('Shift+Enter');
+    await p2.keyboard.type('then run the tests');
+    check('shift-return is a new line and starts nothing', (await p2.inputValue('.lp-ask textarea')) === 'fix the build\nthen run the tests' && (await spawns()).length === 0);
+    await p2.keyboard.press('Enter');
+    await p2.waitForFunction(() => window.__host.log.some((m) => m.type === 'spawn'), null, { timeout: 4000 }).catch(() => null);
+    await p2.waitForFunction(() => !document.querySelector('.launchpad:not(.leaving)'), null, { timeout: 4000 }).catch(() => null);
+    const started = await spawns();
+    check('return starts the chosen agent in the chosen folder with the words and the files named', started.length === 1 && started[0].agent === 'claude' && started[0].cwd === '/Users/you/api'
+      && started[0].ask === 'fix the build\nthen run the tests\n\n/Users/you/api/src/retry.ts\n/Users/you/api/notes.txt' && started[0].handoff === null, started);
+    const given = await p2.evaluate(() => Object.values(window.__host.sessions).filter((x) => x.agent).map((x) => ({ prompt: x.prompt, asked: x.asked })));
+    check('the host gave the agent those words as its first message', given.length === 1 && given[0].asked === true && given[0].prompt === started[0].ask, given);
+    check('nothing was typed into the terminal for it', await p2.evaluate(() => !window.__host.log.some((m) => m.type === 'input' && /fix the build/.test(m.data || ''))));
+    // Back on the Launchpad the composer is empty: what was sent is gone from it.
+    await p2.evaluate(() => window.okk.command('workspace.launchpad'));
+    await p2.waitForSelector('.launchpad:not(.leaving) .lp-ask textarea');
+    check('what was sent is gone from the composer', (await p2.inputValue('.lp-ask textarea')) === '' && (await p2.locator('.lp-ask .lpa-file').count()) === 0);
+    // Return on nothing typed starts no agent: it does what the board's first row does.
+    const before = (await spawns()).length;
+    await p2.focus('.lp-ask textarea');
+    await p2.keyboard.press('Enter');
+    await p2.waitForTimeout(300);
+    check('return on nothing typed starts no agent with a message', (await spawns()).slice(before).every((x) => x.ask === null), (await spawns()).slice(before));
+    await p2.context().close();
+  }
+
   // ---------- a session: output is drawn and acknowledged ----------
   await page.evaluate(() => window.okk.command('workspace.new'));
   await page.waitForFunction(() => window.__host.acked[1] > 0, null, { timeout: 8000 });
@@ -228,6 +288,28 @@ try {
   });
   check('a paste the page starts itself goes the same way', viaEvent === '\x1b[200~ab\x1b[201~', JSON.stringify(viaEvent));
   await shot(page, 'workspace');
+
+  // ---------- a tab's own name ----------
+  const tabText = () => page.locator('.bar .tab.focused > span').first().textContent();
+  const nameWas = await tabText();
+  await page.dblclick('.bar .tab.focused');
+  await page.waitForSelector('.dialog input', { timeout: 3000 }).catch(() => null);
+  check('a double click on a tab asks for its name', await page.evaluate(() => { const i = document.querySelector('.dialog input'); return !!i && i.getAttribute('aria-label') === 'Rename session' && document.activeElement === i; }));
+  await page.fill('.dialog input', '  api   server <img src=x onerror=boom()> ');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.dialog'), null, { timeout: 3000 }).catch(() => null);
+  const named = await page.evaluate(() => ({ tab: document.querySelector('.bar .tab.focused > span').textContent, label: document.querySelector('.bar .tab.focused').getAttribute('aria-label'), drawn: !!document.querySelector('.bar img') }));
+  check('the tab shows the name the person gave it, as text', named.tab === 'api server <img src=x onerror=boom()>' && named.label.startsWith(named.tab) && !named.drawn, named);
+  await page.waitForFunction(() => window.__host.log.some((m) => m.type === 'workspaces' && /api server/.test(m.json)), null, { timeout: 3000 }).catch(() => null);
+  const keptName = await page.evaluate(() => { const m = window.__host.log.filter((x) => x.type === 'workspaces').pop(); return m ? JSON.parse(m.json).workspaces.flatMap((w) => w.sessions).filter((x) => x.title) : []; });
+  check('the name is kept with the session, and no other session has one', keptName.length === 1 && keptName[0].title === named.tab, keptName);
+  await page.evaluate(() => window.okk.command('session.rename'));
+  await page.waitForSelector('.dialog input', { timeout: 3000 }).catch(() => null);
+  check('renaming again starts from the name it has', (await page.inputValue('.dialog input').catch(() => null)) === named.tab);
+  await page.fill('.dialog input', ' ');
+  await page.click('.dialog .pill.primary');
+  await page.waitForFunction(() => !document.querySelector('.dialog'), null, { timeout: 3000 }).catch(() => null);
+  check('an empty name gives the tab back to what runs in it', (await tabText()) === nameWas && !!nameWas, { nameWas, now: await tabText() });
 
   // ---------- VoiceOver ----------
   const sr = await page.evaluate(async () => {
@@ -1159,7 +1241,12 @@ try {
   await page.evaluate(async () => { const { command } = await import('/js/main.js'); command('stage.toggle'); });
   await page.waitForFunction(() => document.querySelector('.stage .empty'), null, { timeout: 8000 });
   const pills = await page.locator('.stage .empty .pill').allTextContents();
-  check('every listed platform can be opened from an empty Stage', pills.join('|') === 'YouTube|YouTube Shorts|Instagram|Instagram Reels|TikTok|Twitch|X|Reddit|Spotify|Open a link', pills);
+  check('every listed platform can be opened from an empty Stage', pills.join('|') === 'YouTube|YouTube Shorts|Instagram|Instagram Reels|TikTok|Twitch|X|Reddit|Spotify|Type an address', pills);
+  const emptyNav = await page.evaluate(() => { const q = (l) => document.querySelector(`.stage .nav [aria-label="${l}"]`); return { back: q('Back').disabled, forward: q('Forward').disabled, reload: q('Reload this page').disabled, value: document.querySelector('.stage .addr input').value, placeholder: document.querySelector('.stage .addr input').placeholder }; });
+  check('an empty Stage has nowhere to go back to, and its address field says what to type', emptyNav.back && emptyNav.forward && emptyNav.reload && emptyNav.value === '' && /web address/.test(emptyNav.placeholder), emptyNav);
+  await page.locator('.stage .empty .pill', { hasText: 'Type an address' }).click();
+  check('"Type an address" puts the keyboard in the address field', await page.evaluate(() => document.activeElement === document.querySelector('.stage .addr input')));
+  await page.keyboard.press('Escape');
   // The state as the host sends it. `view` counts the Stage's web views.
   let view = 1;
   const showing = (extra) => page.evaluate((extra) => window.okk.stage({ url: 'https://www.tiktok.com/', loaded: true, platform: 'tiktok', place: 'TikTok', title: 'A clip', artist: '', playing: true,
@@ -1171,6 +1258,44 @@ try {
     untested.buttons === 0 && /not tested on TikTok yet/.test(untested.note) && /Smart Focus can only notify/.test(untested.note), untested);
   await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', place: 'YouTube', shape: 'landscape', canPause: true, canMute: true });
   check('a tested platform shows pause and mute', await page.locator('.stage .controls .big').count() === 2);
+
+  // Back, forward, reload and the address: the person's own way around the pages.
+  const navNow = () => page.evaluate(() => { const q = (l) => document.querySelector(`.stage .nav [aria-label="${l}"]`); const i = document.querySelector('.stage .addr input');
+    return { back: q('Back').disabled, forward: q('Forward').disabled, reload: q('Reload this page').disabled, value: i.value, focused: document.activeElement === i, selected: i.value.slice(i.selectionStart, i.selectionEnd) }; });
+  await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', place: 'YouTube', shape: 'landscape', canPause: true, canMute: true, canBack: true, canForward: false });
+  const nav1 = await navNow();
+  check('the address is shown without its scheme, and only the ways that lead somewhere can be pressed', nav1.value === 'youtube.com/watch?v=x' && !nav1.back && nav1.forward && !nav1.reload, nav1);
+  await page.locator('.stage .nav [aria-label="Back"]').click();
+  await page.locator('.stage .nav [aria-label="Reload this page"]').click();
+  check('back and reload are asked of the host', (await page.evaluate(() => (window.__host.stageCmds || []).slice(-2).join())) === 'back,reload');
+  await page.locator('.stage .addr input').click();
+  const nav2 = await navNow();
+  check('in the field the whole address is there to change, selected', nav2.focused && nav2.value === 'https://www.youtube.com/watch?v=x' && nav2.selected === nav2.value, nav2);
+  await page.keyboard.type('example.org/a');
+  // The page reports while the person types: the column is drawn again around the field.
+  await showing({ url: 'https://www.youtube.com/watch?v=x', platform: 'youtube', place: 'YouTube', shape: 'landscape', canPause: true, canMute: true, canBack: true, title: 'Another title' });
+  const nav3 = await navNow();
+  check('what is being typed lives through the Stage being drawn again', nav3.focused && nav3.value === 'example.org/a' && (await page.locator('.stage .caption .title').textContent()) === 'Another title', nav3);
+  await page.keyboard.press('Enter');
+  const went = await page.evaluate(() => ({ load: window.__host.log.filter((m) => m.type === 'stage.load').pop(), inTerminal: !!document.activeElement && document.activeElement.classList.contains('xterm-helper-textarea') }));
+  check('return loads the address typed, and the keyboard goes back to the terminal', went.load && went.load.url === 'example.org/a' && went.inTerminal, went);
+  const loadsBefore = await page.evaluate(() => window.__host.log.filter((m) => m.type === 'stage.load').length);
+  await page.locator('.stage .addr input').click();
+  await page.keyboard.type('not an address');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.stage .tell'), null, { timeout: 3000 }).catch(() => null);
+  const bad = await page.evaluate(() => ({ note: (document.querySelector('.stage .tell') || {}).textContent || '', loads: window.__host.log.filter((m) => m.type === 'stage.load').length, focused: document.activeElement === document.querySelector('.stage .addr input') }));
+  check('what is no address is not sent, and the Stage says so', /not a web address/.test(bad.note) && bad.loads === loadsBefore && bad.focused, bad);
+  await page.keyboard.press('Escape');
+  const left = await navNow();
+  check('escape leaves the field as it was, and the keyboard goes back to the terminal', !left.focused && left.value === 'youtube.com/watch?v=x' && (await page.evaluate(() => document.activeElement.classList.contains('xterm-helper-textarea'))), left);
+  await page.locator('.stage .tell .ibtn').click();
+  await page.waitForFunction(() => !document.querySelector('.stage .tell'), null, { timeout: 3000 }).catch(() => null);
+  check('the note about what was typed can be closed', (await page.locator('.stage .tell').count()) === 0);
+  await showing({ url: 'https://accounts.google.com.a.very.long.name.that.goes.on.example.com/login', platform: '', place: '…e.that.goes.on.example.com' });
+  const long = (await navNow()).value;
+  check('a long site name is cut at its front in the field too, so whose site it is stays in sight', long.startsWith('…') && long.endsWith('example.com/login') && !long.startsWith('…accounts.google.com'), long);
+  await shot(page, 'stage-nav');
   await showing({});
   const plain = await page.evaluate(() => window.__host.stageLayout.rect);
 
@@ -1184,7 +1309,7 @@ try {
   await page.locator('.stage .tell .small-btn').click();
   await page.locator('.stage .tell .ibtn').click();
   const cmds = await page.evaluate(() => window.__host.stageCmds);
-  check('its buttons open the browser and close the note', cmds.join() === 'browser,dismiss', cmds);
+  check('its buttons open the browser and close the note', cmds.slice(-2).join() === 'browser,dismiss', cmds);
   await showing({ outside: true });
   const outside = await page.locator('.stage .tell').textContent();
   check('a page opened in the browser is said to play outside, beyond pause, mute and Smart Focus',

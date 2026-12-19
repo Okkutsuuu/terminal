@@ -11,9 +11,9 @@ renders of the interface are useful for layout, not for terminal, media or windo
 | Machine | What ran | When |
 |---|---|---|
 | Development Mac: M5 Max, 48 GB, macOS 27.2 | Spike: P-1, P-2 (six runs), P-5. v0.1: A-1, A-2 (nine runs; every check passed in the last six), A-3. v0.1.1: A-1, A-2 (72 of 72), the crash run, restore, A-3, and the measurements in RELEASE-READINESS.md | 13 Dec 2026 |
-| Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 with the real agents (55 of 58: not a pass). Commit `b898598`: A-1 with the disk image, A-3 (114 interface), A-2 (311 of 311, the window in front, nothing "not checked"), and A-7 with the real agents, 62 of 62: v0.2's gate, the last of the three. Commits `8cdc859` and `0ca4dca`, labeled 0.3.0: A-1 with the disk image, A-3, and A-2 of the copy installed from the disk image (below) | 14 Dec 2026 |
-| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface); commit `985286e`: A-1 with the disk image, A-2 (302 of 302), the crash run (17 of 17), A-3 (231 Swift, 114 interface); commit `0ca4dca`, the code of 0.3.0: the same, with 232 Swift tests | 14 Dec 2026 |
-| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3) and the interface unit tests. Not macOS verification | 14 Dec 2026 |
+| Development Mac, the same | v0.2 to v0.3, each as it was built (RELEASE-READINESS.md has every round). Commit `d8215bf`: A-1 with the disk image, A-3 (231 Swift, 112 interface), A-2 (308 of 308, the window in front, nothing "not checked"), the crash run (17 of 17), A-9 once with the real agents (26 of 26), A-7 with the real agents (55 of 58: not a pass). Commit `b898598`: A-1 with the disk image, A-3 (114 interface), A-2 (311 of 311, the window in front, nothing "not checked"), and A-7 with the real agents, 62 of 62: v0.2's gate, the last of the three. Commits `8cdc859` and `0ca4dca`, labeled 0.3.0: A-1 with the disk image, A-3, and A-2 of the copy installed from the disk image (below). The polish of 19 Dec, commit `f60b85a`: A-1 with the disk image and A-3 (234 Swift, 123 interface); A-2 not yet | 19 Dec 2026 |
+| CI: GitHub-hosted Apple silicon runner, macOS 26 (virtual, no GPU) | v0.1.1: A-1 with the disk image, A-2 (71 of 71), the crash run (11 of 11), A-3 (53 Swift, 33 interface). Every push since. v0.2 as built, commit `928aaa3`, with a stand-in agent: A-2 (221 of 221), the crash run (17 of 17), A-3 (202 Swift, 67 interface). v0.3 as built, commit `badc210`, with a stand-in agent and the real git: A-1 with the disk image, A-2 (298 of 298), the crash run (17 of 17), A-3 (231 Swift, 108 interface); commit `d8215bf`: A-2 (299 of 299), the crash run (17 of 17), A-3 (231 Swift, 112 interface); commit `985286e`: A-1 with the disk image, A-2 (302 of 302), the crash run (17 of 17), A-3 (231 Swift, 114 interface); commit `0ca4dca`, the code of 0.3.0: the same, with 232 Swift tests. The polish of 19 Dec, commits `e3c083b` and `f60b85a`: A-1 with the disk image, A-2 (302 of 302), the crash run (17 of 17), A-3 (234 Swift, 123 interface); commit `9f42e8b`, with the Stage's history and the composer in the run: A-2 (322 of 322), the rest the same; commit `7b70580`, with the typefaces checked: A-2 (323 of 323) | 19 Dec 2026 |
+| CI: Linux, Chromium | A-5 (28 of 28 in v0.1.1, 193 of 193 with v0.2, 235 with v0.2.1, 312 with v0.3, 339 with the polish of 19 Dec) and the interface unit tests (123). Not macOS verification | 19 Dec 2026 |
 | Target Mac: M3, 16 GB | Nothing yet | — |
 
 **The release, 14 December.** The development Mac built `0.3.0` twice, and each time checked
@@ -35,7 +35,7 @@ cd app && scripts/build.sh
 
 Produces `app/build/Okkutsu.app` (ad-hoc signed, 5.5 MB with v0.3; the disk image 2.5 MB); `--dmg` also writes
 `app/build/Okkutsu-<version>.dmg`; `--debug` enables the web inspector. The first build installs the npm
-packages (xterm.js, Geist, JetBrains Mono).
+packages (xterm.js and the typefaces: Hanken Grotesk, Fragment Mono, JetBrains Mono, Geist).
 
 **First launch (ad-hoc signed, not notarized).** macOS refuses to open a downloaded copy the first
 time. Control-click `Okkutsu.app`, choose Open, then Open in the dialog; or allow it in System
@@ -89,6 +89,24 @@ opens and the address that was open never is again, and that the profile's stora
 Main is kept in memory for the run and the extra profile is made under an identifier of the
 tests' own, so the person's own Stage sign-ins are never touched; the results name no store
 but that one.
+
+Since the polish of 19 December 2026 the run also goes through the Stage's history and the
+Launchpad's composer. The history (step `stageHistory`): on a page of the run's own it takes a
+step of the kind a site takes without loading a page, then presses Back and Forward, on the
+Stage's own controls where it is docked, and checks the address and which of the two can be
+pressed after each. (That page is given to WebKit as the answer to a request. A page made
+from a string, as the run's other pages are, is kept out of a web view's history: the first
+run of this step in CI showed it, with nothing to go back to.) Then it asks for the page again. That page was never on a network and its
+host is nowhere, so the load cannot arrive: the check is that the Stage says whose page did
+not load, keeps the page that is showing, and asks for the same address once more when the
+page is asked for again. Going back to a page that has to be loaded again is not in the run:
+it would need a website. The composer (step `composer`, only with the stand-in agent): the
+run's own folder is made the project last opened, the stand-in is picked in the composer's
+own menu, words that begin with a dash start nothing, and return on plain words opens a
+conversation with the stand-in in that folder that begins with those words and gets its
+answer. The step stops before return unless the composer names the stand-in, as a
+conversation. An agent's own terminal interface started with typed words is not in the run:
+no stand-in has one (A-4).
 
 **Motion (v0.2.1, D-046).** The run measures Orbital Motion and checks its rules, in the app
 itself. On the Launchpad: the orbit left alone is drawn ten times a second and never with the
@@ -159,6 +177,8 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `interface.stage_page_screen_share` | A fact, not a check: whether a page in the Stage is offered `getDisplayMedia` at all (`"function"` or `"undefined"`). Looked at, never called | record it |
 | `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action, for YouTube; under `more`, the same for YouTube Shorts, TikTok and Twitch, each with `video_found` | as described |
 | `interface.profile_*`, `refused_window_*`, `floating_stage_says_*`, `load_that_has_not_arrived_*`, `signed_out_*`, `signing_out_*` | Since v0.2: the Stage's profiles keep separate storage and a removed one's store is gone; a window a page asks for is not opened and is said; signing out closes the page and opens the front page | ok |
+| `interface.interface_faces_loaded` | Since the polish of 19 December: Hanken Grotesk, Fragment Mono and JetBrains Mono each load from the bundle (a face that did not would be drawn in one of the system's) | ok |
+| `interface.history_*`, `composer_*` | Since the polish of 19 December: Back, Forward and the page again in the Stage follow the press and a page that cannot arrive is said; the composer starts a conversation with the stand-in agent that begins with the words typed | ok |
 
 **Results, development Mac, 13 Dec 2026.** Every check passed in the last six runs (58, 58, 61,
 61, 64 and 64 checks, as checks were added), with no interface errors and no rejected messages.
@@ -396,7 +416,11 @@ adds the orbit answering a pointer and an agent, Low Power Mode, what arrives an
 that it is out of reach at once, layout that eases only a sheet's far edge, the regions of the
 bar's controls measured where they come to stand, and all of it cut under reduced motion. 312
 with v0.3, which adds the Agents panel from an empty allow list to three agents side by side
-(A-8), and that each answer of a permission request says which kind it is. It runs in CI on Linux.
+(A-8), and that each answer of a permission request says which kind it is. 339 with the polish
+of 19 December, which adds the Launchpad's composer (a typed first message, D-055), the Stage's
+back, forward, reload and address, and a tab's own name;
+its pictures (`--shots <dir>`) are how the new look (DESIGN.md 21) was gone through screen by
+screen. It runs in CI on Linux.
 Useful for the interface's own logic; it is not macOS verification. `npm run harness` serves
 the same page for looking at by hand.
 
@@ -630,6 +654,12 @@ on its own for security and for correctness (SECURITY.md, "Orchestration").
 - Stop in a Grok Build conversation while it works: the turn ends and the conversation stays
   usable. No run presses it, so the Switch says "partly" for Grok Build's cancel until it has
   been seen to work (`app/config/agents.json`, PROVIDERS.md).
+- The Launchpad's composer with a real agent's own terminal interface: words typed there
+  arrive as the agent's first message, with Claude Code, Codex and Grok Build each. And
+  shift-return in such a terminal: a new line, nothing sent. The self-test reaches the
+  composer only with a conversation (A-2).
+- The Stage's Back on a real site, where the page before has to be loaded again, and
+  Attach on the composer (the system's own file panel).
 - `@path` in a first message, and a pasted picture's path, with Claude Code, Codex and Grok
   Build each: whether the agent reads the file as text, attaches it, or ignores it
   (SECURITY.md, "Known risks to watch"). No acceptance run checks this.

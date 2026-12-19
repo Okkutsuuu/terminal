@@ -1180,3 +1180,95 @@ try, 62 of 62 checks with the real Grok Build and Claude Code on the development
 was labeled **0.3.0** in commit `8cdc859`: the app's Settings, the disk image's name
 (`Okkutsu-0.3.0.dmg`) and `TERM_PROGRAM_VERSION` say so. 0.2.0 and 0.2.1 stay unbuilt as
 numbers of their own, as above. No candidate had been handed over, so there was no `rc.2`.
+
+## D-053 The look follows the owner's reference; Zero Gravity's drawing is retired (accepted by the owner's direction, 19 Dec 2026)
+
+Zero Gravity was approved on 13 December as the design direction, with the rule that it is
+not redesigned. On 19 December the owner, using the 0.3.0 build, asked for exactly that: the
+grey read as "opaque", the Launchpad and the Stage's panes were poor, and 0.3 was to be
+"so polished that you can release it tomorrow". A first rework (near-black, layered, glossy)
+was shown the same night. The owner's answer: an advance, but the interface "still looks
+AI-ish and lacks personality", and ontivum.com is the design it should have the feel of.
+
+- The visual layer is DESIGN.md section 21, taken from that site's own styles as read on the
+  development Mac: one typeface (Hanken Grotesk) with a monospaced one for captions only
+  (Fragment Mono), a page colour, four greys of ink, hairlines in two weights and one blue.
+  Nothing is filled, shaded or rounded; a control is a word; what is chosen or at work is a
+  1 px line of the blue along a hairline already there; the only filled control is the tab
+  of a session that waits on the person.
+- The reference is a light site. Light follows it closely. Dark is the same page with ink
+  and paper changed over: Okkutsu's own reading, since a terminal is used in the dark at
+  least as much. The owner has been shown both and has not yet said which they keep.
+- What the interface does is unchanged: sections 8 and 12 to 17 of DESIGN.md stand, and so
+  does every boundary in SECURITY.md. The orbit stays as the Launchpad's figure, redrawn as
+  a stippled disc in a round window, with the same behaviour and the same cost limits.
+- The rule in AGENTS.md now reads: the design in DESIGN.md is approved, section 21 for the
+  look; it is not redesigned without the owner.
+- Geist leaves the interface. It stays in the bundle as two font files for the floating
+  Stage's bar, which AppKit draws from a font file; Hanken Grotesk is bundled as a web font.
+- The terminal themes are Paper and Ink (the two defaults), Midnight and Graphite.
+  `appearance.themeDark` now defaults to Ink; a stored Graphite stays Graphite.
+
+Rejected: keeping Zero Gravity's drawing on a darker palette (that was the first rework, and
+the owner's verdict on it is above); following the reference's light page only and dropping
+dark; an interface kit or an animation library (AGENTS.md).
+
+Verified: every screen in Chromium with a stand-in host, both appearances, by the interface
+checks (TESTING.md A-5) and by eye. Not verified: WebKit on a Mac display (hairlines at
+1 px, weight 470 of a variable font), and the native window's and the floating Stage's
+colours, which were written without a compiler; they build in CI (commit `e3c083b`) and
+have not been seen.
+
+## D-054 The terminal engine is told the sheet's real colour, with no opacity (accepted, 19 Dec 2026)
+
+The owner reported a black block behind the cursor and the placeholder text of an agent's
+prompt. The sheet paints the terminal's background, so the engine's own was set to
+`#00000000` to be see-through. But the engine uses that colour wherever it must know what is
+behind the text: it blends dim text with it, draws inverse text in it, and reports it to a
+program that asks (OSC 11). Told "transparent black", it drew black behind every dim or
+inverse cell, and told programs the terminal was black whatever the theme.
+
+- The engine's background is the sheet's real colour with two zeros for its opacity
+  (`clear(bg)` in `tokens.js`): still see-through, and right wherever the colour is used.
+  Anything that is not a six-digit colour is refused.
+- A sheet that is not the focused one of several is painted in the theme's resting tone, and
+  the engine is told that tone (`setResting`), so dim and inverse text match it too.
+
+Verified: unit tests (`board.test.mjs`) and by eye in Chromium with the DOM renderer. Not
+verified: the WebGL renderer on a Mac, which is what the app uses.
+
+## D-055 What the person types on the Launchpad may be an agent's first message (accepted, 19 Dec 2026)
+
+The Launchpad has a composer: the person writes what they want, picks an agent and a folder,
+and presses return. Until now an agent could be started with a first message only from a
+handoff the person had read and approved, named by a token, so that the interface could not
+start an agent with words of its own (D-037, SECURITY.md).
+
+- `spawn` takes a second kind of first message, `ask`: the words typed in the composer. The
+  host cleans them (`AgentCatalog.typedFirstMessage`): characters that are read but not
+  seen and control characters other than a line end and a tab are removed; nothing is taken
+  out for what it says, since these are the person's own words to their own agent; at most
+  32,000 characters.
+- They travel the way a handoff does: in the new session's environment, handed to the agent
+  as one argument, never in a command line a shell reads and never typed into a terminal.
+  Words that start with a dash, or an agent with no place for a first message, start the
+  agent without them, and the interface says so and keeps the words (D-037's `dropped`).
+- A Unified conversation is opened first and given the words when its agent is ready, as if
+  they had been typed there (`UnifiedView.begin`).
+- Files the person attaches are named in the message by their paths, one a line. The paths
+  come from the system's open panel (`files.choose`); Okkutsu opens none of them.
+- Nothing starts before return or the Start button, and Okkutsu adds no words.
+
+Why this keeps the boundary: the rule protects a handoff, where text gathered from a folder
+and from another agent must be the text the person read. The composer's text has no such
+source: it is the keyboard. And the interface already carries the person's keys to every
+terminal, so starting an agent with typed words gives it nothing it could not do a moment
+later by typing them into that agent.
+
+Rejected: opening the agent and typing the words into its terminal (Okkutsu never types into
+an agent); a confirmation sheet like a handoff's (there is nothing to review that the person
+did not just type).
+
+Verified: unit tests and browser checks in the interface; the host's tests
+(`AgentCatalogTests`) pass in CI on macOS (commit `e3c083b`). Not verified: `spawn` taking
+the words in the real app, and a real agent given them.

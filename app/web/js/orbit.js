@@ -1,25 +1,28 @@
-// The Launchpad's orbit (DESIGN.md 12, Orbital Motion): eleven rings of short dashes on a tilted
-// disc. Every dash keeps its own pace by its own distance from the centre, each ring is a little
-// off round and swings slowly about, and a slow ripple runs along it. The dashes give way to the
-// pointer, gather at the agent it rests on, and a ripple leaves an agent that is picked.
+// The Launchpad's figure (DESIGN.md 12 and 14): eleven rings of grains on a tilted disc, seen
+// through a round window drawn as one hairline. Every grain keeps its own pace by its own
+// distance from the centre, each ring is a little off round and swings slowly about, and a slow
+// ripple runs along it. The grains give way to the pointer, gather at the agent it rests on,
+// and a ripple leaves an agent that is picked.
 //
 // It is drawn on a canvas. Through v0.1 it was an SVG with one CSS animation per ring, and WebKit
 // redrew the whole masked picture for every step: about 80% of a processor core in its GPU
 // process for as long as the Launchpad was in front (AUDIT-V0.1.md, A-04). So the cost has rules:
 // left alone it is drawn ten times a second, as before; it is drawn with the display only while
 // something is answering the pointer or arriving, and goes back as soon as that has settled; the
-// canvas covers the orbit and not the window; and a still orbit is drawn once.
+// canvas covers the figure and not the window; and a still figure is drawn once.
 export const ORBIT = {
-  a0: 150, step: 38, rings: 11, tilt: -16, squash: 0.42,
+  a0: 150, step: 38, rings: 11, tilt: -16, squash: 0.52,
+  view: 430,    // the disc's radius that reaches the edge of the round window: the outer rings pass out of sight at its sides
+  grain: 4.6,   // points of a ring's length to a grain
   calm: 10,     // drawings a second when left alone
   lively: 60,   // the most drawings a second while something is answering
-  reach: 130,   // how near the pointer a dash is moved, in points
+  reach: 130,   // how near the pointer a grain is moved, on the disc
   push: 16,     // how far it is moved aside at most
-  swirl: 6,     // and how far along, so the dashes flow round the pointer
-  rest: 1.6,    // seconds a resting pointer holds the dashes apart before they close in again
-  well: 150,    // how near an agent's pill the dashes gather
-  ripple: 0.9,  // seconds a ripple takes to cross the orbit
-  settle: 0.9,  // seconds the orbit takes to arrive
+  swirl: 6,     // and how far along, so the grains flow round the pointer
+  rest: 1.6,    // seconds a resting pointer holds the grains apart before they close in again
+  well: 150,    // how near an agent's place the grains gather
+  ripple: 0.9,  // seconds a ripple takes to cross the figure
+  settle: 0.9,  // seconds the figure takes to arrive
 };
 
 export function rng(seed) {
@@ -35,11 +38,12 @@ export function rng(seed) {
 /// Seconds for one turn at radius `a`: radius to the power 1.5, as real orbits do.
 export const period = (a) => Math.round(170 * Math.pow(a / ORBIT.a0, 1.5));
 
-const WIDTHS = [2, 3, 2.2, 3.1];
+/// A grain is a square of one of these sides, in points.
+export const SIZES = [1, 1.5, 2];
 
-/// Every dash of every ring. The same for a given palette each time: the seeds are fixed.
-/// A dash is [angle, radius, half its angular length, colour index, stroke width, opacity,
-/// pace against its ring, cos and sin of the half length, index of the width].
+/// Every grain of every ring. The same for a given palette each time: the seeds are fixed.
+/// A grain is [angle, radius, colour index, index of its size, opacity, pace against its ring].
+/// Most lie near their ring and some lie between rings, so the disc reads as rings and as dust.
 /// A ring also has how far off round it is (`e`), where its near point starts and how fast that
 /// swings about (`peri`, `drift`), and its ripple (`lobes`, `amp`, `pace`, `phase`).
 export function orbitModel(palette) {
@@ -48,24 +52,25 @@ export function orbitModel(palette) {
   const rings = [];
   for (let k = 0; k < ORBIT.rings; k++) {
     const a = ORBIT.a0 + k * ORBIT.step;
-    const n = Math.round(2 * Math.PI * a / 16);
-    const fade = 1 - k * 0.05;
-    const dashes = [];
+    const n = Math.round(2 * Math.PI * a / ORBIT.grain);
+    const fade = 1 - k * 0.03;
+    const grains = [];
     for (let i = 0; i < n; i++) {
-      if (rand() < 0.16) continue;
-      const th = (i + rand() * 0.8) / n * 2 * Math.PI;
-      const rr = a + (rand() - 0.5) * 16;
+      if (rand() < 0.2) continue;
+      const th = (i + rand() * 0.9) / n * 2 * Math.PI;
+      // Two in three keep close to the ring; the rest are dust, anywhere up to half way to the next.
+      const near = rand() < 0.66, off = rand() - 0.5;
+      const rr = a + off * (near ? 9 : ORBIT.step);
       let u = rand(), ci = cols.length - 1, acc = 0;
       for (let j = 0; j < cols.length; j++) { acc += cols[j][1]; if (u <= acc) { ci = j; break; } }
-      const speck = ci >= 4;
-      const len = speck ? 0 : 3 + rand() * 9;
-      const sw = speck ? (rand() < 0.5 ? 2 : 3) : (rand() < 0.55 ? 2.2 : 3.1);
-      const op = Math.round((speck ? 0.55 : 0.95) * fade * palette.alpha * 100) / 100;
-      const half = len / (2 * rr);
-      dashes.push([th, rr, half, ci, sw, op, Math.pow(rr / a, -1.5), Math.cos(half), Math.sin(half), WIDTHS.indexOf(sw)]);
+      const lit = ci > 0;
+      u = rand();
+      const size = lit ? 1 : u < 0.5 ? 0 : u < 0.86 ? 1 : 2;
+      const op = Math.round((lit ? 1 : (near ? 0.42 + rand() * 0.58 : 0.2 + rand() * 0.36) * fade * palette.alpha) * 100) / 100;
+      grains.push([th, rr, ci, size, op, Math.pow(rr / a, -1.5)]);
     }
     rings.push({
-      a, period: period(a), dashes,
+      a, period: period(a), grains,
       e: 0.012 + more() * 0.03,
       peri: more() * 2 * Math.PI,
       drift: (more() < 0.5 ? -1 : 1) * 2 * Math.PI / (240 + more() * 360),
@@ -78,22 +83,28 @@ export function orbitModel(palette) {
   return rings;
 }
 
-/// How much of the orbit shows at a point: it fades out towards the column of text on the left
-/// and is dimmed towards the top of the window. `c` is the orbit's centre.
+/// How much of the figure shows at a point: all of it inside the round window, and none by the
+/// time its hairline is reached. `c` is the window: its centre and its radius.
 export function fadeAt(x, y, c) {
-  const x0 = c.cx - 458, x1 = c.cx - 152, y1 = c.cy + 70, top = 0.62;
-  const fx = Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
-  const fy = y >= y1 ? 0 : top * (1 - Math.max(0, y) / y1);
-  return fx * (1 - fy);
+  const d = Math.hypot(x - c.cx, y - c.cy) / c.R;
+  return d <= 0.86 ? 1 : d >= 0.94 ? 0 : (0.94 - d) / 0.08;
 }
 
 /// How far ring `ring` has turned after `seconds`, in radians.
 export const ringAngle = (ring, seconds) => seconds / ring.period * 2 * Math.PI;
 
-/// The part of the window the orbit can reach: the canvas is this large and no larger.
+/// The part of the page the figure can reach: the square about its round window. The canvas is
+/// this large and no larger.
 export function orbitBox(c, W, H) {
-  const x = Math.max(0, Math.floor(c.cx - 462)), y = Math.max(0, Math.floor(c.cy - 312));
-  return { x, y, w: Math.max(1, W - x), h: Math.max(1, Math.min(H, Math.ceil(c.cy + 312)) - y) };
+  const x = Math.max(0, Math.floor(c.cx - c.R)), y = Math.max(0, Math.floor(c.cy - c.R));
+  return { x, y, w: Math.max(1, Math.min(W, Math.ceil(c.cx + c.R)) - x), h: Math.max(1, Math.min(H, Math.ceil(c.cy + c.R)) - y) };
+}
+
+/// Where a place on the disc (`a` from its centre, `deg` round it) is on the page.
+export function orbitPoint(c, a, deg) {
+  const th = deg * Math.PI / 180, tl = ORBIT.tilt * Math.PI / 180, z = c.R / ORBIT.view;
+  const x = a * Math.cos(th) * z, y = a * Math.sin(th) * ORBIT.squash * z;
+  return [c.cx + x * Math.cos(tl) - y * Math.sin(tl), c.cy + x * Math.sin(tl) + y * Math.cos(tl)];
 }
 
 const LEVELS = 32;
@@ -101,26 +112,30 @@ const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) * (1 - t) * (1 - t));
 const buckets = [];
 const used = [];
 
-/// Draw the orbit as it stands after `seconds`. `ctx` is scaled so one unit is one CSS pixel and
-/// its origin is the window's. `live` is what is acting on it just now, all of it optional:
-///   shape    0 to 1: how much of each ring's own shape and ripple shows (0 is the still orbit)
+/// Draw the figure as it stands after `seconds`. `ctx` is scaled so one unit is one CSS pixel and
+/// its origin is the window's. `c` is the round window, `{ cx, cy, R }`. `live` is what is acting
+/// on it just now, all of it optional:
+///   shape    0 to 1: how much of each ring's own shape and ripple shows (0 is the still figure)
 ///   pointer  { x, y, s }: where the pointer is felt and how strongly, 0 to 1
-///   well     { x, y, s }: the agent the dashes gather at
+///   well     { x, y, s }: the agent the grains gather at
 ///   ripple   { x, y, age }: a ripple that left (x, y) `age` seconds ago
-///   arrived  seconds since the orbit began to arrive
+///   arrived  seconds since the figure began to arrive
 ///   leaving  0 to 1: how far it has gone on its way out
-/// With none of it, the picture is the still orbit of the approved design.
+/// With none of it, the picture is the still figure: round rings, every grain at its own radius.
 export function drawOrbit(ctx, rings, palette, c, W, H, seconds, live = null) {
   const tl = ORBIT.tilt * Math.PI / 180, ct = Math.cos(tl), st = Math.sin(tl);
+  const z = c.R / ORBIT.view;
   const shape0 = live && live.shape != null ? live.shape : 0;
   const ptr = live && live.pointer && live.pointer.s > 0.003 ? live.pointer : null;
   const well = live && live.well && live.well.s > 0.003 ? live.well : null;
   const rip = live && live.ripple && live.ripple.age < ORBIT.ripple ? live.ripple : null;
   const arrived = live && live.arrived != null ? live.arrived : null;
   const leaving = live && live.leaving ? live.leaving : 0;
-  const R2 = ORBIT.reach * ORBIT.reach, G2 = ORBIT.well * ORBIT.well;
-  const front = rip ? 40 + 560 * ease(rip.age / ORBIT.ripple) : 0;
+  const reach = ORBIT.reach * z, R2 = reach * reach, G2 = ORBIT.well * z * ORBIT.well * z;
+  const front = rip ? (40 + 560 * ease(rip.age / ORBIT.ripple)) * z : 0;
   const fading = rip ? 1 - rip.age / ORBIT.ripple : 0;
+  // Nothing is worked out for a grain that cannot be inside the round window.
+  const out2 = (c.R * 0.94 + reach * 0.2 + 12) * (c.R * 0.94 + reach * 0.2 + 12);
   used.length = 0;
 
   for (let k = 0; k < rings.length; k++) {
@@ -129,25 +144,25 @@ export function drawOrbit(ctx, rings, palette, c, W, H, seconds, live = null) {
     const come = arrived == null ? 1 : ease((arrived - k * 0.035) / (ORBIT.settle - 0.35));
     if (come <= 0) continue;
     const shape = shape0 * come;
-    const grow = (0.93 + 0.07 * come) * (1 + 0.08 * leaving);
+    const grow = (0.93 + 0.07 * come) * (1 + 0.08 * leaving) * z;
     const show = come * (1 - leaving);
     const turn = ringAngle(ring, seconds);
     const e = ring.e * shape, near = ring.peri + ring.drift * seconds;
-    const amp = ring.amp * shape, wave = ring.phase - ring.pace * seconds;
-    const dashes = ring.dashes;
-    for (let i = 0; i < dashes.length; i++) {
-      const d = dashes[i];
+    const amp = ring.amp * shape * z, wave = ring.phase - ring.pace * seconds;
+    const grains = ring.grains;
+    for (let i = 0; i < grains.length; i++) {
+      const d = grains[i];
       // Where it is on its ring: a little ahead of its mean place near the ring's near point
       // and a little behind far from it, and nearer the centre there.
-      const m = d[0] + turn * d[6];
+      const m = d[0] + turn * d[5];
       const off = m - near;
       const nu = m + 2 * e * Math.sin(off);
       const r = d[1] * (1 - e * Math.cos(off)) * grow;
       const lift = amp === 0 ? 0 : amp * Math.sin(ring.lobes * nu + wave);
-      const cn = Math.cos(nu), sn = Math.sin(nu);
-      const px = r * cn, py = r * sn * ORBIT.squash - lift;
-      let x = c.cx + px * ct - py * st, y = c.cy + px * st + py * ct;
-      if (x < -24 || y < -24 || x > W + 24 || y > H + 24) continue;
+      const px = r * Math.cos(nu), py = r * Math.sin(nu) * ORBIT.squash - lift;
+      const qx = px * ct - py * st, qy = px * st + py * ct;
+      if (qx * qx + qy * qy > out2) continue;
+      let x = c.cx + qx, y = c.cy + qy;
 
       let ox = 0, oy = 0, glow = 0;
       if (ptr) {
@@ -155,8 +170,8 @@ export function drawOrbit(ctx, rings, palette, c, W, H, seconds, live = null) {
         if (d2 < R2) {
           let f = 1 - d2 / R2; f = f * f * ptr.s;
           const inv = 1 / Math.sqrt(d2 + 1);
-          ox += (dx * ORBIT.push - dy * ORBIT.swirl) * inv * f;
-          oy += (dy * ORBIT.push + dx * ORBIT.swirl) * inv * f;
+          ox += (dx * ORBIT.push - dy * ORBIT.swirl) * z * inv * f;
+          oy += (dy * ORBIT.push + dx * ORBIT.swirl) * z * inv * f;
           glow += 0.5 * f;
         }
       }
@@ -171,47 +186,30 @@ export function drawOrbit(ctx, rings, palette, c, W, H, seconds, live = null) {
       if (rip) {
         // Measured as if on the disc, so the ripple lies on it and is not a circle on the glass.
         const dx = x - rip.x, dy = (y - rip.y) / 0.6, dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
-        const g = (dist - front) / 46, f = Math.exp(-g * g) * fading;
-        if (f > 0.01) { ox += dx / dist * 7 * f; oy += (y - rip.y) / dist * 7 * f; glow += 0.9 * f; }
+        const g = (dist - front) / (46 * z), f = Math.exp(-g * g) * fading;
+        if (f > 0.01) { ox += dx / dist * 7 * z * f; oy += (y - rip.y) / dist * 7 * z * f; glow += 0.9 * f; }
       }
       x += ox; y += oy;
 
-      const base = d[5] * fadeAt(x, y, c) * show;
+      const base = d[4] * fadeAt(x, y, c) * show;
       const level = Math.min(LEVELS, Math.round(base * (1 + glow) * LEVELS));
       if (level <= 0) continue;
-      const key = (d[3] * 4 + d[9]) * (LEVELS + 1) + level;
+      const key = (d[2] * SIZES.length + d[3]) * (LEVELS + 1) + level;
       let b = buckets[key];
-      if (!b) b = buckets[key] = { ci: d[3], sw: d[4], level, dot: d[2] === 0, p: [] };
+      if (!b) b = buckets[key] = { ci: d[2], side: SIZES[d[3]], level, p: [] };
       if (b.p.length === 0) used.push(b);
-      if (b.dot) b.p.push(x, y);
-      else {
-        // The two ends of the dash: the same place on the ring, half its length either way.
-        const ch = d[7], sh = d[8];
-        const c0 = cn * ch + sn * sh, s0 = sn * ch - cn * sh, c1 = cn * ch - sn * sh, s1 = sn * ch + cn * sh;
-        const ax = r * c0, ay = r * s0 * ORBIT.squash - lift, bx = r * c1, by = r * s1 * ORBIT.squash - lift;
-        b.p.push(c.cx + ax * ct - ay * st + ox, c.cy + ax * st + ay * ct + oy, c.cx + bx * ct - by * st + ox, c.cy + bx * st + by * ct + oy);
-      }
+      b.p.push(x, y);
     }
   }
 
   ctx.clearRect(0, 0, W, H);
-  ctx.lineCap = 'round';
   for (const b of used) {
-    const p = b.p;
+    const p = b.p, s = b.side, h = s / 2;
     ctx.globalAlpha = b.level / LEVELS;
-    if (b.dot) {
-      const r = b.sw / 2;
-      ctx.fillStyle = palette.cols[b.ci][0];
-      ctx.beginPath();
-      for (let i = 0; i < p.length; i += 2) { ctx.moveTo(p[i] + r, p[i + 1]); ctx.arc(p[i], p[i + 1], r, 0, 2 * Math.PI); }
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = palette.cols[b.ci][0];
-      ctx.lineWidth = b.sw;
-      ctx.beginPath();
-      for (let i = 0; i < p.length; i += 4) { ctx.moveTo(p[i], p[i + 1]); ctx.lineTo(p[i + 2], p[i + 3]); }
-      ctx.stroke();
-    }
+    ctx.fillStyle = palette.cols[b.ci][0];
+    ctx.beginPath();
+    for (let i = 0; i < p.length; i += 2) ctx.rect(p[i] - h, p[i + 1] - h, s, s);
+    ctx.fill();
     p.length = 0;
   }
   ctx.globalAlpha = 1;
@@ -258,7 +256,7 @@ export class OrbitView {
   /// calm pace and nothing more (Low Power Mode): no pointer, no agents, no opening out.
   show({ palette, name, W, H, c, moving, arrive = false, answering = true }) {
     const dpr = window.devicePixelRatio || 1;
-    const key = `${name}|${W}|${H}|${c.cx}|${c.cy}|${dpr}`;
+    const key = `${name}|${W}|${H}|${c.cx}|${c.cy}|${c.R}|${dpr}`;
     if (key !== this.key) {
       this.key = key;
       this.rings = orbitModel(palette);
@@ -283,7 +281,7 @@ export class OrbitView {
   pointer(x, y) {
     const b = this.box, p = this.ptr;
     if (!this.answering || !b) return;
-    const over = x > b.x - ORBIT.reach && y > b.y - ORBIT.reach && y < b.y + b.h + ORBIT.reach;
+    const over = x > b.x - ORBIT.reach && x < b.x + b.w + ORBIT.reach && y > b.y - ORBIT.reach && y < b.y + b.h + ORBIT.reach;
     if (!over) { this.pointerOut(); return; }
     if (p.s < 0.02) { p.x = x; p.y = y; }
     p.tx = x; p.ty = y; p.over = true; p.at = performance.now();
@@ -296,7 +294,7 @@ export class OrbitView {
     this.wake();
   }
 
-  /// The dashes gather at (x, y): an agent's pill under the pointer or holding the focus.
+  /// The grains gather at (x, y): the place of the agent under the pointer or holding the focus.
   /// With no place, they let go.
   well(x, y) {
     if (!this.answering) return;
@@ -332,7 +330,7 @@ export class OrbitView {
     this.last = now;
     this.t += dt;
     const p = this.ptr, a = this.at;
-    // An agent that holds the dashes has them to itself: the pointer on its pill pushes nothing.
+    // An agent that holds the grains has them to itself: the pointer pushes nothing meanwhile.
     const felt = p.over && now - p.at < ORBIT.rest * 1000 && !a.on ? 1 : 0;
     p.s = towards(p.s, felt, dt, felt ? 0.12 : 0.3);
     p.x = glide(p.x, p.tx, dt, 0.08);

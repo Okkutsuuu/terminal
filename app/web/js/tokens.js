@@ -1,70 +1,84 @@
-// Zero Gravity tokens. The source of truth is design/prototype/lib.js; these values are copied
-// from it unchanged.
+// Colour tokens (DESIGN.md 21, D-053). The interface is drawn the way a printed page is: one
+// page colour, four greys of ink, hairlines in two weights, and one blue. Nothing is filled,
+// shaded or rounded. Light is the page; dark is the same page with the ink and the paper
+// changed over.
+
+export const ACCENT = '#1747FF';
 
 export const LIGHT = {
   name: 'light',
-  canvas: '#F7F7F5', surface: '#FFFFFF', raised: '#FFFFFF', sunken: '#EAEAE7',
-  text: '#222326', text2: '#62636A', icon: '#717278',
-  line: 'rgba(34,35,38,0.09)', line2: 'rgba(34,35,38,0.16)',
-  tonal: 'rgba(34,35,38,0.055)', tonal2: 'rgba(34,35,38,0.09)',
-  blue: '#A7B7DF', sage: '#A9C9BA', signal: '#3F5BAA', ok: '#2E6B54',
-  inv: '#222326', invText: '#F7F7F5', invText2: '#C3C4CA', invTonal: 'rgba(255,255,255,0.14)',
-  shadowSheet: '0 1px 2px rgba(34,35,38,0.04)',
-  shadowFloat: '0 24px 60px rgba(34,35,38,0.16), 0 3px 10px rgba(34,35,38,0.06)',
-  shadowMedia: '0 18px 44px rgba(34,35,38,0.18), 0 2px 8px rgba(34,35,38,0.08)',
-  shadowPill: '0 8px 24px rgba(34,35,38,0.08)',
-  veil: 'rgba(247,247,245,0.66)', veilSolid: '#F7F7F5',
-  windowEdge: 'rgba(34,35,38,0.12)',
-  orbit: {
-    cols: [['#A7B7DF', 0.34], ['#8E9FD0', 0.2], ['#A9C9BA', 0.26], ['#86B09C', 0.12], ['#222326', 0.05], ['#C9CAD0', 0.03]],
-    alpha: 1,
-  },
+  canvas: '#FAFAF8', surface: '#FAFAF8', raised: '#FFFFFF', sunken: '#F2F2EF',
+  text: '#171817', text2: '#575A57', icon: '#696C6A',
+  line: '#E2E3DF', line2: '#C9CBC7',
+  tonal: 'rgba(23,24,23,0.045)', tonal2: 'rgba(23,24,23,0.08)',
+  signal: ACCENT, ok: ACCENT,
+  // The one filled thing: what waits on the person, and what is selected. White on the blue.
+  inv: ACCENT, invText: '#FFFFFF', invText2: 'rgba(255,255,255,0.8)', invTonal: 'rgba(255,255,255,0.18)',
+  veil: 'rgba(250,250,248,0.84)', veilSolid: '#FAFAF8',
+  // The figure on the Launchpad: grains of the ink, pale, and a few of the blue.
+  orbit: { cols: [['#171817', 0.988], [ACCENT, 0.012]], alpha: 0.5 },
 };
 
 export const DARK = {
   name: 'dark',
-  canvas: '#18191B', surface: '#222326', raised: '#2B2C30', sunken: '#313237',
-  text: '#ECECE9', text2: '#A6A7AE', icon: '#8D8E96',
-  line: 'rgba(255,255,255,0.08)', line2: 'rgba(255,255,255,0.15)',
-  tonal: 'rgba(255,255,255,0.07)', tonal2: 'rgba(255,255,255,0.11)',
-  blue: '#A7B7DF', sage: '#A9C9BA', signal: '#A7B7DF', ok: '#A9C9BA',
-  inv: '#ECECE9', invText: '#222326', invText2: '#56575E', invTonal: 'rgba(34,35,38,0.10)',
-  shadowSheet: '0 1px 2px rgba(0,0,0,0.25)',
-  shadowFloat: '0 28px 70px rgba(0,0,0,0.55), 0 3px 12px rgba(0,0,0,0.35)',
-  shadowMedia: '0 20px 50px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.3)',
-  shadowPill: '0 8px 24px rgba(0,0,0,0.35)',
-  veil: 'rgba(24,25,27,0.68)', veilSolid: '#18191B',
-  windowEdge: 'rgba(255,255,255,0.10)',
-  orbit: {
-    cols: [['#A7B7DF', 0.34], ['#7F92CB', 0.18], ['#A9C9BA', 0.26], ['#7FAF98', 0.12], ['#ECECE9', 0.07], ['#5A5B63', 0.03]],
-    alpha: 0.92,
-  },
+  canvas: '#0B0C0B', surface: '#0B0C0B', raised: '#111211', sunken: '#171817',
+  text: '#F2F2EE', text2: '#A6A9A4', icon: '#878A85',
+  line: '#222422', line2: '#3B3E3B',
+  tonal: 'rgba(242,242,238,0.055)', tonal2: 'rgba(242,242,238,0.10)',
+  // The blue as text and as a line is lighter on the dark page, so it reads as well there.
+  signal: '#6685FF', ok: '#6685FF',
+  inv: ACCENT, invText: '#FFFFFF', invText2: 'rgba(255,255,255,0.8)', invTonal: 'rgba(255,255,255,0.18)',
+  veil: 'rgba(11,12,11,0.84)', veilSolid: '#0B0C0B',
+  orbit: { cols: [['#F2F2EE', 0.988], ['#6685FF', 0.012]], alpha: 0.46 },
 };
 
-// Terminal themes. Each appearance has one assigned; either can be assigned to either.
+// Terminal themes. Each appearance has one assigned; any can be assigned to either. What is
+// selected is white on the blue, in every theme, as it is everywhere else in the window.
 export const TERMINAL_THEMES = {
   paper: {
     id: 'paper', name: 'Paper',
-    bg: '#FFFFFF', fg: '#222326', dim: '#62636A', cursor: '#222326', cursorText: '#FFFFFF',
-    selection: '#DCE2F0', rest: '#FBFBFA',
-    ansi: ['#222326', '#B0443A', '#2E6B54', '#8B6418', '#3F5BAA', '#7A4D9B', '#2A6C7F', '#62636A',
-      '#717278', '#C63D30', '#1F7A58', '#9A6A00', '#3450C4', '#8E44B8', '#177A92', '#3B3C41'],
+    bg: '#FAFAF8', fg: '#171817', dim: '#696C6A', cursor: '#171817', cursorText: '#FAFAF8',
+    selection: ACCENT, selectionText: '#FFFFFF', rest: '#F4F4F1',
+    ansi: ['#171817', '#B5362B', '#1F6F4F', '#8A6100', '#1747FF', '#7A3FA0', '#0F6C80', '#575A57',
+      '#696C6A', '#D2392B', '#17805A', '#A07000', '#3D63FF', '#9148BD', '#127F96', '#171817'],
+  },
+  ink: {
+    id: 'ink', name: 'Ink',
+    bg: '#0B0C0B', fg: '#E9E9E5', dim: '#8F928D', cursor: '#F2F2EE', cursorText: '#0B0C0B',
+    selection: ACCENT, selectionText: '#FFFFFF', rest: '#121312',
+    ansi: ['#1B1C1B', '#F0736A', '#7BD4A0', '#E8C56B', '#7C97FF', '#C59BF0', '#6CCBDD', '#CFD1CB',
+      '#6F726E', '#FF918A', '#9BE6B8', '#F5D98C', '#9DB1FF', '#D8B8FA', '#92DEEC', '#F7F7F3'],
+  },
+  midnight: {
+    id: 'midnight', name: 'Midnight',
+    bg: '#0A0F1F', fg: '#D9DEEE', dim: '#8C95B2', cursor: '#EEF1FA', cursorText: '#0A0F1F',
+    selection: ACCENT, selectionText: '#FFFFFF', rest: '#0F1527',
+    ansi: ['#1C2238', '#FF7A7A', '#5FE3B0', '#FFD166', '#7AA7FF', '#C79BFF', '#5CD8F2', '#C5CBDF',
+      '#66708F', '#FF9C9C', '#8CF0CB', '#FFE08F', '#A3C2FF', '#DAB9FF', '#8EE6F7', '#F4F6FB'],
   },
   graphite: {
     id: 'graphite', name: 'Graphite',
     bg: '#222326', fg: '#E4E4E1', dim: '#A0A1A8', cursor: '#E4E4E1', cursorText: '#222326',
-    selection: '#454A56', rest: '#1E1F22',
+    selection: ACCENT, selectionText: '#FFFFFF', rest: '#1E1F22',
     ansi: ['#18191B', '#E5A49B', '#A9C9BA', '#DBC48C', '#A7B7DF', '#C9B0DE', '#9FCBD6', '#C9CACF',
       '#8D8E96', '#F0B8B0', '#BFDCCD', '#E8D5A4', '#BECBEC', '#D9C5EA', '#B7DCE5', '#F4F4F1'],
   },
 };
 
-export function xtermTheme(t) {
+/// The colours the terminal engine draws with. `resting` is a sheet that is not the focused one
+/// of several: it is painted in the theme's resting tone.
+///
+/// The sheet paints the background, so the engine's own is see-through. It is still the sheet's
+/// real colour, with no opacity, and never plain "transparent": the engine uses that colour
+/// wherever it needs to know what is behind the text. It blends dim text with it, draws inverse
+/// text in it, and reports it to a program that asks (OSC 11). Told "transparent black", it drew
+/// a black block behind every dim or inverse cell and told programs the terminal was black
+/// (D-054).
+export function xtermTheme(t, resting = false) {
   const n = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
   const theme = {
-    // The sheet paints the background, so a resting split can change tone without a redraw.
-    background: '#00000000', foreground: t.fg, cursor: t.cursor, cursorAccent: t.cursorText,
-    selectionBackground: t.selection, selectionInactiveBackground: t.selection,
+    background: clear(resting ? t.rest : t.bg), foreground: t.fg, cursor: t.cursor, cursorAccent: t.cursorText,
+    selectionBackground: t.selection, selectionInactiveBackground: t.selection, selectionForeground: t.selectionText,
   };
   n.forEach((name, i) => {
     theme[name] = t.ansi[i];
@@ -73,19 +87,20 @@ export function xtermTheme(t) {
   return theme;
 }
 
+/// A colour written `#RRGGBB`, with no opacity: `#RRGGBB00`.
+export function clear(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`not a colour of six digits: ${hex}`);
+  return hex + '00';
+}
+
 /// CSS custom properties for one appearance.
 export function cssVars(t, term) {
   return {
     '--canvas': t.canvas, '--surface': t.surface, '--raised': t.raised, '--sunken': t.sunken,
     '--text': t.text, '--text2': t.text2, '--icon': t.icon, '--line': t.line, '--line2': t.line2,
-    '--tonal': t.tonal, '--tonal2': t.tonal2, '--signal': t.signal, '--ok': t.ok,
+    '--tonal': t.tonal, '--tonal2': t.tonal2, '--signal': t.signal, '--ok': t.ok, '--attn': t.signal,
     '--inv': t.inv, '--inv-text': t.invText, '--inv-text2': t.invText2, '--inv-tonal': t.invTonal,
-    '--shadow-sheet': t.shadowSheet, '--shadow-float': t.shadowFloat, '--shadow-media': t.shadowMedia,
-    '--shadow-pill': t.shadowPill, '--veil': t.veil, '--veil-solid': t.veilSolid,
-    '--field': t.name === 'light' ? t.surface : t.sunken,
-    '--kbd': t.name === 'light' ? t.surface : t.sunken,
-    '--nav': t.name === 'light' ? t.canvas : 'rgba(0,0,0,0.14)',
-    '--seg-on': t.name === 'light' ? t.surface : t.raised,
+    '--veil': t.veil, '--veil-solid': t.veilSolid,
     '--term-bg': term.bg, '--term-rest': term.rest, '--term-fg': term.fg, '--term-dim': term.dim,
   };
 }
