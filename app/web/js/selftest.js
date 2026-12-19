@@ -1964,7 +1964,8 @@ export async function run(ctx) {
     };
     if (!S.stage.visible) command('stage.toggle');
     await until(() => S.stage.live && S.stage.live.mode !== 'hidden', 3000);
-    await native('test.stagePage', { path: '/history/one' });
+    // A page of the run's own that is in the Stage's history, as a page from a site is.
+    await native('test.stagePage', { path: '/history/one', history: true });
     check('history_first_page_showing', await until(() => st().url === at('/history/one'), 6000), now());
     const stepped = await native('test.stageStep', { path: '/history/two' });
     check('history_a_step_inside_the_site_is_named', await until(() => st().url === at('/history/two') && st().canBack === true && st().canForward === false, 4000), { stepped, ...now() });

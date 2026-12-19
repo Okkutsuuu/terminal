@@ -90,6 +90,24 @@ Main is kept in memory for the run and the extra profile is made under an identi
 tests' own, so the person's own Stage sign-ins are never touched; the results name no store
 but that one.
 
+Since the polish of 19 December 2026 the run also goes through the Stage's history and the
+Launchpad's composer. The history (step `stageHistory`): on a page of the run's own it takes a
+step of the kind a site takes without loading a page, then presses Back and Forward, on the
+Stage's own controls where it is docked, and checks the address and which of the two can be
+pressed after each. (That page is given to WebKit as the answer to a request. A page made
+from a string, as the run's other pages are, is kept out of a web view's history: the first
+run of this step in CI showed it, with nothing to go back to.) Then it asks for the page again. That page was never on a network and its
+host is nowhere, so the load cannot arrive: the check is that the Stage says whose page did
+not load, keeps the page that is showing, and asks for the same address once more when the
+page is asked for again. Going back to a page that has to be loaded again is not in the run:
+it would need a website. The composer (step `composer`, only with the stand-in agent): the
+run's own folder is made the project last opened, the stand-in is picked in the composer's
+own menu, words that begin with a dash start nothing, and return on plain words opens a
+conversation with the stand-in in that folder that begins with those words and gets its
+answer. The step stops before return unless the composer names the stand-in, as a
+conversation. An agent's own terminal interface started with typed words is not in the run:
+no stand-in has one (A-4).
+
 **Motion (v0.2.1, D-046).** The run measures Orbital Motion and checks its rules, in the app
 itself. On the Launchpad: the orbit left alone is drawn ten times a second and never with the
 display; with a pointer over it (a pointer event of the test's own; the real pointer is never
@@ -159,6 +177,7 @@ Output: `results.json` and PNG snapshots (git-ignored: they contain paths and ma
 | `interface.stage_page_screen_share` | A fact, not a check: whether a page in the Stage is offered `getDisplayMedia` at all (`"function"` or `"undefined"`). Looked at, never called | record it |
 | `interface.sites` | With `--test-sites`: playback state and the video's time and mute after each action, for YouTube; under `more`, the same for YouTube Shorts, TikTok and Twitch, each with `video_found` | as described |
 | `interface.profile_*`, `refused_window_*`, `floating_stage_says_*`, `load_that_has_not_arrived_*`, `signed_out_*`, `signing_out_*` | Since v0.2: the Stage's profiles keep separate storage and a removed one's store is gone; a window a page asks for is not opened and is said; signing out closes the page and opens the front page | ok |
+| `interface.history_*`, `composer_*` | Since the polish of 19 December: Back, Forward and the page again in the Stage follow the press and a page that cannot arrive is said; the composer starts a conversation with the stand-in agent that begins with the words typed | ok |
 
 **Results, development Mac, 13 Dec 2026.** Every check passed in the last six runs (58, 58, 61,
 61, 64 and 64 checks, as checks were added), with no interface errors and no rejected messages.
@@ -634,6 +653,12 @@ on its own for security and for correctness (SECURITY.md, "Orchestration").
 - Stop in a Grok Build conversation while it works: the turn ends and the conversation stays
   usable. No run presses it, so the Switch says "partly" for Grok Build's cancel until it has
   been seen to work (`app/config/agents.json`, PROVIDERS.md).
+- The Launchpad's composer with a real agent's own terminal interface: words typed there
+  arrive as the agent's first message, with Claude Code, Codex and Grok Build each. And
+  shift-return in such a terminal: a new line, nothing sent. The self-test reaches the
+  composer only with a conversation (A-2).
+- The Stage's Back on a real site, where the page before has to be loaded again, and
+  Attach on the composer (the system's own file panel).
 - `@path` in a first message, and a pasted picture's path, with Claude Code, Codex and Grok
   Build each: whether the agent reads the file as text, attaches it, or ignores it
   (SECURITY.md, "Known risks to watch"). No acceptance run checks this.

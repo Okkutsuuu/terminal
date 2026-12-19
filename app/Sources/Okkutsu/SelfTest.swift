@@ -184,11 +184,17 @@ final class SelfTest {
             // A plain page of the run's own in the Stage, on the neutral host: somewhere to keep
             // a mark in a profile's website data without any website.
             // `path` makes it a page inside the site, to see that only the front page comes back.
+            // `history` makes it a page the Stage can go back to: WebKit keeps a page made from
+            // a string out of a web view's history unless it is given as the answer to a request.
             let s = app.ensureStage()
             let asked = (b["path"] as? String ?? "/").filter { $0.isLetter || $0 == "/" }
             let path = asked.hasPrefix("/") ? asked : "/"
-            s.webView.loadHTMLString("<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>",
-                                     baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
+            let html = "<!doctype html><title>Neutral page</title><body style=\"margin:0;background:#1B2436\"></body>"
+            if b["history"] as? Bool == true, let url = URL(string: "https://\(Self.neutralHost)\(path)") {
+                _ = s.webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
+            } else {
+                s.webView.loadHTMLString(html, baseURL: URL(string: "https://\(Self.neutralHost)\(path)"))
+            }
             reply(nil, nil)
         case "test.stageStep":
             // As a site does that shows another of its pages without loading one: a new entry
