@@ -1,11 +1,15 @@
 // Layout rules from DESIGN.md section 6, as pure functions so they can be tested without a window.
 
 export const BAR = 52;          // top bar height
-export const INSET = 8;         // sheets from the window edge
-export const GAP = 8;           // between sheets
-export const STAGE_GAP = 24;    // sheet to Stage column
-export const STAGE_EDGE = 16;   // Stage column to the window edge
-export const STACK = { head: 32, gap: 12, caption: 44, controls: 40, top: BAR + 8, bottom: INSET };
+export const INSET = 0;         // sheets from the window edge: they fill the window under the bar
+export const GAP = 1;           // between sheets: the hairline that divides them
+export const STAGE_GAP = 20;    // sheet to Stage column; the hairline between them is at the sheet's edge
+export const STAGE_EDGE = 20;   // Stage column to the window edge
+// The Stage's column, top to bottom: its head (two rows of 32: what is showing, then back,
+// forward, reload and the address), the media, the caption and the controls. It stands on the
+// page itself, this far under the bar and above the window's foot.
+export const STAGE_PAD = 16;
+export const STACK = { head: 72, gap: 12, caption: 44, controls: 40, top: BAR + STAGE_PAD, bottom: INSET + STAGE_PAD };
 export const MEDIA_MIN = { landscape: { w: 400, h: 225 }, vertical: { w: 270, h: 360 } };
 
 /// Padding and grid for a sheet. Side padding is 24 and gives way to 12 when the sheet cannot

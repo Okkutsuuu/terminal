@@ -881,7 +881,9 @@ export async function run(ctx) {
     await until(() => S.agentsChecked, 15000);
     const lp = document.querySelector('.launchpad');
     check('launchpad_shown', S.screen === 'launchpad' && lp);
-    check('launchpad_headline', lp && /Pick up where\s*you left off\./.test(lp.querySelector('h1').textContent));
+    // The headline says what the board holds: nothing is open yet, so it greets, with or without a history.
+    const head = lp ? lp.querySelector('h1').textContent.replace(/\s+/g, ' ').trim() : '';
+    check('launchpad_headline', head === 'Pick up where you left off.' || head === 'What are we building?', head);
     const canvas = document.querySelector('.launchpad canvas.orbit');
     // Under 1180 points wide the Launchpad has no orbit (DESIGN.md), so a small screen cannot check it.
     const wide = innerWidth >= 1180;

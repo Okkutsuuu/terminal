@@ -38,7 +38,7 @@ final class Menus: NSObject, NSMenuItemValidation {
         main.addItem(submenu("Shell", [
             command("session.new"), command("switch.open", "Switch Agent or Model…"), command("continuity.open", "Project Context…"), command("agents.open", "Agents…"),
             .separator(), command("workspace.new"), command("workspace.open", "Open Folder…"),
-            .separator(), command("session.close"), command("workspace.close"),
+            .separator(), command("session.rename", "Rename Session…"), command("session.close"), command("workspace.close"),
         ]))
         main.addItem(submenu("Edit", [
             editItem("Cut", "cut", "x"), editItem("Copy", "copy", "c"), pasteItem(),

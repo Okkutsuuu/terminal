@@ -66,7 +66,7 @@ final class FloatingStagePanel: NSPanel, NSWindowDelegate {
 
     func applyAppearance(dark: Bool) {
         appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        contentView?.layer?.backgroundColor = (dark ? NSColor(hex: 0x2B2C30) : NSColor.white).cgColor
+        contentView?.layer?.backgroundColor = (dark ? NSColor(hex: 0x111211) : NSColor.white).cgColor
         bar.dark = dark
     }
 
@@ -145,8 +145,8 @@ final class FloatingBar: NSView {
     private let dock = GlyphButton(glyph: .dock, label: "Dock the Stage beside the terminal")
     private let hide = GlyphButton(glyph: .close, label: "Hide the Stage")
     private var buttons: [GlyphButton] { [play, dock, hide] }
-    private var textColor: NSColor { dark ? NSColor(hex: 0xECECE9) : NSColor(hex: 0x222326) }
-    private var iconColor: NSColor { dark ? NSColor(hex: 0x8D8E96) : NSColor(hex: 0x717278) }
+    private var textColor: NSColor { dark ? NSColor(hex: 0xF2F2EE) : NSColor(hex: 0x171817) }
+    private var iconColor: NSColor { dark ? NSColor(hex: 0x878A85) : NSColor(hex: 0x696C6A) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -198,8 +198,8 @@ final class FloatingBar: NSView {
 final class GlyphButton: NSButton {
     enum Glyph { case play, pause, dock, close }
     var glyph: Glyph { didSet { needsDisplay = true } }
-    var color = NSColor(hex: 0x222326) { didSet { needsDisplay = true } }
-    var idle = NSColor(hex: 0x717278) { didSet { needsDisplay = true } }
+    var color = NSColor(hex: 0x171817) { didSet { needsDisplay = true } }
+    var idle = NSColor(hex: 0x696C6A) { didSet { needsDisplay = true } }
     private var hovering = false
     private var tracking: NSTrackingArea?
 

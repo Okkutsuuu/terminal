@@ -7,7 +7,7 @@
 (() => {
   const C = window.__config;
   const H = window.__host = {
-    launch: 'launchpad', workspaces: null, live: [], replay: {}, agents: [], agentsAll: null, recents: [], selfTest: false,
+    launch: 'launchpad', workspaces: null, live: [], replay: {}, agents: [], agentsAll: null, recents: [], resumables: [], selfTest: false,
     switch: { favorites: [], recents: [] }, talks: {},
     // Project context: what git "says", the kept context by root, and how agents behave when started.
     git: { branch: 'main', head: 'abc123def456', upstream: null, ahead: 0, behind: 0, worktree: false, count: 2, truncated: false,
@@ -43,7 +43,7 @@
   };
 
   // ----- Unified conversations: a small stand-in for UnifiedHost and an agent -----
-  const AGENTS = () => H.agentsAll || H.agents.map((a) => ({ ...a, installed: true, probed: true, vendor: '', models: [], efforts: [], capabilities: {}, native: {} }));
+  const AGENTS = () => H.agentsAll || H.agents.map((a) => ({ ...a, installed: true, probed: true, vendor: '', models: [], efforts: [], capabilities: {}, native: { prompt: a.id !== 'opencode' } }));
   const MODELS = [['m-small', 'Model Small'], ['m-large', 'Model Large']];
   const LEVELS = [['low', 'Low'], ['high', 'High']];
   const talkOptions = (t) => [
@@ -361,7 +361,7 @@
       case 'boot':
         return {
           branding: C.branding, platforms: C.platforms, commands: C.commands, settings: H.settings,
-          recents: H.recents, resumables: [], agents: H.agents,
+          recents: H.recents, resumables: H.resumables, agents: H.agents,
           agentsKnown: [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'grok', name: 'Grok Build' }, { id: 'opencode', name: 'OpenCode' }],
           agentsAll: AGENTS(), switch: H.switch,
           workspaces: H.workspaces, launch: H.launch, agentsDetected: true, persist: true, home: '/Users/you',
@@ -380,9 +380,14 @@
           prompt = take(m.handoff, m.agent);
           if (!prompt) throw new Error('This handoff is no longer open.');
         }
+        // Or the person's own words, from the Launchpad's composer (D-055): trimmed, and
+        // dropped where the agent has no place for a first message or would read it as an option.
+        let asked = false;
+        if (!prompt && m.agent && typeof m.ask === 'string' && m.ask.trim()) { prompt = m.ask.trim().slice(0, 32000); asked = true; }
+        const spec = AGENTS().find((x) => x.id === m.agent);
         const id = H.nextID++;
-        const dropped = prompt && H.noFirst ? ['prompt'] : [];
-        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: dropped.length ? null : prompt };
+        const dropped = prompt && (H.noFirst || (asked && (prompt.startsWith('-') || !(spec && spec.native && spec.native.prompt)))) ? ['prompt'] : [];
+        H.sessions[id] = { cols: m.cols, rows: m.rows, cwd: m.cwd, agent: m.agent, prompt: dropped.length ? null : prompt, asked: asked && !dropped.length };
         if (m.handoff) briefStarted(m.handoff, id);
         setTimeout(() => H.output(id, `you@mac ${m.cwd || '~'} % `), 0);
         const out = { id, shell: 'zsh', cwd: m.cwd, dropped };
@@ -412,9 +417,10 @@
         delete H.sessions[m.id]; delete H.talks[m.id]; for (const p of Object.values(H.pictures)) if (p.session === m.id) delete H.pictures[p.id]; setTimeout(() => window.okk.exit(m.id, 0), 0); return null;
       case 'settings.set': H.settings[m.key] = m.value; return { ok: true, settings: H.settings };
       case 'settings.reset': H.settings[m.key] = C.settings[m.key]; return { settings: H.settings };
-      case 'history': case 'project.opened': return { recents: H.recents, resumables: [] };
+      case 'history': case 'project.opened': return { recents: H.recents, resumables: H.resumables };
       case 'history.forget': H.switch.recents = []; return { recents: [], resumables: [], switch: H.switch };
       case 'project.choose': return { path: H.choose || null };
+      case 'files.choose': return { paths: H.files || [] };
       case 'continuity.get': {
         const root = rootOf(m);
         const open = {};

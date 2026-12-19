@@ -2,7 +2,7 @@
 // (UnifiedSession.swift): this draws its items and sends the person's own words and answers.
 // Nothing here answers an agent for the person, and nothing an agent writes is treated as HTML.
 import { h, frag } from './dom.js';
-import { ico } from './icons.js';
+import { ico, kbd } from './icons.js';
 import { parse, render } from './markdown.js';
 import { thumb } from './pictures.js';
 
@@ -46,11 +46,11 @@ export class UnifiedView {
     this.input = h('textarea', { rows: '1', spellcheck: 'true', 'aria-label': `Message ${name}` });
     this.tray = h('div.tray', { role: 'list', 'aria-label': 'Images to send' });
     this.optionsBtn = h('button.opt', { 'aria-haspopup': 'dialog', onclick: () => this.onOptions(this) });
-    this.attachBtn = h('button.ibtn', { 'aria-label': 'Attach an image', title: 'Attach an image', onclick: () => this.onAttach() }, frag(ico('attach')));
+    this.attachBtn = h('button.cword', { 'aria-label': 'Attach an image', title: 'Attach an image', onclick: () => this.onAttach() }, 'Attach');
     this.sendBtn = h('button.send', { onclick: () => (this.state.phase === 'working' ? this.stop() : this.send()) });
     this.cautionEl = h('div.caution', { role: 'status' });
     this.noteEl = h('div.caution', { role: 'status' });
-    this.composer = h('div.composer', {}, this.cautionEl, this.noteEl, this.tray, this.input, h('div.crow', {}, this.attachBtn, this.optionsBtn, h('div.grow'), this.sendBtn));
+    this.composer = h('div.composer', {}, this.cautionEl, this.noteEl, this.tray, this.input, h('div.crow', {}, this.optionsBtn, this.attachBtn, h('div.grow'), this.sendBtn));
     this.el = h('div.conv', {}, this.scroll, h('div.conv-foot', {}, this.composer));
 
     this.input.addEventListener('input', () => this.grow());
@@ -74,6 +74,7 @@ export class UnifiedView {
   blur() { this.input.blur(); }
   apply() { return false; }
   setTheme() {}
+  setResting() {}
   setScreenReader() {}
   write() {}
   clear() {}
@@ -84,6 +85,10 @@ export class UnifiedView {
   /// the picture is opened): the keyboard stays wherever the person has taken it since.
   paste(text, focus = true) { this.input.setRangeText(text, this.input.selectionStart, this.input.selectionEnd, 'end'); this.grow(); if (focus) this.input.focus(); }
   dispose() { clearTimeout(this.timer); this.el.remove(); }
+  /// Words the person wrote before this conversation was open (the Launchpad's composer). They
+  /// wait where a message is typed and are sent once the agent is ready, as if return had been
+  /// pressed then. If the agent does not get ready, they stay there, unsent, for the person.
+  begin(text) { this.input.value = text; this.first = true; this.grow(); this.drawFoot(); }
 
   // ----- from the host -----
 
@@ -283,7 +288,8 @@ export class UnifiedView {
     this.input.placeholder = live ? `Message ${this.name}` : '';
     const working = st.phase === 'working';
     this.sendBtn.textContent = '';
-    this.sendBtn.append(frag(ico(working ? 'stop' : 'send')));
+    // In words, with the key that does the same.
+    this.sendBtn.append(working ? 'Stop' : 'Send', frag(kbd([working ? 'esc' : 'return'])));
     this.sendBtn.setAttribute('aria-label', working ? `Stop ${this.name}` : 'Send');
     this.sendBtn.title = working ? 'Stop (esc)' : 'Send (return)';
     this.sendBtn.disabled = !live;
@@ -296,6 +302,10 @@ export class UnifiedView {
     // picture is still of use: its path goes into the message (the host says so each time).
     this.attachBtn.style.display = live && st.images ? '' : 'none';
     this.drawTray();
+    if (this.first && st.phase !== 'starting') {
+      this.first = false;
+      if (st.phase === 'ready') this.send();
+    }
   }
 
   drawTray() {

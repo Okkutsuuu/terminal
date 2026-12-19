@@ -10,12 +10,17 @@ const FONTS = {
   menlo: 'Menlo, ui-monospace, monospace',
 };
 
+/// What Shift-Return sends to an agent's own interface: the bytes of Option-Return.
+export const SOFT_RETURN = '\x1b\r';
+
 export class TerminalView {
-  constructor({ id, settings, theme, screenReader, onInput, onResize, onTouch, onLink }) {
+  constructor({ id, settings, theme, screenReader, onInput, onResize, onTouch, onLink, softReturn }) {
     this.id = id;
     this.onInput = onInput;
     this.onResize = onResize;
     this.onTouch = onTouch;
+    this.theme = theme;
+    this.resting = false;
     this.el = document.createElement('div');
     this.el.className = 'term';
     this.cell = { w: 8.4, h: 22 };
@@ -49,6 +54,13 @@ export class TerminalView {
     // belongs to the terminal.
     this.term.attachCustomKeyEventHandler((e) => {
       if (e.type === 'keydown') this.onTouch();
+      // Shift-Return in an agent's own interface is a new line in the message, not "send". The
+      // terminal engine has one Return for both, so the agent is sent what its own terminal
+      // setup binds the key to: Escape, then Return. A shell gets a plain Return, as ever.
+      if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && softReturn && softReturn()) {
+        if (e.type === 'keydown') this.onInput(SOFT_RETURN, false);
+        return false;
+      }
       return !e.metaKey;
     });
     this.term.onData((d) => this.onInput(d, false));
@@ -126,7 +138,14 @@ export class TerminalView {
   setScreenReader(on) { if (this.term.options.screenReaderMode !== !!on) this.term.options.screenReaderMode = !!on; }
   focus() { this.term.focus(); }
   blur() { this.term.blur(); }
-  setTheme(t) { this.term.options.theme = xtermTheme(t); }
+  setTheme(t) { this.theme = t; this.term.options.theme = xtermTheme(t, this.resting); }
+  /// A sheet at rest beside the focused one is painted in the theme's resting tone, and the
+  /// engine is told so: what it blends with is always what the sheet shows (tokens.js).
+  setResting(on) {
+    if (this.resting === !!on) return;
+    this.resting = !!on;
+    this.term.options.theme = xtermTheme(this.theme, this.resting);
+  }
 
   apply(s) {
     const o = this.term.options;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sheetGrid, sheetWidthFor, leaf, split, leaves, splitLeaf, removeLeaf, layoutTree, minWidth,
-  neighbor, stageLayout, foldTabs, mostUrgent, setRatioAt, BAR, INSET, GAP,
+  neighbor, stageLayout, foldTabs, mostUrgent, setRatioAt, BAR, INSET, GAP, STAGE_EDGE,
 } from '../js/layout.js';
 
 const cell = { w: 8, h: 22 };
@@ -77,7 +77,7 @@ test('the column rule can be turned off', () => {
 
 test('the Stage docks on the left when asked', () => {
   const L = stageLayout({ W: 1440, H: 900, width: 560, side: 'left', tree: leaf(1), cell });
-  assert.equal(L.column.x, 16);
+  assert.equal(L.column.x, STAGE_EDGE);
   assert.ok(L.sheets.x > L.column.x + L.width);
 });
 

@@ -25,7 +25,7 @@ VERSION=$(python3 -c 'import json;print(json.load(open("config/branding.json"))[
 APP="build/$NAME.app"
 WEB="$APP/Contents/Resources/web"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$WEB/vendor" "$WEB/fonts/jetbrains" "$WEB/config"
+mkdir -p "$APP/Contents/MacOS" "$WEB/vendor" "$WEB/fonts/jetbrains" "$WEB/fonts/hanken" "$WEB/fonts/fragment" "$WEB/config"
 cp ".build/$CONF/Okkutsu" "$APP/Contents/MacOS/$NAME"
 
 # The interface: its own files, the terminal engine, fonts and configuration.
@@ -36,14 +36,22 @@ X=node_modules/@xterm
 cp $X/xterm/lib/xterm.js $X/xterm/css/xterm.css $X/addon-webgl/lib/addon-webgl.js \
    $X/addon-unicode11/lib/addon-unicode11.js $X/addon-search/lib/addon-search.js \
    $X/addon-web-links/lib/addon-web-links.js "$WEB/vendor/"
+# The interface's two faces (css/app.css names these files), and Geist as a font file the
+# floating Stage's own bar can load: that bar is drawn by AppKit, which reads no woff2.
+HG=node_modules/@fontsource-variable/hanken-grotesk
+cp $HG/files/hanken-grotesk-latin-wght-normal.woff2 $HG/files/hanken-grotesk-latin-ext-wght-normal.woff2 "$WEB/fonts/hanken/"
+FM=node_modules/@fontsource/fragment-mono
+cp $FM/files/fragment-mono-latin-400-normal.woff2 $FM/files/fragment-mono-latin-ext-400-normal.woff2 "$WEB/fonts/fragment/"
 G=node_modules/geist/dist/fonts/geist-sans
-cp $G/Geist-Regular.woff2 $G/Geist-Medium.woff2 $G/Geist-SemiBold.woff2 $G/Geist-Regular.ttf $G/Geist-Medium.ttf "$WEB/fonts/"
+cp $G/Geist-Regular.ttf $G/Geist-Medium.ttf "$WEB/fonts/"
 J=node_modules/@fontsource/jetbrains-mono
 cp $J/files/jetbrains-mono-*-{400,700}-normal.woff2 "$WEB/fonts/jetbrains/"
 # Fontsource's stylesheets, pointed at the copied files, woff2 only.
 cat $J/400.css $J/700.css | sed -e 's#url(./files/#url(./jetbrains/#g' -e 's#, url([^)]*\.woff) format(.woff.)##g' > "$WEB/fonts/jetbrains-mono.css"
 cp node_modules/geist/LICENSE.txt "$WEB/fonts/Geist-LICENSE.txt" 2>/dev/null || true
 cp $J/LICENSE "$WEB/fonts/JetBrainsMono-LICENSE.txt" 2>/dev/null || true
+cp $HG/LICENSE "$WEB/fonts/HankenGrotesk-LICENSE.txt" 2>/dev/null || true
+cp $FM/LICENSE "$WEB/fonts/FragmentMono-LICENSE.txt" 2>/dev/null || true
 cp $X/xterm/LICENSE "$WEB/vendor/xterm-LICENSE.txt" 2>/dev/null || true
 
 # The icon, from the brand package.

@@ -181,6 +181,41 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
         onChange?()
     }
 
+    // MARK: History
+
+    /// Back and forward in the pages this Stage has shown, and loading the page again: the
+    /// person's own, from the Stage's bar. Like a load they typed, it is Okkutsu's (`ours`), so
+    /// a page that does not arrive is said. Unlike one, the page still showing keeps its name
+    /// until the other has arrived: where it leads is the list's to say, not the person's.
+    func goBack() {
+        guard webView.canGoBack else { return }
+        stepping(to: webView.backForwardList.backItem?.url) { webView.goBack() }
+    }
+
+    func goForward() {
+        guard webView.canGoForward else { return }
+        stepping(to: webView.backForwardList.forwardItem?.url) { webView.goForward() }
+    }
+
+    /// The page again. After a load that never arrived, that is the address that was asked for.
+    func reload() {
+        if failedLoad != nil, let asked { load(asked); return }
+        guard let now = currentURL else { return }
+        stepping(to: now) { webView.reload() }
+    }
+
+    private func stepping(to url: URL?, _ start: () -> WKNavigation?) {
+        // The page showing now is known by its own address before the load starts.
+        _ = currentURL
+        signinBlocked = false
+        windowRefused = false
+        failedLoad = nil
+        holdNext = false
+        asked = url
+        ours = start()
+        onChange?()
+    }
+
     /// A link that asked for a window opens here instead. The page asked for this load, so
     /// the page still showing keeps its name until the new one has arrived.
     private func follow(_ url: URL) {
@@ -254,6 +289,8 @@ final class StageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScr
             "canOpenOutside": outsideURL != nil,
             "canPause": config.tested(p, "pause"),
             "canMute": config.tested(p, "mute"),
+            "canBack": webView.canGoBack,
+            "canForward": webView.canGoForward,
         ]
     }
 
@@ -500,10 +537,10 @@ final class StageHost {
 
     let controller: StageController
     private weak var window: NSWindow?
-    private let shadow = NSView()
+    private let holder = NSView()
     private let clip = NSView()
     /// Where the docked media is, in the window's content view, while it is on screen.
-    var dockedFrame: CGRect? { mode == .docked && shadow.superview != nil && !shadow.isHidden ? shadow.frame : nil }
+    var dockedFrame: CGRect? { mode == .docked && holder.superview != nil && !holder.isHidden ? holder.frame : nil }
     private(set) var mode = Mode.hidden
     /// True while a panel or menu is open over the workspace. Carried over when another
     /// profile's web view takes this one's place, so it does not appear above that panel.
@@ -514,23 +551,15 @@ final class StageHost {
         self.controller = controller
         self.window = window
         self.panel = panel
-        shadow.wantsLayer = true
-        shadow.layer?.masksToBounds = false
-        shadow.layer?.shadowOpacity = 1
+        holder.wantsLayer = true
         clip.wantsLayer = true
-        clip.layer?.cornerRadius = 16
-        clip.layer?.cornerCurve = .continuous
         clip.layer?.masksToBounds = true
-        shadow.addSubview(clip)
+        holder.addSubview(clip)
     }
 
-    /// Light: 0 18px 44px rgba(34,35,38,0.18). Dark: 0 20px 50px rgba(0,0,0,0.5).
+    /// Docked, the media is a plain rectangle on the page: no shadow and square corners
+    /// (DESIGN.md 21). Black behind it, so a video's bars are black in both appearances.
     func applyAppearance(dark: Bool) {
-        guard let l = shadow.layer else { return }
-        l.shadowColor = dark ? NSColor.black.cgColor : NSColor(srgbRed: 34/255, green: 35/255, blue: 38/255, alpha: 1).cgColor
-        l.shadowOpacity = dark ? 0.5 : 0.18
-        l.shadowRadius = dark ? 25 : 22
-        l.shadowOffset = CGSize(width: 0, height: dark ? -20 : -18)
         clip.layer?.backgroundColor = NSColor.black.cgColor
         panel.applyAppearance(dark: dark)
     }
@@ -546,35 +575,34 @@ final class StageHost {
         switch mode {
         case .hidden:
             web.removeFromSuperview()
-            shadow.removeFromSuperview()
+            holder.removeFromSuperview()
             panel.orderOut(nil)
         case .docked:
             panel.orderOut(nil)
-            if shadow.superview !== content { content.addSubview(shadow, positioned: .above, relativeTo: above) }
+            if holder.superview !== content { content.addSubview(holder, positioned: .above, relativeTo: above) }
             if web.superview !== clip { web.removeFromSuperview(); clip.addSubview(web) }
             if let rect {
                 let f = CGRect(x: rect.minX, y: content.bounds.height - rect.maxY, width: rect.width, height: rect.height)
-                shadow.frame = f
-                clip.frame = shadow.bounds
+                holder.frame = f
+                clip.frame = holder.bounds
                 web.frame = clip.bounds
                 web.autoresizingMask = [.width, .height]
-                shadow.layer?.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
             }
-            shadow.isHidden = covered
+            holder.isHidden = covered
             // The interface lays out again while its own change eases, so this is called several
             // times during one fade. Only the call that brings the view starts it; the others
             // leave it running. What is set is always fully opaque: only what is shown fades.
             if arriving && !covered {
                 fades += 1
-                shadow.alphaValue = 0
+                holder.alphaValue = 0
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.24
                     ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
-                    shadow.animator().alphaValue = 1
+                    holder.animator().alphaValue = 1
                 }
             }
         case .floating:
-            shadow.removeFromSuperview()
+            holder.removeFromSuperview()
             panel.host(web)
             if arriving {
                 fades += 1
@@ -594,7 +622,7 @@ final class StageHost {
 
     /// How opaque the Stage's view is set to be where it is shown: 1 from the moment a fade
     /// starts, since only what is drawn fades. And how many fades were started. For the tests.
-    var opacity: Double { mode == .floating ? Double(panel.alphaValue) : Double(shadow.alphaValue) }
+    var opacity: Double { mode == .floating ? Double(panel.alphaValue) : Double(holder.alphaValue) }
     private(set) var fades = 0
 
     /// Media quieted for an agent is drawn a little desaturated and dimmed, docked or floating.
@@ -618,9 +646,9 @@ final class StageHost {
     func cover(_ on: Bool) async -> String? {
         covered = on
         guard mode == .docked else { return nil }
-        if !on { shadow.isHidden = false; return nil }
+        if !on { holder.isHidden = false; return nil }
         let image = await Self.picture(of: controller.webView, within: 0.3)
-        if covered { shadow.isHidden = true }
+        if covered { holder.isHidden = true }
         guard let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return nil }
         return "data:image/jpeg;base64," + jpeg.base64EncodedString()

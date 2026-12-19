@@ -7,6 +7,8 @@ import * as L from './layout.js';
 import { capKeys } from './keys.js';
 import { TerminalView } from './terminal.js';
 import { renderLaunchpad, stopLaunchpad } from './launchpad.js';
+import { ask as askBox } from './ask.js';
+import { tabName } from './board.js';
 import { renderStage, stageChip } from './stageui.js';
 import { openPalette } from './palette.js';
 import { openSettings } from './settings.js';
@@ -44,8 +46,9 @@ export const agentName = (id) => (S.agentsKnown.find((a) => a.id === id) || {}).
 /// A session a run started says which task it is for: "T2 · Claude Code", "T2 tests".
 export function label(s) {
   if (s.testOf) return `${s.testOf} tests`;
-  if (s.task) return `${s.task} · ${plainLabel(s)}`;
-  return plainLabel(s);
+  // A name the person gave the tab comes before the name of what runs in it.
+  const name = s.title || plainLabel(s);
+  return s.task ? `${s.task} · ${name}` : name;
 }
 
 function plainLabel(s) {
@@ -178,7 +181,7 @@ function renderBar() {
   const toggle = h('button.toggle', { 'aria-pressed': String(S.stage.visible), 'aria-label': S.stage.visible ? 'Hide the Stage' : 'Show the Stage', onclick: () => command('stage.toggle') });
   toggle.append(frag(ico('stage')), h('span.label', {}, 'Stage'));
   const pal = h('button.palette-btn', { 'aria-label': 'Open the command palette', onclick: () => command('palette') });
-  pal.append(frag(ico('search')), frag(kbd(capKeys(keyFor('palette')))));
+  pal.append(frag(ico('search')), h('span.label', {}, 'Commands'), frag(kbd(capKeys(keyFor('palette')))));
   right.append(toggle, pal);
   barEl.append(proj, tabs, plus, h('div.grow'), right);
 
@@ -219,6 +222,7 @@ function tabEl(s, i, visible, sameBar = false) {
     'aria-label': `${name}, ${s.exited !== null ? 'ended' : PRESENCE_LABEL[state]}`,
     title: keys.length ? `${name}` : null,
     onclick: () => focusSession(s.id),
+    ondblclick: () => renameSession(s),
   });
   el.append(frag(presence(state)), h('span', {}, name));
   // What changed since this tab was last drawn shows it: a new tab, the tab now in front, and
@@ -293,6 +297,8 @@ export function layout() {
   if (was && was.ws === now.ws && was.size === now.size && was.what !== now.what) easeLayout(areaEl);
   const shown = new Set();
   const single = tiles.sheets.length === 1;
+  // Among several sheets, the one that takes the keys is marked (css, `several`).
+  areaEl.classList.toggle('several', !single);
   for (const t of tiles.sheets) {
     const s = sessions.get(t.id);
     if (!s) continue;
@@ -307,7 +313,9 @@ export function layout() {
     }
     if (!s.sheet.parentNode) areaEl.append(s.sheet);
     s.sheet.style.display = '';
-    s.sheet.classList.toggle('rest', !single && t.id !== w.focused);
+    const resting = !single && t.id !== w.focused;
+    s.sheet.classList.toggle('rest', resting);
+    s.view.setResting(resting);
     // Its text never travels: a sheet whose corner moves goes there at once (css, `jump`).
     s.sheet.classList.toggle('jump', !!s.at && (s.at.x !== t.x || s.at.y !== t.y));
     s.at = { x: t.x, y: t.y };
@@ -369,6 +377,14 @@ async function coverStage(on) {
 }
 
 // ---------- sessions ----------
+/// An agent's own interface has this terminal: its program is in front, or it has just been
+/// started here and nothing else has been seen in front yet.
+export function agentInFront(s) {
+  if (s.kind !== 'terminal' || s.exited !== null) return false;
+  if (s.program) return S.agentsKnown.some((a) => a.name === s.program);
+  return !!(s.presence.reporting || (s.agent && !s.agentDone));
+}
+
 /// A session is a terminal (a shell, or an agent's own terminal interface: Native Mode) or a
 /// Unified conversation. Both sit on a sheet and answer to the same calls.
 function makeSession(id, wsId, { agent = null, shell = 'zsh', kind = 'terminal' } = {}) {
@@ -399,6 +415,7 @@ function makeSession(id, wsId, { agent = null, shell = 'zsh', kind = 'terminal' 
       onResize: (cols, rows) => native('resize', { id, cols, rows }),
       onTouch: (click) => touched(s, click),
       onLink: (url) => native('openURL', { url }),
+      softReturn: () => agentInFront(s),
     });
     s.view.apply(S.settings);
   }
@@ -573,9 +590,10 @@ function estimateGrid(tree, id) {
 /// `signIn` runs an agent's own sign-in command in a terminal instead. `asleep` brings a
 /// conversation back without starting its agent.
 /// `handoff` is the token of a handoff the person approved: the host starts the agent with
-/// that text as its first message. The text itself never passes through here.
+/// that text as its first message. The text itself never passes through here. `ask` is what the
+/// person typed in the Launchpad's composer: their own words, as the agent's first message.
 async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort = '', resume = false, resumeSession = null, handoff = null,
-  project = false, signIn = null, asleep = false, quiet = false, hold = false, place, onError = null }) {
+  ask = null, project = false, signIn = null, asleep = false, quiet = false, hold = false, place, onError = null }) {
   let s;
   try {
     if (agent && mode === 'unified') {
@@ -588,7 +606,7 @@ async function spawn(w, { cwd, agent = null, mode = 'native', model = '', effort
       const grid = estimateGrid(place(w.tree, tmp), tmp);
       const size = { cwd, cols: grid.cols, rows: grid.rows };
       const r = signIn ? await native('agent.signIn', { ...size, agent: signIn })
-        : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, handoff: handoff || undefined });
+        : await native('spawn', { ...size, agent, resume, project, model, effort, resumeSession, handoff: handoff || undefined, ask: ask || undefined });
       s = makeSession(r.id, w.id, { agent, shell: r.shell });
       s.agentSession = r.agentSession || null;
       s.cwd = r.cwd || cwd;
@@ -880,6 +898,26 @@ async function startAgent(choice, { dir = null } = {}) {
   return s;
 }
 
+/// The Launchpad's composer: start the agent the person picked, in the folder they picked, with
+/// what they typed as its first message (D-055). The answer is true once the words are with the
+/// agent, or on their way where it says when it is ready; false when they are still only here.
+export async function askAgent({ agent, path, text, choice }) {
+  const name = agentName(agent);
+  const start = { agent, mode: choice.mode === 'unified' ? 'unified' : 'native', model: choice.model || '', effort: choice.effort || '' };
+  const talk = start.mode === 'unified';
+  // An agent's own terminal interface is started with the words. A conversation is opened
+  // first and given them when its agent is ready, as if the person had typed them there.
+  const s = await openWorkspace(path, { project: path !== S.home, start: talk ? start : { ...start, ask: text } });
+  if (!s) return false;
+  native('switch.used', start).then((r) => { if (r && r.switch) S.switch = r.switch; }, () => {});
+  if (talk) { s.view.begin(text); return true; }
+  if ((s.dropped || []).includes('prompt')) {
+    notice(`${name} was started without your message: a first message could not be passed to it. Your message is still on the Launchpad.`);
+    return false;
+  }
+  return true;
+}
+
 /// An agent's own sign-in, in a terminal of its own. Okkutsu types nothing into it.
 async function signIn(agent) {
   if (S.screen === 'workspace' && ws()) return newSession({ signIn: agent });
@@ -1097,16 +1135,28 @@ export function confirmDialog({ title, text, ok, run, cancel = 'Cancel' }) {
   });
 }
 
-export function promptDialog({ title, text, placeholder, ok, run }) {
+export function promptDialog({ title, text, placeholder, value = '', ok, run }) {
   overlays.show('dialog', (close) => {
     const p = h('div.panel.dialog', { role: 'dialog', 'aria-label': title, tabindex: '-1' });
     const err = h('div.error', { role: 'status' });
     const input = h('input', { type: 'text', placeholder, autofocus: true, spellcheck: 'false', 'aria-label': title });
+    input.value = value;
     const submit = () => { const msg = run(input.value); if (msg) err.textContent = msg; else close(); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
     p.append(h('h2', {}, title), h('p', {}, text), input, err, h('div.buttons', {}, h('button.pill', { onclick: close }, 'Cancel'), h('button.pill.primary', { onclick: submit }, ok)));
     center(p, 460);
     return p;
+  });
+}
+
+/// The person's own name for a tab. It is theirs and stays in Okkutsu: no agent or program is
+/// told it. An empty name gives the tab back to the name of what runs in it.
+function renameSession(s) {
+  if (!s || s.testOf) return;
+  promptDialog({
+    title: 'Rename session', text: `Shown on its tab in place of "${plainLabel(s)}". Leave it empty to go back to that.`,
+    placeholder: plainLabel(s), value: s.title || '', ok: 'Rename',
+    run: (v) => { s.title = tabName(v); renderBar(); uiState(); save(); return ''; },
   });
 }
 
@@ -1237,13 +1287,20 @@ export function openLink() {
 export function command(id, args) {
   const w = ws();
   const inWs = S.screen === 'workspace' && w;
-  if (id.startsWith('session.goto')) { if (inWs) { const n = Number(id.slice(12)) - 1; if (w.ids[n] !== undefined) focusSession(w.ids[n]); } return; }
+  if (id.startsWith('session.goto')) {
+    const n = Number(id.slice(12)) - 1;
+    if (inWs) { if (w.ids[n] !== undefined) focusSession(w.ids[n]); }
+    // On the Launchpad the same keys open the recent projects, as their cards say.
+    else if (S.screen === 'launchpad' && !overlays.open && S.lpRecents && S.lpRecents[n]) openWorkspace(S.lpRecents[n].path);
+    return;
+  }
   switch (id) {
     case 'palette': if (overlays.kind === 'palette') overlays.close(); else openPalette(); break;
     case 'settings': openSettings(args && args.section); break;
     case 'session.new': if (inWs) newSessionMenu(barEl.querySelector('.ibtn[aria-label="New session"]')); else command('workspace.new'); break;
     case 'session.newShell': if (inWs) newSession(); break;
     case 'session.newAgent': if (inWs) newSession({ agent: args.agent }); break;
+    case 'session.rename': if (inWs && w.focused !== null) renameSession(sessions.get(w.focused)); break;
     case 'session.close': if (inWs && w.focused !== null) requestClose(w.focused); break;
     case 'session.next': cycle(1); break;
     case 'session.prev': cycle(-1); break;
@@ -1322,7 +1379,7 @@ export function save() {
       workspaces: S.workspaces.map((w) => ({
         root: w.root, name: w.name, tree: w.tree, focused: w.focused,
         // The host adds each session's folder, and a conversation's own id, when it stores this.
-        sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent, kind: s && s.kind === 'unified' ? 'unified' : undefined }; }),
+        sessions: w.ids.map((id) => { const s = sessions.get(id); return { id, agent: s && s.agent, kind: s && s.kind === 'unified' ? 'unified' : undefined, title: (s && s.title) || undefined }; }),
       })),
       // The address is kept with the profile it was open in: it is only opened again there.
       stage: { visible: S.stage.visible, url: S.stage.state.url || '', profile: S.stage.profiles.current },
@@ -1361,6 +1418,7 @@ async function restore(json, live = []) {
         if (!s) s = await spawn(w, at);
       }
       if (!s) continue;
+      s.title = tabName(ss.title);
       map.set(ss.id, s.id);
     }
     const remap = (n) => (!n ? null : n.t === 'leaf' ? (map.has(n.id) ? L.leaf(map.get(n.id)) : null) : (() => {
@@ -1557,14 +1615,15 @@ function ack(id, n) {
   acks.set(id, (acks.get(id) || 0) + n);
 }
 
-// Plain keys on the Launchpad: return resumes, 1 to 4 open a recent project.
+// Plain keys on the Launchpad. Return, with nothing typed, does what the board's first row
+// does: goes to the session that waits on the person, or resumes the one last stopped. Any
+// other key that types goes to the composer, wherever on the page the keyboard was.
 document.addEventListener('keydown', (e) => {
   if (S.screen !== 'launchpad' || overlays.open || e.metaKey || e.ctrlKey || e.altKey) return;
   const a = document.activeElement;
-  if (a && (a.tagName === 'BUTTON' || a.tagName === 'INPUT')) return;
-  if (e.key === 'Enter' && S.lpResume) { e.preventDefault(); resume(S.lpResume); }
-  const n = Number(e.key);
-  if (n >= 1 && n <= 4 && S.lpRecents && S.lpRecents[n - 1]) { e.preventDefault(); openWorkspace(S.lpRecents[n - 1].path); }
+  if (a && (a.tagName === 'BUTTON' || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+  if (e.key === 'Enter') { if (S.lpEnter) { e.preventDefault(); S.lpEnter(); } return; }
+  if (e.key.length === 1 && e.key !== ' ' && !e.isComposing) askBox.input.focus({ preventScroll: true });
 });
 
 // ---------- boot ----------
@@ -1579,7 +1638,7 @@ document.addEventListener('keydown', (e) => {
   if (b.stageProfiles && Array.isArray(b.stageProfiles.profiles)) S.stage.profiles = { profiles: b.stageProfiles.profiles, current: b.stageProfiles.current, max: b.stageProfiles.max || 6 };
   applyAppearance();
   // The terminal font is measured once it is loaded, so the grid is right the first time.
-  await Promise.all(['400 14px "JetBrains Mono"', '700 14px "JetBrains Mono"', '400 14px Geist', '500 14px Geist'].map((f) => document.fonts.load(f).catch(() => null)));
+  await Promise.all(['400 14px "JetBrains Mono"', '700 14px "JetBrains Mono"', '400 14px "Hanken Grotesk"', '470 44px "Hanken Grotesk"', '400 12px "Fragment Mono"'].map((f) => document.fonts.load(f).catch(() => null)));
   let restored = false;
   const live = b.live || [];
   if (b.launch === 'restore' && (b.workspaces || live.length)) restored = await restore(b.workspaces, live);

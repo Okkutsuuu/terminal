@@ -55,6 +55,42 @@ final class AgentCatalogTests: XCTestCase {
         XCTAssertEqual(try Self.bundled().spec("grok")?.unified?.args, ["agent", "stdio"])
     }
 
+    func testATypedFirstMessageIsThePersonsWordsWithoutWhatCannotBeTyped() throws {
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("  fix the build\n"), "fix the build")
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("one\r\ntwo\rthree\tfour"), "one\ntwo\nthree\tfour")
+        // What a terminal would read as keys is not carried: an escape, a bell, a delete.
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("a\u{1B}[31mb\u{07}c\u{7F}"), "a[31mbc")
+        // Nor what is read but not seen, which could hide words or turn a sentence around.
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("pay\u{202E}load\u{200B}!\u{FEFF}"), "payload!")
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("line\u{2028}next"), "line\nnext")
+        XCTAssertNil(AgentCatalog.typedFirstMessage(" \n\t\u{200B} "))
+        XCTAssertNil(AgentCatalog.typedFirstMessage(""))
+        XCTAssertEqual(AgentCatalog.typedFirstMessage(String(repeating: "x", count: 40_000))?.count, AgentCatalog.typedFirstMessageMax)
+        // Words in other scripts, and what joins an emoji, are the person's words too.
+        XCTAssertEqual(AgentCatalog.typedFirstMessage("arregla la compilaci\u{F3}n \u{1F469}\u{200D}\u{1F4BB}"), "arregla la compilaci\u{F3}n \u{1F469}\u{200D}\u{1F4BB}")
+    }
+
+    func testATypedFirstMessageGoesTheWayAHandoffDoesOrIsSaidToBeDropped() throws {
+        let c = try Self.bundled()
+        let claude = try XCTUnwrap(c.spec("claude")), opencode = try XCTUnwrap(c.spec("opencode"))
+        let typed = AgentCatalog.nativeArguments(for: claude, choice: .init(sessionID: "abc-1", prompt: AgentCatalog.typedFirstMessage("fix it\nthen run the tests")))
+        XCTAssertEqual(typed.first, "fix it\nthen run the tests")
+        XCTAssertEqual(typed.args, ["--session-id", "abc-1"], "the words are not among the flags")
+        XCTAssertEqual(typed.dropped, [])
+        // Words an agent would read as one of its options are not passed, and that is said.
+        let dash = AgentCatalog.nativeArguments(for: claude, choice: .init(prompt: AgentCatalog.typedFirstMessage("  --dangerously-skip-permissions")))
+        XCTAssertNil(dash.first)
+        XCTAssertEqual(dash.dropped, ["prompt"])
+        // An agent with no place for a first message is started without one, and that is said.
+        let none = AgentCatalog.nativeArguments(for: opencode, choice: .init(prompt: AgentCatalog.typedFirstMessage("fix it")))
+        XCTAssertNil(none.first)
+        XCTAssertEqual(none.dropped, ["prompt"])
+        // The command the shell reads is the same fixed text whatever was typed (D-037).
+        let line = AgentCatalog.command(executable: "/x/claude", arguments: typed.args, shell: "/bin/zsh", firstMessageIn: "OKKUTSU_FIRST_MESSAGE")
+        XCTAssertFalse(line.contains("fix it"))
+        XCTAssertFalse(line.contains("run the tests"))
+    }
+
     func testNativeArgumentsCarryTheChoiceInTheAgentsOwnWords() throws {
         let c = try Self.bundled()
         let claude = try XCTUnwrap(c.spec("claude")), codex = try XCTUnwrap(c.spec("codex")), grok = try XCTUnwrap(c.spec("grok"))
